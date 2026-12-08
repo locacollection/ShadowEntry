@@ -10,6 +10,7 @@ Android-first semi-realistic 2D police tactical strategy game built with Godot 4
 - Multi-storey buildings using a floor selector
 - Required commands: Slice the Pie and Fixed Facing Direction
 - Dedicated Android touch controls
+- Two-finger camera panning and pinch-to-zoom
 - Low-end Android performance as the first target
 
 ## Included in this prototype foundation
@@ -40,6 +41,8 @@ This is an early source prototype, not a finished or verified playable release.
 
 ## Controls
 - Tap an officer to select.
+- Two-finger drag to pan the tactical camera.
+- Pinch with two fingers to zoom in or out.
 - MOVE: tap a destination.
 - SLICE PIE: tap destination, then tap the point to watch.
 - FIXED FACING: tap destination, then tap the direction to face.
