@@ -534,7 +534,7 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
-        var touch_index := event.index
+        var touch_index: int = event.index
         if event.pressed:
             active_touches[touch_index] = event.position
             if active_touches.size() == 1:
