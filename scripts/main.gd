@@ -228,7 +228,7 @@ func _build_ui() -> void:
     _build_node_panel(root)
     _refresh_ui()
 
-func _make_panel(parent: Control, panel_position: Vector2, panel_size: Vector2, panel_color: Color) -> PanelContainer:
+func _make_panel(parent: Control, panel_position: Vector2, panel_size: Vector2, panel_color: Color) -> Panel:
     var panel := Panel.new()
     panel.position = panel_position
     panel.size = panel_size
