@@ -20,6 +20,7 @@ var status_label: Label
 var mode_label: Label
 var queue_label: Label
 var floor_button: Button
+var pause_button: Button
 var drawing_waypath := false
 var drag_points: Array[Vector2] = []
 var drag_officer := -1
@@ -138,7 +139,7 @@ func _build_ui() -> void:
     header.add_child(queue_label)
 
     floor_button = _make_button(header, "FLOOR 1", Vector2(900, 15), Vector2(112, 48), _switch_floor)
-    var pause_button := _make_button(header, "PAUSE", Vector2(1020, 15), Vector2(104, 48), _toggle_pause)
+    pause_button = _make_button(header, "PAUSE", Vector2(1020, 15), Vector2(104, 48), _toggle_pause)
     pause_button.name = "PauseButton"
 
     var roster := _make_panel(root, Vector2(12, 104), Vector2(210, 510), Color(0.065, 0.085, 0.09, 0.96))
@@ -984,7 +985,7 @@ func _draw_wall_tiles() -> void:
     for cell in walls_by_floor[current_floor]:
         var origin := ORIGIN + Vector2(cell) * CELL
         var rect := Rect2(origin + Vector2(1, 1), Vector2.ONE * CELL - Vector2(2, 2))
-        draw_rect(rect.grow(2.0).abs(), Color(0.025, 0.035, 0.035, 0.55), true)
+        draw_rect(rect.grow(2.0), Color(0.025, 0.035, 0.035, 0.55), true)
         draw_rect(rect, Color(0.34, 0.38, 0.36), true)
         draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2(CELL - 6, 5)), Color(0.62, 0.66, 0.60), true)
         draw_rect(Rect2(rect.position + Vector2(2, 8), Vector2(CELL - 6, CELL - 11)), Color(0.27, 0.31, 0.30), true)
@@ -1063,6 +1064,8 @@ func _refresh_ui() -> void:
         queue_label.text = "%s     •     QUEUED ORDERS  %d" % ["PLANNING PAUSED" if paused else "LIVE EXECUTION", queue.size()]
     if is_instance_valid(floor_button):
         floor_button.text = "FLOOR %d" % (current_floor + 1)
+    if is_instance_valid(pause_button):
+        pause_button.text = "RESUME" if paused else "PAUSE"
     if is_instance_valid(node_panel):
         node_panel.visible = selected_node_officer >= 0 and selected_node_officer < officers.size()
         if node_panel.visible:
