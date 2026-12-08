@@ -95,6 +95,7 @@ func _build_ui() -> void:
     add_child(layer)
     var root := Control.new()
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_IGNORE
     layer.add_child(root)
 
     var header := HBoxContainer.new()
