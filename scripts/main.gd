@@ -358,14 +358,6 @@ func _set_node_action(action_name: String) -> void:
     _refresh_ui()
     queue_redraw()
 
-func _add_button(parent: HBoxContainer, caption: String, action: Callable) -> void:
-    var button := Button.new()
-    button.text = caption
-    button.custom_minimum_size = Vector2(140, 58)
-    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    button.pressed.connect(action)
-    parent.add_child(button)
-
 func _set_mode(next_mode: String) -> void:
     mode = next_mode
     pending_mode = ""
