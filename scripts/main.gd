@@ -77,7 +77,7 @@ func _build_maps() -> void:
 func _configure_navigation() -> void:
     astar.region = Rect2i(0, 0, COLS, ROWS)
     astar.cell_size = Vector2.ONE * CELL
-    astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+    astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
     astar.update()
     _apply_floor_walls()
 
@@ -85,7 +85,7 @@ func _apply_floor_walls() -> void:
     astar.clear()
     astar.region = Rect2i(0, 0, COLS, ROWS)
     astar.cell_size = Vector2.ONE * CELL
-    astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+    astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
     astar.update()
     for cell in walls_by_floor[current_floor]:
         astar.set_point_solid(cell, true)
@@ -725,22 +725,57 @@ func _finish_waypath() -> void:
     queue_redraw()
 
 func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector2]:
-    var result: Array[Vector2] = []
+    var result: Array[Vector2] = [start_pos]
+    var previous_point := start_pos
     var previous_cell := _world_cell(start_pos)
     if not _valid_cell(previous_cell) or astar.is_point_solid(previous_cell):
-        return result
-    result.append(_cell_center(previous_cell))
-    for raw_point in drawn_points:
+        return []
+    for raw_value in drawn_points:
+        var raw_point: Vector2 = raw_value
         var cell := _world_cell(raw_point)
-        if not _valid_cell(cell) or astar.is_point_solid(cell) or cell == previous_cell:
+        if not _valid_cell(cell) or astar.is_point_solid(cell):
             continue
-        var segment := astar.get_id_path(previous_cell, cell)
-        if segment.size() < 2:
+        if previous_point.distance_to(raw_point) < 2.0:
             continue
-        for j in range(1, segment.size()):
-            result.append(_cell_center(segment[j]))
-        previous_cell = cell
+        if _segment_is_clear(previous_point, raw_point):
+            result.append(raw_point)
+        else:
+            var grid_path := astar.get_id_path(previous_cell, cell)
+            if grid_path.size() < 2:
+                continue
+            _append_smoothed_grid_path(result, grid_path, raw_point)
+        previous_point = result[-1]
+        previous_cell = _world_cell(previous_point)
     return result
+
+
+func _append_smoothed_grid_path(result: Array[Vector2], grid_path: Array[Vector2i], exact_endpoint: Vector2) -> void:
+    var candidates: Array[Vector2] = [result[-1]]
+    for i in range(1, grid_path.size()):
+        candidates.append(_cell_center(grid_path[i]))
+    if candidates[-1].distance_to(exact_endpoint) > 1.0:
+        candidates.append(exact_endpoint)
+    var anchor := 0
+    while anchor < candidates.size() - 1:
+        var farthest := anchor + 1
+        for candidate_index in range(candidates.size() - 1, anchor, -1):
+            if _segment_is_clear(candidates[anchor], candidates[candidate_index]):
+                farthest = candidate_index
+                break
+        if result.is_empty() or result[-1].distance_to(candidates[farthest]) > 1.0:
+            result.append(candidates[farthest])
+        anchor = farthest
+
+
+func _segment_is_clear(from_point: Vector2, to_point: Vector2) -> bool:
+    var distance := from_point.distance_to(to_point)
+    var steps := maxi(1, int(ceil(distance / 5.0)))
+    for i in range(steps + 1):
+        var sample := from_point.lerp(to_point, float(i) / float(steps))
+        var cell := _world_cell(sample)
+        if not _valid_cell(cell) or astar.is_point_solid(cell):
+            return false
+    return true
 
 func _handle_map_tap(point: Vector2) -> void:
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
