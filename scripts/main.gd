@@ -514,7 +514,20 @@ func _finish_waypath() -> void:
         queue_redraw()
         return
     if points.size() < 2:
-        status_label.text = "Tap alone does not change a route. Drag from the officer or path to edit it."
+        if edit_index >= 0 and officer_index >= 0:
+            var tap_unit: Dictionary = officers[officer_index]
+            var tap_nodes: Array = tap_unit.get("nodes", [])
+            tap_nodes.append({"pos": start_pos, "route_index": edit_index + 1, "action": "MOVE", "triggered": false})
+            tap_unit["nodes"] = tap_nodes
+            officers[officer_index] = tap_unit
+            selected_node_officer = officer_index
+            selected_node_index = tap_nodes.size() - 1
+            node_panel.visible = true
+            status_label.text = "Waypoint created on Officer %s's path. Choose an action below." % tap_unit["tag"]
+            _refresh_ui()
+            queue_redraw()
+            return
+        status_label.text = "Tap a route segment to add an action node, or drag it to edit that section."
         queue_redraw()
         return
 
@@ -570,20 +583,6 @@ func _finish_waypath() -> void:
         for old_node in unit.get("nodes", []):
             if int(old_node.get("route_index", 999999)) <= edit_index:
                 new_nodes.append(old_node)
-    for raw_point in points:
-        var snapped_cell := _world_cell(raw_point)
-        if not _valid_cell(snapped_cell) or astar.is_point_solid(snapped_cell):
-            continue
-        var snapped_pos := _cell_center(snapped_cell)
-        var nearest_index := 0
-        var nearest_distance := INF
-        for route_index in range(final_route.size()):
-            var distance := final_route[route_index].distance_to(snapped_pos)
-            if distance < nearest_distance:
-                nearest_distance = distance
-                nearest_index = route_index
-        if new_nodes.is_empty() or new_nodes[-1]["pos"].distance_to(snapped_pos) > 8.0:
-            new_nodes.append({"pos": snapped_pos, "route_index": nearest_index, "action": "MOVE", "triggered": false})
     unit["nodes"] = new_nodes
     unit["path_index"] = 1
     unit["busy"] = final_route.size() > 1
