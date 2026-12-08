@@ -424,6 +424,9 @@ func _begin_waypath_or_select(point: Vector2) -> void:
         var unit: Dictionary = officers[i]
         if int(unit["floor"]) == current_floor and unit["pos"].distance_to(point) < 22.0:
             selected = i
+            selected_node_officer = -1
+            selected_node_index = -1
+            node_panel.visible = false
             drag_officer = i
             drag_start_index = -1
             drag_origin = unit["pos"]
@@ -476,6 +479,9 @@ func _begin_waypath_or_select(point: Vector2) -> void:
                 best_point = closest
     if best_officer >= 0:
         selected = best_officer
+        selected_node_officer = -1
+        selected_node_index = -1
+        node_panel.visible = false
         drag_officer = best_officer
         drag_start_index = best_segment
         drag_origin = best_point
