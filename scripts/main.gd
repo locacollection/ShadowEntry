@@ -271,7 +271,7 @@ func _make_button(parent: Control, caption: String, button_position: Vector2, bu
     return button
 
 func _build_node_panel(root: Control) -> void:
-    node_panel = _make_panel(root, Vector2(1114, 104), Vector2(154, 566), Color(0.10, 0.13, 0.13, 0.99))
+    node_panel = _make_panel(root, Vector2(1114, 104), Vector2(154, 510), Color(0.10, 0.13, 0.13, 0.99))
     node_panel.visible = false
     var panel_title := Label.new()
     panel_title.text = "WAYPOINT"
@@ -286,18 +286,18 @@ func _build_node_panel(root: Control) -> void:
     node_label.add_theme_font_size_override("font_size", 11)
     node_label.add_theme_color_override("font_color", Color(0.83, 0.77, 0.48))
     node_panel.add_child(node_label)
-    _make_button(node_panel, "WAIT", Vector2(10, 96), Vector2(132, 34), func(): _set_node_action("WAIT"))
-    _make_button(node_panel, "CROUCH", Vector2(10, 136), Vector2(132, 34), func(): _set_node_action("CROUCH"))
-    _make_button(node_panel, "SPRINT", Vector2(10, 176), Vector2(132, 34), func(): _set_node_action("SPRINT"))
-    _make_button(node_panel, "SLICE PIE", Vector2(10, 216), Vector2(132, 34), func(): _set_node_action("SLICE"))
-    _make_button(node_panel, "FIXED FACING", Vector2(10, 256), Vector2(132, 34), func(): _set_node_action("FIXED"))
-    _make_button(node_panel, "SET GO A", Vector2(10, 296), Vector2(132, 34), func(): _set_node_action("GO_A"))
-    _make_button(node_panel, "SET GO B", Vector2(10, 336), Vector2(132, 34), func(): _set_node_action("GO_B"))
-    _make_button(node_panel, "FIRE GO A", Vector2(10, 376), Vector2(132, 34), func(): _trigger_go("GO_A"))
-    _make_button(node_panel, "FIRE GO B", Vector2(10, 416), Vector2(132, 34), func(): _trigger_go("GO_B"))
-    _make_button(node_panel, "RESUME", Vector2(10, 456), Vector2(132, 34), _resume_selected)
-    _make_button(node_panel, "CLEAR ACTION", Vector2(10, 496), Vector2(132, 34), func(): _set_node_action("MOVE"))
-    _make_button(node_panel, "DELETE NODE", Vector2(10, 536), Vector2(132, 34), _delete_selected_node)
+    _make_button(node_panel, "WAIT", Vector2(10, 88), Vector2(132, 30), func(): _set_node_action("WAIT"))
+    _make_button(node_panel, "CROUCH", Vector2(10, 122), Vector2(132, 30), func(): _set_node_action("CROUCH"))
+    _make_button(node_panel, "SPRINT", Vector2(10, 156), Vector2(132, 30), func(): _set_node_action("SPRINT"))
+    _make_button(node_panel, "SLICE PIE", Vector2(10, 190), Vector2(132, 30), func(): _set_node_action("SLICE"))
+    _make_button(node_panel, "FIXED FACING", Vector2(10, 224), Vector2(132, 30), func(): _set_node_action("FIXED"))
+    _make_button(node_panel, "SET GO A", Vector2(10, 258), Vector2(132, 30), func(): _set_node_action("GO_A"))
+    _make_button(node_panel, "SET GO B", Vector2(10, 292), Vector2(132, 30), func(): _set_node_action("GO_B"))
+    _make_button(node_panel, "FIRE GO A", Vector2(10, 326), Vector2(132, 30), func(): _trigger_go("GO_A"))
+    _make_button(node_panel, "FIRE GO B", Vector2(10, 360), Vector2(132, 30), func(): _trigger_go("GO_B"))
+    _make_button(node_panel, "RESUME", Vector2(10, 394), Vector2(132, 30), _resume_selected)
+    _make_button(node_panel, "CLEAR ACTION", Vector2(10, 428), Vector2(132, 30), func(): _set_node_action("MOVE"))
+    _make_button(node_panel, "DELETE NODE", Vector2(10, 462), Vector2(132, 30), _delete_selected_node)
 
 func _resume_selected() -> void:
     if selected_node_officer < 0 or selected_node_officer >= officers.size():
