@@ -26,6 +26,10 @@ var drag_officer := -1
 var drag_start_index := -1
 var drag_origin := Vector2.ZERO
 var drag_has_moved := false
+var selected_node_officer := -1
+var selected_node_index := -1
+var node_panel: PanelContainer
+var node_label: Label
 
 func _ready() -> void:
     _build_maps()
@@ -94,7 +98,7 @@ func _spawn_officers() -> void:
     ]
 
 func _make_officer(tag: String, cell: Vector2i, tint: Color) -> Dictionary:
-    return {"tag": tag, "floor": 0, "pos": _cell_center(cell), "path": [], "path_index": 0, "facing": Vector2.RIGHT, "look_point": Vector2.ZERO, "look_mode": "MOVE", "tint": tint, "busy": false}
+    return {"tag": tag, "floor": 0, "pos": _cell_center(cell), "path": [], "path_index": 0, "facing": Vector2.RIGHT, "look_point": Vector2.ZERO, "look_mode": "MOVE", "tint": tint, "busy": false, "nodes": [], "crouched": false, "speed_multiplier": 1.0, "waiting_code": ""}
 
 func _build_ui() -> void:
     var layer := CanvasLayer.new()
@@ -148,6 +152,46 @@ func _build_ui() -> void:
     _add_button(controls, "STAIRS", _use_stairs)
     _add_button(controls, "PAUSE", _toggle_pause)
     _refresh_ui()
+    _build_node_panel(root)
+
+func _build_node_panel(root: Control) -> void:
+    node_panel = PanelContainer.new()
+    node_panel.position = Vector2(250, 540)
+    node_panel.size = Vector2(790, 76)
+    node_panel.visible = false
+    root.add_child(node_panel)
+    var row := HBoxContainer.new()
+    row.add_theme_constant_override("separation", 5)
+    node_panel.add_child(row)
+    node_label = Label.new()
+    node_label.text = "NODE"
+    node_label.custom_minimum_size = Vector2(105, 48)
+    row.add_child(node_label)
+    _add_button(row, "WAIT", func(): _set_node_action("WAIT"))
+    _add_button(row, "CROUCH", func(): _set_node_action("CROUCH"))
+    _add_button(row, "SPRINT", func(): _set_node_action("SPRINT"))
+    _add_button(row, "SLICE", func(): _set_node_action("SLICE"))
+    _add_button(row, "FIXED", func(): _set_node_action("FIXED"))
+    _add_button(row, "GO A", func(): _set_node_action("GO_A"))
+    _add_button(row, "GO B", func(): _set_node_action("GO_B"))
+    _add_button(row, "CLEAR", func(): _set_node_action("MOVE"))
+
+func _set_node_action(action_name: String) -> void:
+    if selected_node_officer < 0 or selected_node_officer >= officers.size():
+        return
+    var unit: Dictionary = officers[selected_node_officer]
+    var nodes: Array = unit.get("nodes", [])
+    if selected_node_index < 0 or selected_node_index >= nodes.size():
+        return
+    var node: Dictionary = nodes[selected_node_index]
+    node["action"] = action_name
+    node["triggered"] = false
+    nodes[selected_node_index] = node
+    unit["nodes"] = nodes
+    officers[selected_node_officer] = unit
+    status_label.text = "Officer %s node action set to %s." % [unit["tag"], action_name]
+    _refresh_ui()
+    queue_redraw()
 
 func _add_button(parent: HBoxContainer, caption: String, action: Callable) -> void:
     var button := Button.new()
@@ -267,9 +311,40 @@ func _process(delta: float) -> void:
             unit["busy"] = false
             officers[i] = unit
             continue
+        var node_blocked := false
+        var nodes: Array = unit.get("nodes", [])
+        for node_index in range(nodes.size()):
+            var node: Dictionary = nodes[node_index]
+            if int(node.get("route_index", -1)) == path_index and not bool(node.get("triggered", false)):
+                var action_name: String = str(node.get("action", "MOVE"))
+                node["triggered"] = true
+                nodes[node_index] = node
+                unit["nodes"] = nodes
+                if action_name == "WAIT" or action_name == "GO_A" or action_name == "GO_B":
+                    unit["waiting_code"] = action_name
+                    unit["busy"] = false
+                    node_blocked = true
+                    status_label.text = "Officer %s waiting at waypoint (%s)." % [unit["tag"], action_name]
+                elif action_name == "CROUCH":
+                    unit["crouched"] = true
+                    status_label.text = "Officer %s crouched at waypoint." % unit["tag"]
+                elif action_name == "SPRINT":
+                    unit["speed_multiplier"] = 1.7
+                    status_label.text = "Officer %s sprinting from waypoint." % unit["tag"]
+                elif action_name == "SLICE":
+                    unit["look_mode"] = "SLICE"
+                    status_label.text = "Officer %s begins Slice the Pie at waypoint." % unit["tag"]
+                elif action_name == "FIXED":
+                    unit["look_mode"] = "FIXED"
+                    status_label.text = "Officer %s holds fixed facing from waypoint." % unit["tag"]
+                break
+        if node_blocked:
+            officers[i] = unit
+            queue_redraw()
+            continue
         var target: Vector2 = path[path_index]
         var old_pos: Vector2 = unit["pos"]
-        var new_pos: Vector2 = old_pos.move_toward(target, SPEED * delta)
+        var new_pos: Vector2 = old_pos.move_toward(target, SPEED * float(unit.get("speed_multiplier", 1.0)) * delta)
         var direction := target - old_pos
         if unit["look_mode"] == "MOVE" and direction.length() > 0.01:
             unit["facing"] = direction.normalized()
@@ -321,6 +396,25 @@ func _begin_waypath_or_select(point: Vector2) -> void:
             _refresh_ui()
             queue_redraw()
             return
+
+    # Tap a visible waypoint marker to open its contextual action controls.
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) != current_floor:
+            continue
+        var nodes: Array = unit.get("nodes", [])
+        for n in range(nodes.size()):
+            var node: Dictionary = nodes[n]
+            if point.distance_to(node["pos"]) <= 17.0:
+                selected = i
+                selected_node_officer = i
+                selected_node_index = n
+                drawing_waypath = false
+                node_panel.visible = true
+                _refresh_ui()
+                status_label.text = "Officer %s waypoint selected. Choose an action below." % unit["tag"]
+                queue_redraw()
+                return
 
     # A path edit starts only with a real drag from an existing segment.
     var best_distance := 12.0
@@ -434,6 +528,26 @@ func _finish_waypath() -> void:
         target = points[-1] + (points[-1] - points[-2]).normalized() * 100.0
 
     unit["path"] = final_route
+    var new_nodes: Array[Dictionary] = []
+    if edit_index >= 0:
+        for old_node in unit.get("nodes", []):
+            if int(old_node.get("route_index", 999999)) <= edit_index:
+                new_nodes.append(old_node)
+    for raw_point in points:
+        var snapped_cell := _world_cell(raw_point)
+        if not _valid_cell(snapped_cell) or astar.is_point_solid(snapped_cell):
+            continue
+        var snapped_pos := _cell_center(snapped_cell)
+        var nearest_index := 0
+        var nearest_distance := INF
+        for route_index in range(final_route.size()):
+            var distance := final_route[route_index].distance_to(snapped_pos)
+            if distance < nearest_distance:
+                nearest_distance = distance
+                nearest_index = route_index
+        if new_nodes.is_empty() or new_nodes[-1]["pos"].distance_to(snapped_pos) > 8.0:
+            new_nodes.append({"pos": snapped_pos, "route_index": nearest_index, "action": "MOVE", "triggered": false})
+    unit["nodes"] = new_nodes
     unit["path_index"] = 1
     unit["busy"] = final_route.size() > 1
     unit["look_mode"] = mode
@@ -534,12 +648,24 @@ func _draw() -> void:
         draw_circle(pos, 14, unit["tint"])
         draw_arc(pos, 14, 0, TAU, 32, Color(0.88, 0.91, 0.87), 2.0)
         draw_line(pos, pos + unit["facing"] * 24.0, Color(0.95, 0.94, 0.82), 4.0)
+        if bool(unit.get("crouched", false)):
+            draw_arc(pos, 17, 0, TAU, 32, Color(0.35, 0.85, 0.72), 2.0)
         draw_string(ThemeDB.fallback_font, pos + Vector2(-5, 5), unit["tag"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.06, 0.08, 0.08))
         if i == selected:
             draw_arc(pos, 20, 0, TAU, 40, Color(0.95, 0.84, 0.35), 3.0)
         var route: Array = unit["path"]
         for j in range(maxi(0, int(unit["path_index"]) - 1), route.size() - 1):
             draw_line(route[j], route[j + 1], _mode_color(str(unit["look_mode"])), 3.0)
+        var nodes: Array = unit.get("nodes", [])
+        for n in range(nodes.size()):
+            var node: Dictionary = nodes[n]
+            var node_color := Color(0.82, 0.88, 0.82)
+            if str(node.get("action", "MOVE")) != "MOVE":
+                node_color = Color(1.0, 0.72, 0.24)
+            if i == selected_node_officer and n == selected_node_index:
+                node_color = Color(0.25, 0.85, 1.0)
+            draw_circle(node["pos"], 7.0, node_color)
+            draw_arc(node["pos"], 9.0, 0, TAU, 24, Color(0.08, 0.10, 0.10), 1.5)
 
 func _mode_color(mode_name: String) -> Color:
     match mode_name:
@@ -569,3 +695,9 @@ func _refresh_ui() -> void:
         queue_label.text = "%s  |  QUEUED ORDERS: %d" % ["PAUSED" if paused else "LIVE", queue.size()]
     if is_instance_valid(floor_button):
         floor_button.text = "FLOOR %d" % (current_floor + 1)
+    if is_instance_valid(node_panel):
+        node_panel.visible = selected_node_officer >= 0 and selected_node_officer < officers.size()
+        if node_panel.visible:
+            var selected_nodes: Array = officers[selected_node_officer].get("nodes", [])
+            if selected_node_index >= 0 and selected_node_index < selected_nodes.size():
+                node_label.text = "NODE: %s" % str(selected_nodes[selected_node_index].get("action", "MOVE"))
