@@ -749,13 +749,16 @@ func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector
             previous_cell = _world_cell(previous_point)
             continue
 
-        # Never ask A* to route around an obstacle during a hand-drawn order.
-        # Clip the order at the last walkable point before the first wall.
+        # Clip only the part that touches the wall. Keep reading later finger
+        # samples so the player can continue drawing alongside the wall.
         var clipped_point := _last_clear_point_before_block(previous_point, raw_point)
         drawn_route_blocked_by_wall = true
         if previous_point.distance_to(clipped_point) > 2.0:
             result.append(clipped_point)
-        break
+            previous_point = clipped_point
+            previous_cell = _world_cell(previous_point)
+        # Do not bridge across the blocked section. A later sample is accepted
+        # only if a clear straight segment can be drawn from the last safe point.
 
     return result
 
