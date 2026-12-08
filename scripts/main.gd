@@ -167,16 +167,38 @@ func _build_node_panel(root: Control) -> void:
     node_label.text = "NODE"
     node_label.custom_minimum_size = Vector2(105, 48)
     row.add_child(node_label)
-    _add_button(row, "WAIT", func(): _set_node_action("WAIT"))
-    _add_button(row, "CROUCH", func(): _set_node_action("CROUCH"))
-    _add_button(row, "SPRINT", func(): _set_node_action("SPRINT"))
-    _add_button(row, "SLICE", func(): _set_node_action("SLICE"))
-    _add_button(row, "FIXED", func(): _set_node_action("FIXED"))
-    _add_button(row, "SET A", func(): _set_node_action("GO_A"))
-    _add_button(row, "SET B", func(): _set_node_action("GO_B"))
-    _add_button(row, "FIRE A", func(): _trigger_go("GO_A"))
-    _add_button(row, "FIRE B", func(): _trigger_go("GO_B"))
-    _add_button(row, "CLEAR", func(): _set_node_action("MOVE"))
+    _add_node_button(row, "WAIT", func(): _set_node_action("WAIT"))
+    _add_node_button(row, "CROUCH", func(): _set_node_action("CROUCH"))
+    _add_node_button(row, "SPRINT", func(): _set_node_action("SPRINT"))
+    _add_node_button(row, "SLICE", func(): _set_node_action("SLICE"))
+    _add_node_button(row, "FIXED", func(): _set_node_action("FIXED"))
+    _add_node_button(row, "SET A", func(): _set_node_action("GO_A"))
+    _add_node_button(row, "SET B", func(): _set_node_action("GO_B"))
+    _add_node_button(row, "FIRE A", func(): _trigger_go("GO_A"))
+    _add_node_button(row, "FIRE B", func(): _trigger_go("GO_B"))
+    _add_node_button(row, "RESUME", _resume_selected)
+    _add_node_button(row, "CLEAR", func(): _set_node_action("MOVE"))
+
+func _add_node_button(parent: HBoxContainer, caption: String, action: Callable) -> void:
+    var button := Button.new()
+    button.text = caption
+    button.custom_minimum_size = Vector2(96, 48)
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.pressed.connect(action)
+    parent.add_child(button)
+
+func _resume_selected() -> void:
+    if selected_node_officer < 0 or selected_node_officer >= officers.size():
+        return
+    var unit: Dictionary = officers[selected_node_officer]
+    if str(unit.get("waiting_code", "")) == "WAIT":
+        unit["waiting_code"] = ""
+        unit["busy"] = int(unit["path_index"]) < unit["path"].size()
+        officers[selected_node_officer] = unit
+        status_label.text = "Officer %s resumed from waypoint." % unit["tag"]
+        queue_redraw()
+    else:
+        status_label.text = "Selected officer is not waiting at a manual WAIT node."
 
 func _trigger_go(code: String) -> void:
     var released := 0
