@@ -25,6 +25,7 @@ var drag_points: Array[Vector2] = []
 var drag_officer := -1
 var drag_start_index := -1
 var drag_origin := Vector2.ZERO
+var drag_has_moved := false
 
 func _ready() -> void:
     _build_maps()
@@ -314,14 +315,15 @@ func _begin_waypath_or_select(point: Vector2) -> void:
             drag_officer = i
             drag_start_index = -1
             drag_origin = unit["pos"]
+            drag_has_moved = false
             drawing_waypath = true
-            drag_points = [drag_origin, point]
+            drag_points = [drag_origin]
             _refresh_ui()
             queue_redraw()
             return
 
-    # Begin editing from an existing path segment and preserve a later reconnected section.
-    var best_distance := 18.0
+    # A path edit starts only with a real drag from an existing segment.
+    var best_distance := 12.0
     var best_officer := -1
     var best_segment := -1
     var best_point := Vector2.ZERO
@@ -330,6 +332,8 @@ func _begin_waypath_or_select(point: Vector2) -> void:
         if int(unit["floor"]) != current_floor:
             continue
         var route: Array = unit["path"]
+        if route.size() < 2:
+            continue
         var first_segment := maxi(0, int(unit["path_index"]) - 1)
         for j in range(first_segment, route.size() - 1):
             var closest := _closest_point_on_segment(point, route[j], route[j + 1])
@@ -344,8 +348,9 @@ func _begin_waypath_or_select(point: Vector2) -> void:
         drag_officer = best_officer
         drag_start_index = best_segment
         drag_origin = best_point
+        drag_has_moved = false
         drawing_waypath = true
-        drag_points = [drag_origin, point]
+        drag_points = [drag_origin]
         _refresh_ui()
         queue_redraw()
         return
@@ -354,8 +359,11 @@ func _begin_waypath_or_select(point: Vector2) -> void:
 func _extend_waypath(point: Vector2) -> void:
     if not drawing_waypath:
         return
+    if not drag_has_moved and point.distance_to(drag_origin) < 12.0:
+        return
+    drag_has_moved = true
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
-    if board.has_point(point) and (drag_points.is_empty() or drag_points[-1].distance_to(point) >= CELL * 0.25):
+    if board.has_point(point) and (drag_points.is_empty() or drag_points[-1].distance_to(point) >= CELL * 0.18):
         drag_points.append(point)
         queue_redraw()
 
@@ -370,29 +378,50 @@ func _finish_waypath() -> void:
     var start_pos := drag_origin
     drag_officer = -1
     drag_start_index = -1
-    if officer_index < 0 or officer_index >= officers.size() or points.size() < 2:
+    drag_has_moved = false
+    if officer_index < 0 or officer_index >= officers.size():
+        queue_redraw()
+        return
+    if points.size() < 2:
+        status_label.text = "Tap alone does not change a route. Drag from the officer or path to edit it."
         queue_redraw()
         return
 
     var unit: Dictionary = officers[officer_index]
-    var new_route := _build_drawn_route(start_pos, points)
-    if new_route.size() < 2:
+    var drawn_route := _build_drawn_route(start_pos, points)
+    if drawn_route.size() < 2:
         status_label.text = "No clear route found. Draw through walkable space."
         queue_redraw()
         return
 
+    var final_route: Array[Vector2] = []
     if edit_index >= 0:
         var old_route: Array = unit["path"]
+        # Keep the officer's current position and the untouched path before the edit point.
+        final_route.append(unit["pos"])
+        var first_unreached := int(unit["path_index"])
+        for j in range(first_unreached, edit_index + 1):
+            if j >= 0 and j < old_route.size():
+                final_route.append(old_route[j])
+        # Replace only the section being redrawn.
+        for j in range(1, drawn_route.size()):
+            if final_route.is_empty() or final_route[-1].distance_to(drawn_route[j]) > 1.0:
+                final_route.append(drawn_route[j])
+
+        # Reconnect to a later point on the old path to preserve its remaining orders.
         var reconnect_index := -1
         var reconnect_distance := CELL * 0.7
         for j in range(edit_index + 1, old_route.size()):
-            var distance := new_route[-1].distance_to(old_route[j])
+            var distance := final_route[-1].distance_to(old_route[j])
             if distance < reconnect_distance:
                 reconnect_distance = distance
                 reconnect_index = j
         if reconnect_index >= 0:
-            for j in range(reconnect_index + 1, old_route.size()):
-                new_route.append(old_route[j])
+            for j in range(reconnect_index, old_route.size()):
+                if final_route.is_empty() or final_route[-1].distance_to(old_route[j]) > 1.0:
+                    final_route.append(old_route[j])
+    else:
+        final_route = drawn_route
 
     var target: Vector2 = unit["pos"] + unit["facing"] * 100.0
     if mode == "SLICE":
@@ -404,15 +433,15 @@ func _finish_waypath() -> void:
     elif mode == "FIXED":
         target = points[-1] + (points[-1] - points[-2]).normalized() * 100.0
 
-    unit["path"] = new_route
+    unit["path"] = final_route
     unit["path_index"] = 1
-    unit["busy"] = true
+    unit["busy"] = final_route.size() > 1
     unit["look_mode"] = mode
     unit["look_point"] = target
     if mode == "FIXED":
         unit["facing"] = (target - start_pos).normalized()
     officers[officer_index] = unit
-    status_label.text = "Officer %s route %s." % [unit["tag"], "edited and reconnected" if edit_index >= 0 else "planned"]
+    status_label.text = "Officer %s path section replaced. Earlier and reconnected sections kept." % unit["tag"] if edit_index >= 0 else "Officer %s route planned." % unit["tag"]
     _refresh_ui()
     queue_redraw()
 
