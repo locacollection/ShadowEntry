@@ -26,6 +26,7 @@ var drag_officer := -1
 var drag_start_index := -1
 var drag_origin := Vector2.ZERO
 var drag_has_moved := false
+var drawn_route_blocked_by_wall := false
 var selected_node_officer := -1
 var selected_node_index := -1
 var node_panel: Panel
@@ -658,9 +659,10 @@ func _finish_waypath() -> void:
         return
 
     var unit: Dictionary = officers[officer_index]
+    drawn_route_blocked_by_wall = false
     var drawn_route := _build_drawn_route(start_pos, points)
     if drawn_route.size() < 2:
-        status_label.text = "No clear route found. Draw through walkable space."
+        status_label.text = "Route blocked. Start in walkable space and draw through open areas."
         queue_redraw()
         return
 
@@ -722,7 +724,9 @@ func _finish_waypath() -> void:
     if mode == "FIXED":
         unit["facing"] = (target - start_pos).normalized()
     officers[officer_index] = unit
-    if edit_index >= 0:
+    if drawn_route_blocked_by_wall:
+        status_label.text = "Officer %s route stopped at the wall. Draw a separate route around it." % unit["tag"]
+    elif edit_index >= 0:
         status_label.text = "Officer %s path section replaced. Earlier and reconnected sections kept." % unit["tag"]
     else:
         status_label.text = "Officer %s route planned." % unit["tag"]
@@ -737,24 +741,36 @@ func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector
         return []
     for raw_value in drawn_points:
         var raw_point: Vector2 = raw_value
-        var cell := _world_cell(raw_point)
-        if not _valid_cell(cell) or astar.is_point_solid(cell):
-            continue
         if previous_point.distance_to(raw_point) < 2.0:
             continue
         if _segment_is_clear(previous_point, raw_point):
             result.append(raw_point)
-        else:
-            var grid_path := astar.get_id_path(previous_cell, cell)
-            if grid_path.size() < 2:
-                return []
-            if not _append_smoothed_grid_path(result, grid_path, raw_point):
-                return []
-        previous_point = result[-1]
-        previous_cell = _world_cell(previous_point)
-    if not _route_is_clear(result):
-        return []
+            previous_point = raw_point
+            previous_cell = _world_cell(previous_point)
+            continue
+
+        # Never ask A* to route around an obstacle during a hand-drawn order.
+        # Clip the order at the last walkable point before the first wall.
+        var clipped_point := _last_clear_point_before_block(previous_point, raw_point)
+        drawn_route_blocked_by_wall = true
+        if previous_point.distance_to(clipped_point) > 2.0:
+            result.append(clipped_point)
+        break
+
     return result
+
+
+func _last_clear_point_before_block(from_point: Vector2, to_point: Vector2) -> Vector2:
+    var distance := from_point.distance_to(to_point)
+    var steps := maxi(1, int(ceil(distance / 2.0)))
+    var last_clear := from_point
+    for i in range(1, steps + 1):
+        var sample := from_point.lerp(to_point, float(i) / float(steps))
+        var cell := _world_cell(sample)
+        if not _valid_cell(cell) or astar.is_point_solid(cell):
+            return last_clear
+        last_clear = sample
+    return last_clear
 
 
 func _append_smoothed_grid_path(result: Array[Vector2], grid_path: Array[Vector2i], exact_endpoint: Vector2) -> bool:
