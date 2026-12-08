@@ -937,7 +937,8 @@ func _draw() -> void:
         if int(unit["floor"]) != current_floor:
             continue
         var pos: Vector2 = unit["pos"]
-        var angle := unit["facing"].angle()
+        var facing: Vector2 = unit["facing"]
+        var angle: float = facing.angle()
         draw_circle(pos + Vector2(2, 5), 16.0, Color(0.0, 0.0, 0.0, 0.42))
         if i == selected:
             draw_circle(pos, 25.0, Color(0.93, 0.78, 0.28, 0.10))
