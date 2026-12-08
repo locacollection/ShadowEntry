@@ -23,6 +23,8 @@ var floor_button: Button
 var drawing_waypath := false
 var drag_points: Array[Vector2] = []
 var drag_officer := -1
+var drag_start_index := -1
+var drag_origin := Vector2.ZERO
 
 func _ready() -> void:
     _build_maps()
@@ -158,13 +160,13 @@ func _set_mode(next_mode: String) -> void:
     mode = next_mode
     pending_mode = ""
     if mode == "SLICE":
-        status_label.text = "Drag from the officer to draw a route. Keeps watching the saved look point."
+        status_label.text = "Tap a point to set the focus. Then drag the officer or an existing route to plan a pie."
     elif mode == "FIXED":
-        status_label.text = "Drag from the officer to draw a route. Facing follows the final drag direction."
+        status_label.text = "Drag a route. The officer keeps facing the direction set by the final drag segment."
     elif mode == "FACE":
-        status_label.text = "Tap a point to face."
+        status_label.text = "Tap anywhere on the map to set a simple facing direction."
     else:
-        status_label.text = "Drag from the selected officer to draw a custom route."
+        status_label.text = "Drag from an officer, or from an existing route segment to edit and reconnect it."
     _refresh_ui()
 
 func _switch_floor() -> void:
@@ -310,11 +312,43 @@ func _begin_waypath_or_select(point: Vector2) -> void:
         if int(unit["floor"]) == current_floor and unit["pos"].distance_to(point) < 22.0:
             selected = i
             drag_officer = i
+            drag_start_index = -1
+            drag_origin = unit["pos"]
             drawing_waypath = true
-            drag_points = [unit["pos"], point]
+            drag_points = [drag_origin, point]
             _refresh_ui()
             queue_redraw()
             return
+
+    # Begin editing from an existing path segment and preserve a later reconnected section.
+    var best_distance := 18.0
+    var best_officer := -1
+    var best_segment := -1
+    var best_point := Vector2.ZERO
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) != current_floor:
+            continue
+        var route: Array = unit["path"]
+        var first_segment := maxi(0, int(unit["path_index"]) - 1)
+        for j in range(first_segment, route.size() - 1):
+            var closest := _closest_point_on_segment(point, route[j], route[j + 1])
+            var distance := point.distance_to(closest)
+            if distance < best_distance:
+                best_distance = distance
+                best_officer = i
+                best_segment = j
+                best_point = closest
+    if best_officer >= 0:
+        selected = best_officer
+        drag_officer = best_officer
+        drag_start_index = best_segment
+        drag_origin = best_point
+        drawing_waypath = true
+        drag_points = [drag_origin, point]
+        _refresh_ui()
+        queue_redraw()
+        return
     _handle_map_tap(point)
 
 func _extend_waypath(point: Vector2) -> void:
@@ -332,20 +366,54 @@ func _finish_waypath() -> void:
     var points := drag_points.duplicate()
     drag_points.clear()
     var officer_index := drag_officer
+    var edit_index := drag_start_index
+    var start_pos := drag_origin
     drag_officer = -1
+    drag_start_index = -1
     if officer_index < 0 or officer_index >= officers.size() or points.size() < 2:
         queue_redraw()
         return
-    var kind := mode
+
     var unit: Dictionary = officers[officer_index]
+    var new_route := _build_drawn_route(start_pos, points)
+    if new_route.size() < 2:
+        status_label.text = "No clear route found. Draw through walkable space."
+        queue_redraw()
+        return
+
+    if edit_index >= 0:
+        var old_route: Array = unit["path"]
+        var reconnect_index := -1
+        var reconnect_distance := CELL * 0.7
+        for j in range(edit_index + 1, old_route.size()):
+            var distance := new_route[-1].distance_to(old_route[j])
+            if distance < reconnect_distance:
+                reconnect_distance = distance
+                reconnect_index = j
+        if reconnect_index >= 0:
+            for j in range(reconnect_index + 1, old_route.size()):
+                new_route.append(old_route[j])
+
     var target: Vector2 = unit["pos"] + unit["facing"] * 100.0
-    if kind == "SLICE":
+    if mode == "SLICE":
         target = unit["look_point"]
         if target == Vector2.ZERO:
-            target = unit["pos"] + unit["facing"] * 100.0
-    elif kind == "FIXED":
+            status_label.text = "Set the Slice focus first by tapping a point on the map."
+            queue_redraw()
+            return
+    elif mode == "FIXED":
         target = points[-1] + (points[-1] - points[-2]).normalized() * 100.0
-    _submit_order({"kind": kind, "officer": officer_index, "waypoints": points, "target": target})
+
+    unit["path"] = new_route
+    unit["path_index"] = 1
+    unit["busy"] = true
+    unit["look_mode"] = mode
+    unit["look_point"] = target
+    if mode == "FIXED":
+        unit["facing"] = (target - start_pos).normalized()
+    officers[officer_index] = unit
+    status_label.text = "Officer %s route %s." % [unit["tag"], "edited and reconnected" if edit_index >= 0 else "planned"]
+    _refresh_ui()
     queue_redraw()
 
 func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector2]:
@@ -377,15 +445,32 @@ func _handle_map_tap(point: Vector2) -> void:
             _refresh_ui()
             queue_redraw()
             return
-    if mode == "FACE":
-        var face_unit: Dictionary = officers[selected]
+    var face_unit: Dictionary = officers[selected]
+    if mode == "SLICE":
+        face_unit["look_point"] = point
+        face_unit["look_mode"] = "SLICE"
         face_unit["facing"] = (point - face_unit["pos"]).normalized()
-        face_unit["look_mode"] = "FIXED"
         officers[selected] = face_unit
-        status_label.text = "Facing direction updated."
+        status_label.text = "Slice focus set. Now draw the officer's route."
         queue_redraw()
         return
-    status_label.text = "Press on the selected officer and drag along the route to plan movement."
+    if mode == "FACE":
+        face_unit["facing"] = (point - face_unit["pos"]).normalized()
+        face_unit["look_mode"] = "FACE"
+        officers[selected] = face_unit
+        status_label.text = "Simple facing direction updated."
+        queue_redraw()
+        return
+    status_label.text = "Drag from an officer or an existing route segment to plan or edit a route."
+
+func _closest_point_on_segment(point: Vector2, a: Vector2, b: Vector2) -> Vector2:
+    var segment := b - a
+    var length_squared := segment.length_squared()
+    if length_squared <= 0.001:
+        return a
+    var t := clampf((point - a).dot(segment) / length_squared, 0.0, 1.0)
+    return a + segment * t
+
 
 func _draw() -> void:
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
@@ -402,8 +487,8 @@ func _draw() -> void:
         draw_rect(rect, Color(0.48, 0.51, 0.48), false, 2.0)
     if drawing_waypath and drag_points.size() > 1:
         for j in range(drag_points.size() - 1):
-            draw_line(drag_points[j], drag_points[j + 1], Color(1.0, 0.86, 0.30, 0.95), 5.0)
-        draw_circle(drag_points[-1], 7.0, Color(1.0, 0.86, 0.30))
+            draw_line(drag_points[j], drag_points[j + 1], _mode_color(mode), 5.0)
+        draw_circle(drag_points[-1], 7.0, _mode_color(mode))
     var stair_rect := Rect2(_cell_center(Vector2i(20, 7)) - Vector2(15, 15), Vector2(30, 30))
     draw_rect(stair_rect, Color(0.67, 0.55, 0.28), true)
     draw_string(ThemeDB.fallback_font, stair_rect.position + Vector2(7, 21), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.08, 0.09, 0.08))
@@ -422,7 +507,19 @@ func _draw() -> void:
             draw_arc(pos, 20, 0, TAU, 40, Color(0.95, 0.84, 0.35), 3.0)
         var route: Array = unit["path"]
         for j in range(maxi(0, int(unit["path_index"]) - 1), route.size() - 1):
-            draw_line(route[j], route[j + 1], unit["tint"].lightened(0.25), 3.0)
+            draw_line(route[j], route[j + 1], _mode_color(str(unit["look_mode"])), 3.0)
+
+func _mode_color(mode_name: String) -> Color:
+    match mode_name:
+        "SLICE":
+            return Color(0.72, 0.36, 0.88, 0.95)
+        "FIXED":
+            return Color(0.25, 0.65, 0.95, 0.95)
+        "FACE":
+            return Color(1.0, 0.78, 0.25, 0.95)
+        _:
+            return Color(0.78, 0.86, 0.78, 0.9)
+
 
 func _cell_center(cell: Vector2i) -> Vector2:
     return ORIGIN + (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
