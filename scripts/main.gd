@@ -725,7 +725,7 @@ func _finish_waypath() -> void:
         unit["facing"] = (target - start_pos).normalized()
     officers[officer_index] = unit
     if drawn_route_blocked_by_wall:
-        status_label.text = "Officer %s route stopped at the wall. Draw a separate route around it." % unit["tag"]
+        status_label.text = "Officer %s route adjusted around walls and kept aligned with your drag." % unit["tag"]
     elif edit_index >= 0:
         status_label.text = "Officer %s path section replaced. Earlier and reconnected sections kept." % unit["tag"]
     else:
@@ -739,28 +739,77 @@ func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector
     var previous_cell := _world_cell(start_pos)
     if not _valid_cell(previous_cell) or astar.is_point_solid(previous_cell):
         return []
+
     for raw_value in drawn_points:
         var raw_point: Vector2 = raw_value
         if previous_point.distance_to(raw_point) < 2.0:
             continue
-        if _segment_is_clear(previous_point, raw_point):
-            result.append(raw_point)
-            previous_point = raw_point
+
+        var target_cell := _world_cell(raw_point)
+        if not _valid_cell(target_cell):
+            continue
+
+        var target_point := raw_point
+        if astar.is_point_solid(target_cell):
+            # The finger is allowed to cross a wall visually. Keep the route
+            # on the nearest walkable edge and continue processing later samples.
+            drawn_route_blocked_by_wall = true
+            target_cell = _nearest_walkable_cell(target_cell, raw_point)
+            if not _valid_cell(target_cell):
+                continue
+            target_point = _cell_center(target_cell)
+
+        if previous_cell == target_cell and _segment_is_clear(previous_point, target_point):
+            if previous_point.distance_to(target_point) > 2.0:
+                result.append(target_point)
+                previous_point = target_point
+            continue
+
+        if _segment_is_clear(previous_point, target_point):
+            if previous_point.distance_to(target_point) > 2.0:
+                result.append(target_point)
+            previous_point = target_point
             previous_cell = _world_cell(previous_point)
             continue
 
-        # Clip only the part that touches the wall. Keep reading later finger
-        # samples so the player can continue drawing alongside the wall.
-        var clipped_point := _last_clear_point_before_block(previous_point, raw_point)
-        drawn_route_blocked_by_wall = true
-        if previous_point.distance_to(clipped_point) > 2.0:
-            result.append(clipped_point)
-            previous_point = clipped_point
+        # Re-route from the last safe point to the finger's current direction.
+        # This makes reversals and directional corrections work without lifting
+        # the finger, while A* keeps every segment on walkable cells.
+        var grid_path: Array[Vector2i] = astar.get_id_path(previous_cell, target_cell)
+        if grid_path.size() < 2:
+            drawn_route_blocked_by_wall = true
+            continue
+
+        var routed_segment: Array[Vector2] = [previous_point]
+        if _append_smoothed_grid_path(routed_segment, grid_path, target_point):
+            for routed_point in routed_segment:
+                if result.is_empty() or result[-1].distance_to(routed_point) > 1.0:
+                    result.append(routed_point)
+            previous_point = result[-1]
             previous_cell = _world_cell(previous_point)
-        # Do not bridge across the blocked section. A later sample is accepted
-        # only if a clear straight segment can be drawn from the last safe point.
+            drawn_route_blocked_by_wall = true
 
     return result
+
+
+func _nearest_walkable_cell(blocked_cell: Vector2i, finger_point: Vector2) -> Vector2i:
+    var best_cell := Vector2i(-1, -1)
+    var best_distance := INF
+    for radius in range(1, 4):
+        for y in range(-radius, radius + 1):
+            for x in range(-radius, radius + 1):
+                if maxi(absi(x), absi(y)) != radius:
+                    continue
+                var candidate := blocked_cell + Vector2i(x, y)
+                if not _valid_cell(candidate) or astar.is_point_solid(candidate):
+                    continue
+                var distance := _cell_center(candidate).distance_to(finger_point)
+                if distance < best_distance:
+                    best_distance = distance
+                    best_cell = candidate
+        if best_cell.x >= 0:
+            return best_cell
+    return best_cell
 
 
 func _last_clear_point_before_block(from_point: Vector2, to_point: Vector2) -> Vector2:
