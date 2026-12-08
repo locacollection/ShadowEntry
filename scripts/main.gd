@@ -725,7 +725,7 @@ func _finish_waypath() -> void:
         unit["facing"] = (target - start_pos).normalized()
     officers[officer_index] = unit
     if drawn_route_blocked_by_wall:
-        status_label.text = "Officer %s route stopped at the wall. Draw a separate route around it." % unit["tag"]
+        status_label.text = "Officer %s route adjusted around walls and kept aligned with your drag." % unit["tag"]
     elif edit_index >= 0:
         status_label.text = "Officer %s path section replaced. Earlier and reconnected sections kept." % unit["tag"]
     else:
