@@ -32,8 +32,18 @@ var selected_node_officer := -1
 var selected_node_index := -1
 var node_panel: Panel
 var node_label: Label
+var tactical_camera: Camera2D
+var active_touches: Dictionary = {}
+var gesture_last_midpoint := Vector2.ZERO
+var gesture_last_distance := 0.0
 
 func _ready() -> void:
+    tactical_camera = Camera2D.new()
+    tactical_camera.name = "TacticalCamera"
+    tactical_camera.position = ORIGIN + Vector2(COLS, ROWS) * CELL * 0.5
+    tactical_camera.zoom = Vector2.ONE
+    add_child(tactical_camera)
+    tactical_camera.make_current()
     _build_maps()
     _configure_navigation()
     _spawn_officers()
@@ -524,19 +534,64 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
+        var touch_index := event.index
         if event.pressed:
-            _begin_waypath_or_select(event.position)
+            active_touches[touch_index] = event.position
+            if active_touches.size() == 1:
+                _begin_waypath_or_select(_screen_to_world(event.position))
+            elif active_touches.size() == 2:
+                drawing_waypath = false
+                drag_points.clear()
+                _begin_camera_gesture()
+                queue_redraw()
         else:
-            _finish_waypath()
+            var was_camera_gesture := active_touches.size() >= 2
+            active_touches.erase(touch_index)
+            if not was_camera_gesture and active_touches.is_empty():
+                _finish_waypath()
+            elif active_touches.size() == 2:
+                _begin_camera_gesture()
+            elif active_touches.size() < 2:
+                gesture_last_distance = 0.0
     elif event is InputEventScreenDrag:
-        _extend_waypath(event.position)
+        if active_touches.has(event.index):
+            active_touches[event.index] = event.position
+        if active_touches.size() >= 2:
+            _update_camera_gesture()
+        elif active_touches.size() == 1:
+            _extend_waypath(_screen_to_world(event.position))
     elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
         if event.pressed:
-            _begin_waypath_or_select(event.position)
+            _begin_waypath_or_select(_screen_to_world(event.position))
         else:
             _finish_waypath()
     elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-        _extend_waypath(event.position)
+        _extend_waypath(_screen_to_world(event.position))
+
+func _screen_to_world(screen_position: Vector2) -> Vector2:
+    return get_global_transform_with_canvas().affine_inverse() * screen_position
+
+func _begin_camera_gesture() -> void:
+    if active_touches.size() < 2:
+        return
+    var points: Array = active_touches.values()
+    gesture_last_midpoint = (points[0] + points[1]) * 0.5
+    gesture_last_distance = points[0].distance_to(points[1])
+
+func _update_camera_gesture() -> void:
+    if active_touches.size() < 2 or not is_instance_valid(tactical_camera):
+        return
+    var points: Array = active_touches.values()
+    var midpoint: Vector2 = (points[0] + points[1]) * 0.5
+    var distance: float = points[0].distance_to(points[1])
+    if gesture_last_distance > 1.0:
+        var zoom_factor := distance / gesture_last_distance
+        var next_zoom := clampf(tactical_camera.zoom.x * zoom_factor, 0.65, 1.55)
+        tactical_camera.zoom = Vector2.ONE * next_zoom
+        var midpoint_delta := midpoint - gesture_last_midpoint
+        tactical_camera.position -= midpoint_delta / next_zoom
+    gesture_last_midpoint = midpoint
+    gesture_last_distance = distance
 
 func _begin_waypath_or_select(point: Vector2) -> void:
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
