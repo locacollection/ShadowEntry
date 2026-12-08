@@ -28,7 +28,7 @@ var drag_origin := Vector2.ZERO
 var drag_has_moved := false
 var selected_node_officer := -1
 var selected_node_index := -1
-var node_panel: PanelContainer
+var node_panel: Panel
 var node_label: Label
 
 func _ready() -> void:
@@ -203,14 +203,6 @@ func _build_ui() -> void:
     _make_button(inspector, "HOLD", Vector2(10, 288), Vector2(132, 38), _hold_selected)
     _make_button(inspector, "STAIRS", Vector2(10, 332), Vector2(132, 38), _use_stairs)
 
-    status_label = Label.new()
-    status_label.position = Vector2(14, 418)
-    status_label.size = Vector2(126, 72)
-    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status_label.add_theme_font_size_override("font_size", 11)
-    status_label.add_theme_color_override("font_color", Color(0.83, 0.77, 0.48))
-    inspector.add_child(status_label)
-
     var footer := _make_panel(root, Vector2(12, 624), Vector2(1256, 84), Color(0.055, 0.075, 0.085, 0.98))
     var footer_hint := Label.new()
     footer_hint.text = "TACTICAL PLANNING"
@@ -225,12 +217,19 @@ func _build_ui() -> void:
     control_hint.add_theme_font_size_override("font_size", 12)
     control_hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.79))
     footer.add_child(control_hint)
+    status_label = Label.new()
+    status_label.position = Vector2(930, 16)
+    status_label.size = Vector2(300, 54)
+    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    status_label.add_theme_font_size_override("font_size", 11)
+    status_label.add_theme_color_override("font_color", Color(0.91, 0.79, 0.43))
+    footer.add_child(status_label)
 
     _build_node_panel(root)
     _refresh_ui()
 
 func _make_panel(parent: Control, panel_position: Vector2, panel_size: Vector2, panel_color: Color) -> PanelContainer:
-    var panel := PanelContainer.new()
+    var panel := Panel.new()
     panel.position = panel_position
     panel.size = panel_size
     var style := StyleBoxFlat.new()
@@ -874,7 +873,7 @@ func _refresh_ui() -> void:
                 var roster_button := roster_list.get_child(i) as Button
                 var officer: Dictionary = officers[i]
                 roster_button.text = "  %s     %s" % [str(officer["tag"]), "WAITING" if str(officer.get("waiting_code", "")) != "" else ("ACTIVE" if officer["busy"] else "READY")]
-                roster_button.button_pressed = i == selected
+                roster_button.text = "%s  %s     %s" % ["▶" if i == selected else " ", str(officer["tag"]), "WAITING" if str(officer.get("waiting_code", "")) != "" else ("ACTIVE" if officer["busy"] else "READY")]
         var selected_info := root.find_child("SelectedInfo", true, false) as Label
         if selected_info != null:
             var unit: Dictionary = officers[selected]
