@@ -693,6 +693,11 @@ func _finish_waypath() -> void:
     else:
         final_route = drawn_route
 
+    if not _route_is_clear(final_route):
+        status_label.text = "Route blocked by a wall. Draw around the wall to continue."
+        queue_redraw()
+        return
+
     var target: Vector2 = unit["pos"] + unit["facing"] * 100.0
     if mode == "SLICE":
         target = unit["look_point"]
@@ -742,34 +747,50 @@ func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector
         else:
             var grid_path := astar.get_id_path(previous_cell, cell)
             if grid_path.size() < 2:
-                continue
-            _append_smoothed_grid_path(result, grid_path, raw_point)
+                return []
+            if not _append_smoothed_grid_path(result, grid_path, raw_point):
+                return []
         previous_point = result[-1]
         previous_cell = _world_cell(previous_point)
+    if not _route_is_clear(result):
+        return []
     return result
 
 
-func _append_smoothed_grid_path(result: Array[Vector2], grid_path: Array[Vector2i], exact_endpoint: Vector2) -> void:
+func _append_smoothed_grid_path(result: Array[Vector2], grid_path: Array[Vector2i], exact_endpoint: Vector2) -> bool:
     var candidates: Array[Vector2] = [result[-1]]
     for i in range(1, grid_path.size()):
         candidates.append(_cell_center(grid_path[i]))
-    if candidates[-1].distance_to(exact_endpoint) > 1.0:
-        candidates.append(exact_endpoint)
     var anchor := 0
     while anchor < candidates.size() - 1:
-        var farthest := anchor + 1
+        var farthest := -1
         for candidate_index in range(candidates.size() - 1, anchor, -1):
             if _segment_is_clear(candidates[anchor], candidates[candidate_index]):
                 farthest = candidate_index
                 break
+        if farthest < 0:
+            return false
         if result.is_empty() or result[-1].distance_to(candidates[farthest]) > 1.0:
             result.append(candidates[farthest])
         anchor = farthest
+    # Keep the user's exact endpoint only when the final approach is also clear.
+    if result[-1].distance_to(exact_endpoint) > 1.0 and _segment_is_clear(result[-1], exact_endpoint):
+        result.append(exact_endpoint)
+    return true
+
+
+func _route_is_clear(route: Array) -> bool:
+    if route.size() < 2:
+        return true
+    for i in range(route.size() - 1):
+        if not _segment_is_clear(route[i], route[i + 1]):
+            return false
+    return true
 
 
 func _segment_is_clear(from_point: Vector2, to_point: Vector2) -> bool:
     var distance := from_point.distance_to(to_point)
-    var steps := maxi(1, int(ceil(distance / 5.0)))
+    var steps := maxi(1, int(ceil(distance / 3.0)))
     for i in range(steps + 1):
         var sample := from_point.lerp(to_point, float(i) / float(steps))
         var cell := _world_cell(sample)
@@ -829,9 +850,11 @@ func _draw() -> void:
         draw_rect(rect, Color(0.34, 0.37, 0.35), true)
         draw_rect(rect, Color(0.48, 0.51, 0.48), false, 2.0)
     if drawing_waypath and drag_points.size() > 1:
-        for j in range(drag_points.size() - 1):
-            draw_line(drag_points[j], drag_points[j + 1], _mode_color(mode), 5.0)
-        draw_circle(drag_points[-1], 7.0, _mode_color(mode))
+        var safe_preview := _build_drawn_route(drag_origin, drag_points)
+        for j in range(safe_preview.size() - 1):
+            draw_line(safe_preview[j], safe_preview[j + 1], _mode_color(mode), 5.0)
+        if not safe_preview.is_empty():
+            draw_circle(safe_preview[-1], 7.0, _mode_color(mode))
     var stair_rect := Rect2(_cell_center(Vector2i(20, 7)) - Vector2(15, 15), Vector2(30, 30))
     draw_rect(stair_rect, Color(0.67, 0.55, 0.28), true)
     draw_string(ThemeDB.fallback_font, stair_rect.position + Vector2(7, 21), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.08, 0.09, 0.08))
