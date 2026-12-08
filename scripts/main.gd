@@ -2,8 +2,8 @@ extends Node2D
 
 const COLS := 24
 const ROWS := 14
-const CELL := 42.0
-const ORIGIN := Vector2(44, 112)
+const CELL := 36.0
+const ORIGIN := Vector2(240, 112)
 const SPEED := 150.0
 
 var astar := AStarGrid2D.new()
@@ -108,84 +108,196 @@ func _build_ui() -> void:
     root.mouse_filter = Control.MOUSE_FILTER_IGNORE
     layer.add_child(root)
 
-    var header := HBoxContainer.new()
-    header.position = Vector2(32, 20)
-    header.size = Vector2(1216, 64)
-    root.add_child(header)
+    var header := _make_panel(root, Vector2(12, 10), Vector2(1256, 82), Color(0.055, 0.075, 0.085, 0.98))
     var title := Label.new()
-    title.text = "SHADOW ENTRY  /  TACTICAL TRAINING"
+    title.text = "SHADOW ENTRY"
+    title.position = Vector2(18, 8)
     title.add_theme_font_size_override("font_size", 24)
-    title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    title.add_theme_color_override("font_color", Color(0.88, 0.92, 0.91))
     header.add_child(title)
-    floor_button = Button.new()
-    floor_button.text = "FLOOR 1"
-    floor_button.custom_minimum_size = Vector2(150, 54)
-    floor_button.pressed.connect(_switch_floor)
-    header.add_child(floor_button)
+    var subtitle := Label.new()
+    subtitle.text = "TACTICAL OPERATIONS  /  TRAINING FACILITY"
+    subtitle.position = Vector2(20, 42)
+    subtitle.add_theme_font_size_override("font_size", 11)
+    subtitle.add_theme_color_override("font_color", Color(0.48, 0.65, 0.66))
+    header.add_child(subtitle)
 
-    var info := VBoxContainer.new()
-    info.position = Vector2(850, 98)
-    info.size = Vector2(390, 110)
-    root.add_child(info)
     mode_label = Label.new()
-    mode_label.add_theme_font_size_override("font_size", 18)
-    info.add_child(mode_label)
-    status_label = Label.new()
-    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status_label.custom_minimum_size = Vector2(380, 52)
-    info.add_child(status_label)
+    mode_label.position = Vector2(390, 17)
+    mode_label.size = Vector2(390, 24)
+    mode_label.add_theme_font_size_override("font_size", 15)
+    mode_label.add_theme_color_override("font_color", Color(0.82, 0.88, 0.86))
+    header.add_child(mode_label)
+
     queue_label = Label.new()
-    queue_label.position = Vector2(850, 210)
-    queue_label.size = Vector2(380, 28)
-    root.add_child(queue_label)
+    queue_label.position = Vector2(390, 43)
+    queue_label.size = Vector2(390, 22)
+    queue_label.add_theme_font_size_override("font_size", 12)
+    queue_label.add_theme_color_override("font_color", Color(0.55, 0.69, 0.68))
+    header.add_child(queue_label)
 
-    var controls := HBoxContainer.new()
-    controls.position = Vector2(24, 630)
-    controls.size = Vector2(1232, 66)
-    controls.add_theme_constant_override("separation", 8)
-    root.add_child(controls)
-    _add_button(controls, "MOVE", func(): _set_mode("MOVE"))
-    _add_button(controls, "SLICE PIE", func(): _set_mode("SLICE"))
-    _add_button(controls, "FIXED FACING", func(): _set_mode("FIXED"))
-    _add_button(controls, "FACE", func(): _set_mode("FACE"))
-    _add_button(controls, "HOLD", _hold_selected)
-    _add_button(controls, "STAIRS", _use_stairs)
-    _add_button(controls, "PAUSE", _toggle_pause)
-    _refresh_ui()
+    floor_button = _make_button(header, "FLOOR 1", Vector2(900, 15), Vector2(112, 48), _switch_floor)
+    var pause_button := _make_button(header, "PAUSE", Vector2(1020, 15), Vector2(104, 48), _toggle_pause)
+    pause_button.name = "PauseButton"
+
+    var roster := _make_panel(root, Vector2(12, 104), Vector2(210, 510), Color(0.065, 0.085, 0.09, 0.96))
+    var roster_title := Label.new()
+    roster_title.text = "SQUAD"
+    roster_title.position = Vector2(14, 12)
+    roster_title.add_theme_font_size_override("font_size", 16)
+    roster_title.add_theme_color_override("font_color", Color(0.82, 0.88, 0.84))
+    roster.add_child(roster_title)
+    var roster_hint := Label.new()
+    roster_hint.text = "SELECT OPERATOR"
+    roster_hint.position = Vector2(14, 36)
+    roster_hint.add_theme_font_size_override("font_size", 10)
+    roster_hint.add_theme_color_override("font_color", Color(0.45, 0.61, 0.60))
+    roster.add_child(roster_hint)
+    var roster_list := VBoxContainer.new()
+    roster_list.name = "RosterList"
+    roster_list.position = Vector2(10, 68)
+    roster_list.size = Vector2(190, 180)
+    roster_list.add_theme_constant_override("separation", 8)
+    roster.add_child(roster_list)
+    for i in range(officers.size()):
+        var officer_index := i
+        var officer: Dictionary = officers[i]
+        var roster_button := Button.new()
+        roster_button.text = "  %s     %s" % [str(officer["tag"]), "ACTIVE" if officer["busy"] else "READY"]
+        roster_button.custom_minimum_size = Vector2(184, 48)
+        roster_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        roster_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+        roster_button.add_theme_font_size_override("font_size", 14)
+        roster_button.add_theme_color_override("font_color", officer["tint"])
+        roster_button.pressed.connect(func(): _select_officer(officer_index))
+        roster_list.add_child(roster_button)
+
+    var roster_note := Label.new()
+    roster_note.text = "Tap an operator to select.\nDrag from the operator to draw a route."
+    roster_note.position = Vector2(14, 270)
+    roster_note.size = Vector2(180, 64)
+    roster_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    roster_note.add_theme_font_size_override("font_size", 11)
+    roster_note.add_theme_color_override("font_color", Color(0.55, 0.66, 0.65))
+    roster.add_child(roster_note)
+
+    var inspector := _make_panel(root, Vector2(1114, 104), Vector2(154, 510), Color(0.065, 0.085, 0.09, 0.96))
+    var inspector_title := Label.new()
+    inspector_title.text = "COMMAND"
+    inspector_title.position = Vector2(12, 12)
+    inspector_title.add_theme_font_size_override("font_size", 15)
+    inspector_title.add_theme_color_override("font_color", Color(0.82, 0.88, 0.84))
+    inspector.add_child(inspector_title)
+    var selected_info := Label.new()
+    selected_info.name = "SelectedInfo"
+    selected_info.position = Vector2(12, 42)
+    selected_info.size = Vector2(130, 58)
+    selected_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    selected_info.add_theme_font_size_override("font_size", 11)
+    selected_info.add_theme_color_override("font_color", Color(0.58, 0.72, 0.69))
+    inspector.add_child(selected_info)
+    _make_button(inspector, "MOVE", Vector2(10, 112), Vector2(132, 38), func(): _set_mode("MOVE"))
+    _make_button(inspector, "SLICE PIE", Vector2(10, 156), Vector2(132, 38), func(): _set_mode("SLICE"))
+    _make_button(inspector, "FIXED FACING", Vector2(10, 200), Vector2(132, 38), func(): _set_mode("FIXED"))
+    _make_button(inspector, "FACE", Vector2(10, 244), Vector2(132, 38), func(): _set_mode("FACE"))
+    _make_button(inspector, "HOLD", Vector2(10, 288), Vector2(132, 38), _hold_selected)
+    _make_button(inspector, "STAIRS", Vector2(10, 332), Vector2(132, 38), _use_stairs)
+
+    status_label = Label.new()
+    status_label.position = Vector2(14, 418)
+    status_label.size = Vector2(126, 72)
+    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    status_label.add_theme_font_size_override("font_size", 11)
+    status_label.add_theme_color_override("font_color", Color(0.83, 0.77, 0.48))
+    inspector.add_child(status_label)
+
+    var footer := _make_panel(root, Vector2(12, 624), Vector2(1256, 84), Color(0.055, 0.075, 0.085, 0.98))
+    var footer_hint := Label.new()
+    footer_hint.text = "TACTICAL PLANNING"
+    footer_hint.position = Vector2(16, 10)
+    footer_hint.add_theme_font_size_override("font_size", 11)
+    footer_hint.add_theme_color_override("font_color", Color(0.48, 0.65, 0.66))
+    footer.add_child(footer_hint)
+    var control_hint := Label.new()
+    control_hint.text = "Drag operator/path to draw or edit  •  Tap path to add waypoint  •  Select waypoint for actions"
+    control_hint.position = Vector2(16, 34)
+    control_hint.size = Vector2(900, 28)
+    control_hint.add_theme_font_size_override("font_size", 12)
+    control_hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.79))
+    footer.add_child(control_hint)
+
     _build_node_panel(root)
+    _refresh_ui()
 
-func _build_node_panel(root: Control) -> void:
-    node_panel = PanelContainer.new()
-    node_panel.position = Vector2(20, 540)
-    node_panel.size = Vector2(1240, 76)
-    node_panel.visible = false
-    root.add_child(node_panel)
-    var row := HBoxContainer.new()
-    row.add_theme_constant_override("separation", 5)
-    node_panel.add_child(row)
-    node_label = Label.new()
-    node_label.text = "NODE"
-    node_label.custom_minimum_size = Vector2(105, 48)
-    row.add_child(node_label)
-    _add_node_button(row, "WAIT", func(): _set_node_action("WAIT"))
-    _add_node_button(row, "CROUCH", func(): _set_node_action("CROUCH"))
-    _add_node_button(row, "SPRINT", func(): _set_node_action("SPRINT"))
-    _add_node_button(row, "SLICE", func(): _set_node_action("SLICE"))
-    _add_node_button(row, "FIXED", func(): _set_node_action("FIXED"))
-    _add_node_button(row, "SET A", func(): _set_node_action("GO_A"))
-    _add_node_button(row, "SET B", func(): _set_node_action("GO_B"))
-    _add_node_button(row, "FIRE A", func(): _trigger_go("GO_A"))
-    _add_node_button(row, "FIRE B", func(): _trigger_go("GO_B"))
-    _add_node_button(row, "RESUME", _resume_selected)
-    _add_node_button(row, "CLEAR", func(): _set_node_action("MOVE"))
+func _make_panel(parent: Control, panel_position: Vector2, panel_size: Vector2, panel_color: Color) -> PanelContainer:
+    var panel := PanelContainer.new()
+    panel.position = panel_position
+    panel.size = panel_size
+    var style := StyleBoxFlat.new()
+    style.bg_color = panel_color
+    style.border_color = Color(0.20, 0.31, 0.31, 0.95)
+    style.set_border_width_all(1)
+    style.set_corner_radius_all(7)
+    style.content_margin_left = 4
+    style.content_margin_right = 4
+    style.content_margin_top = 4
+    style.content_margin_bottom = 4
+    panel.add_theme_stylebox_override("panel", style)
+    parent.add_child(panel)
+    return panel
 
-func _add_node_button(parent: HBoxContainer, caption: String, action: Callable) -> void:
+func _make_button(parent: Control, caption: String, button_position: Vector2, button_size: Vector2, action: Callable) -> Button:
     var button := Button.new()
     button.text = caption
-    button.custom_minimum_size = Vector2(96, 48)
-    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.position = button_position
+    button.size = button_size
+    button.custom_minimum_size = button_size
+    button.add_theme_font_size_override("font_size", 12)
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color(0.12, 0.18, 0.19)
+    normal.border_color = Color(0.27, 0.39, 0.38)
+    normal.set_border_width_all(1)
+    normal.set_corner_radius_all(5)
+    var hover := StyleBoxFlat.new()
+    hover.bg_color = Color(0.18, 0.28, 0.28)
+    hover.border_color = Color(0.43, 0.63, 0.58)
+    hover.set_border_width_all(1)
+    hover.set_corner_radius_all(5)
+    button.add_theme_stylebox_override("normal", normal)
+    button.add_theme_stylebox_override("hover", hover)
+    button.add_theme_stylebox_override("pressed", hover)
+    button.add_theme_color_override("font_color", Color(0.86, 0.91, 0.88))
     button.pressed.connect(action)
     parent.add_child(button)
+    return button
+
+func _build_node_panel(root: Control) -> void:
+    node_panel = _make_panel(root, Vector2(1114, 104), Vector2(154, 510), Color(0.10, 0.13, 0.13, 0.99))
+    node_panel.visible = false
+    var panel_title := Label.new()
+    panel_title.text = "WAYPOINT"
+    panel_title.position = Vector2(12, 12)
+    panel_title.add_theme_font_size_override("font_size", 15)
+    panel_title.add_theme_color_override("font_color", Color(0.82, 0.88, 0.84))
+    node_panel.add_child(panel_title)
+    node_label = Label.new()
+    node_label.position = Vector2(12, 42)
+    node_label.size = Vector2(130, 44)
+    node_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    node_label.add_theme_font_size_override("font_size", 11)
+    node_label.add_theme_color_override("font_color", Color(0.83, 0.77, 0.48))
+    node_panel.add_child(node_label)
+    _make_button(node_panel, "WAIT", Vector2(10, 96), Vector2(132, 34), func(): _set_node_action("WAIT"))
+    _make_button(node_panel, "CROUCH", Vector2(10, 136), Vector2(132, 34), func(): _set_node_action("CROUCH"))
+    _make_button(node_panel, "SPRINT", Vector2(10, 176), Vector2(132, 34), func(): _set_node_action("SPRINT"))
+    _make_button(node_panel, "SLICE PIE", Vector2(10, 216), Vector2(132, 34), func(): _set_node_action("SLICE"))
+    _make_button(node_panel, "FIXED FACING", Vector2(10, 256), Vector2(132, 34), func(): _set_node_action("FIXED"))
+    _make_button(node_panel, "SET GO A", Vector2(10, 296), Vector2(132, 34), func(): _set_node_action("GO_A"))
+    _make_button(node_panel, "SET GO B", Vector2(10, 336), Vector2(132, 34), func(): _set_node_action("GO_B"))
+    _make_button(node_panel, "FIRE GO A", Vector2(10, 376), Vector2(132, 34), func(): _trigger_go("GO_A"))
+    _make_button(node_panel, "FIRE GO B", Vector2(10, 416), Vector2(132, 34), func(): _trigger_go("GO_B"))
+    _make_button(node_panel, "RESUME", Vector2(10, 456), Vector2(132, 34), _resume_selected)
+    _make_button(node_panel, "CLEAR ACTION", Vector2(10, 496), Vector2(132, 34), func(): _set_node_action("MOVE"))
 
 func _resume_selected() -> void:
     if selected_node_officer < 0 or selected_node_officer >= officers.size():
@@ -730,11 +842,21 @@ func _world_cell(point: Vector2) -> Vector2i:
 func _valid_cell(cell: Vector2i) -> bool:
     return cell.x >= 0 and cell.y >= 0 and cell.x < COLS and cell.y < ROWS
 
+func _select_officer(index: int) -> void:
+    if index < 0 or index >= officers.size():
+        return
+    selected = index
+    selected_node_officer = -1
+    selected_node_index = -1
+    node_panel.visible = false
+    _refresh_ui()
+    queue_redraw()
+
 func _refresh_ui() -> void:
     if is_instance_valid(mode_label):
-        mode_label.text = "MODE: %s  |  OFFICER: %s" % [mode, officers[selected]["tag"]]
+        mode_label.text = "MODE  %s     /     OPERATOR  %s" % [mode, officers[selected]["tag"]]
     if is_instance_valid(queue_label):
-        queue_label.text = "%s  |  QUEUED ORDERS: %d" % ["PAUSED" if paused else "LIVE", queue.size()]
+        queue_label.text = "%s     •     QUEUED ORDERS  %d" % ["PLANNING PAUSED" if paused else "LIVE EXECUTION", queue.size()]
     if is_instance_valid(floor_button):
         floor_button.text = "FLOOR %d" % (current_floor + 1)
     if is_instance_valid(node_panel):
@@ -742,4 +864,18 @@ func _refresh_ui() -> void:
         if node_panel.visible:
             var selected_nodes: Array = officers[selected_node_officer].get("nodes", [])
             if selected_node_index >= 0 and selected_node_index < selected_nodes.size():
-                node_label.text = "NODE: %s" % str(selected_nodes[selected_node_index].get("action", "MOVE"))
+                var selected_node: Dictionary = selected_nodes[selected_node_index]
+                node_label.text = "ACTION  %s" % str(selected_node.get("action", "MOVE"))
+    if get_node_or_null("CanvasLayer/Control") != null:
+        var root: Control = get_node("CanvasLayer/Control")
+        var roster_list := root.find_child("RosterList", true, false) as VBoxContainer
+        if roster_list != null:
+            for i in range(mini(roster_list.get_child_count(), officers.size())):
+                var roster_button := roster_list.get_child(i) as Button
+                var officer: Dictionary = officers[i]
+                roster_button.text = "  %s     %s" % [str(officer["tag"]), "WAITING" if str(officer.get("waiting_code", "")) != "" else ("ACTIVE" if officer["busy"] else "READY")]
+                roster_button.button_pressed = i == selected
+        var selected_info := root.find_child("SelectedInfo", true, false) as Label
+        if selected_info != null:
+            var unit: Dictionary = officers[selected]
+            selected_info.text = "OPERATOR %s\n%s\n%s" % [unit["tag"], "WAITING: " + str(unit["waiting_code"]) if str(unit.get("waiting_code", "")) != "" else ("MOVING" if unit["busy"] else "READY"), "CROUCHED" if unit["crouched"] else "STANDING"]
