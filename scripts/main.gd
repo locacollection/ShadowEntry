@@ -751,64 +751,68 @@ func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector
 
         var target_point := raw_point
         if astar.is_point_solid(target_cell):
-            # The finger is allowed to cross a wall visually. Keep the route
-            # on the nearest walkable edge and continue processing later samples.
+            # Project finger samples over walls onto a nearby visible walkable
+            # cell. Never pick a cell on the far side through pathfinding.
             drawn_route_blocked_by_wall = true
-            target_cell = _nearest_walkable_cell(target_cell, raw_point)
+            target_cell = _nearest_visible_walkable_cell(previous_point, raw_point)
             if not _valid_cell(target_cell):
                 continue
             target_point = _cell_center(target_cell)
 
-        if previous_cell == target_cell and _segment_is_clear(previous_point, target_point):
-            if previous_point.distance_to(target_point) > 2.0:
-                result.append(target_point)
-                previous_point = target_point
-            continue
-
         if _segment_is_clear(previous_point, target_point):
             if previous_point.distance_to(target_point) > 2.0:
                 result.append(target_point)
-            previous_point = target_point
-            previous_cell = _world_cell(previous_point)
+                previous_point = target_point
+                previous_cell = _world_cell(previous_point)
             continue
 
-        # Re-route from the last safe point to the finger's current direction.
-        # This makes reversals and directional corrections work without lifting
-        # the finger, while A* keeps every segment on walkable cells.
-        var grid_path: Array[Vector2i] = astar.get_id_path(previous_cell, target_cell)
-        if grid_path.size() < 2:
+        # A blocked straight drag must not trigger A*. Only slide to a nearby
+        # point that remains directly visible from the last safe route point.
+        # This lets the finger travel parallel to a wall without silently
+        # routing through it into another room.
+        var slide_cell := _nearest_visible_walkable_cell(previous_point, raw_point)
+        if not _valid_cell(slide_cell):
             drawn_route_blocked_by_wall = true
             continue
-
-        var routed_segment: Array[Vector2] = [previous_point]
-        if _append_smoothed_grid_path(routed_segment, grid_path, target_point):
-            for routed_point in routed_segment:
-                if result.is_empty() or result[-1].distance_to(routed_point) > 1.0:
-                    result.append(routed_point)
-            previous_point = result[-1]
-            previous_cell = _world_cell(previous_point)
-            drawn_route_blocked_by_wall = true
+        var slide_point := _cell_center(slide_cell)
+        if _segment_is_clear(previous_point, slide_point):
+            if previous_point.distance_to(slide_point) > 2.0:
+                result.append(slide_point)
+                previous_point = slide_point
+                previous_cell = slide_cell
+        drawn_route_blocked_by_wall = true
 
     return result
 
 
-func _nearest_walkable_cell(blocked_cell: Vector2i, finger_point: Vector2) -> Vector2i:
+func _nearest_visible_walkable_cell(from_point: Vector2, finger_point: Vector2) -> Vector2i:
+    var finger_cell := _world_cell(finger_point)
     var best_cell := Vector2i(-1, -1)
-    var best_distance := INF
-    for radius in range(1, 4):
+    var best_score := INF
+
+    # Search a local band around the finger. Visibility from the previous
+    # safe point guarantees the candidate stays on the same side of a wall.
+    for radius in range(0, 9):
         for y in range(-radius, radius + 1):
             for x in range(-radius, radius + 1):
-                if maxi(absi(x), absi(y)) != radius:
+                if radius > 0 and maxi(absi(x), absi(y)) != radius:
                     continue
-                var candidate := blocked_cell + Vector2i(x, y)
+                var candidate := finger_cell + Vector2i(x, y)
                 if not _valid_cell(candidate) or astar.is_point_solid(candidate):
                     continue
-                var distance := _cell_center(candidate).distance_to(finger_point)
-                if distance < best_distance:
-                    best_distance = distance
+                var candidate_point := _cell_center(candidate)
+                if not _segment_is_clear(from_point, candidate_point):
+                    continue
+                var finger_distance := candidate_point.distance_to(finger_point)
+                var travel_distance := candidate_point.distance_to(from_point)
+                # Prefer the closest point to the finger, with a small bias
+                # against unnecessary backward jumps in the drawn stroke.
+                var score := finger_distance + travel_distance * 0.015
+                if score < best_score:
+                    best_score = score
                     best_cell = candidate
-        if best_cell.x >= 0:
-            return best_cell
+        if best_cell.x >= 0 and best_score <= CELL * 1.5:
+            break
     return best_cell
 
 
