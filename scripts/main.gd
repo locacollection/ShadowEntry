@@ -156,8 +156,8 @@ func _build_ui() -> void:
 
 func _build_node_panel(root: Control) -> void:
     node_panel = PanelContainer.new()
-    node_panel.position = Vector2(250, 540)
-    node_panel.size = Vector2(790, 76)
+    node_panel.position = Vector2(20, 540)
+    node_panel.size = Vector2(1240, 76)
     node_panel.visible = false
     root.add_child(node_panel)
     var row := HBoxContainer.new()
@@ -172,9 +172,24 @@ func _build_node_panel(root: Control) -> void:
     _add_button(row, "SPRINT", func(): _set_node_action("SPRINT"))
     _add_button(row, "SLICE", func(): _set_node_action("SLICE"))
     _add_button(row, "FIXED", func(): _set_node_action("FIXED"))
-    _add_button(row, "GO A", func(): _set_node_action("GO_A"))
-    _add_button(row, "GO B", func(): _set_node_action("GO_B"))
+    _add_button(row, "SET A", func(): _set_node_action("GO_A"))
+    _add_button(row, "SET B", func(): _set_node_action("GO_B"))
+    _add_button(row, "FIRE A", func(): _trigger_go("GO_A"))
+    _add_button(row, "FIRE B", func(): _trigger_go("GO_B"))
     _add_button(row, "CLEAR", func(): _set_node_action("MOVE"))
+
+func _trigger_go(code: String) -> void:
+    var released := 0
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if str(unit.get("waiting_code", "")) == code:
+            unit["waiting_code"] = ""
+            unit["busy"] = int(unit["path_index"]) < unit["path"].size()
+            officers[i] = unit
+            released += 1
+    status_label.text = "%s released %d officer(s)." % [code, released] if released > 0 else "No officers are waiting for %s." % code
+    _refresh_ui()
+    queue_redraw()
 
 func _set_node_action(action_name: String) -> void:
     if selected_node_officer < 0 or selected_node_officer >= officers.size():
