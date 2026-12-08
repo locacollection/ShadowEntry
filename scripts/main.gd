@@ -1,0 +1,377 @@
+extends Node2D
+
+const COLS := 24
+const ROWS := 14
+const CELL := 42.0
+const ORIGIN := Vector2(44, 112)
+const SPEED := 150.0
+
+var astar := AStarGrid2D.new()
+var current_floor := 0
+var selected := 0
+var mode := "MOVE"
+var pending_mode := ""
+var pending_destination := Vector2.ZERO
+var paused := false
+var queue: Array[Dictionary] = []
+var walls_by_floor: Array = []
+var officers: Array[Dictionary] = []
+var status_label: Label
+var mode_label: Label
+var queue_label: Label
+var floor_button: Button
+
+func _ready() -> void:
+    _build_maps()
+    _configure_navigation()
+    _spawn_officers()
+    _build_ui()
+    queue_redraw()
+
+func _build_maps() -> void:
+    var lower: Array[Vector2i] = []
+    for x in range(COLS):
+        lower.append(Vector2i(x, 0))
+        lower.append(Vector2i(x, ROWS - 1))
+    for y in range(ROWS):
+        lower.append(Vector2i(0, y))
+        lower.append(Vector2i(COLS - 1, y))
+    for y in range(1, 6):
+        lower.append(Vector2i(8, y))
+    for x in range(8, 15):
+        lower.append(Vector2i(x, 5))
+    for y in range(5, 11):
+        lower.append(Vector2i(15, y))
+    for x in range(3, 8):
+        lower.append(Vector2i(x, 9))
+    for gap in [Vector2i(8, 3), Vector2i(11, 5), Vector2i(15, 8), Vector2i(5, 9)]:
+        lower.erase(gap)
+
+    var upper: Array[Vector2i] = []
+    for x in range(COLS):
+        upper.append(Vector2i(x, 0))
+        upper.append(Vector2i(x, ROWS - 1))
+    for y in range(ROWS):
+        upper.append(Vector2i(0, y))
+        upper.append(Vector2i(COLS - 1, y))
+    for x in range(4, 12):
+        upper.append(Vector2i(x, 4))
+    for y in range(4, 11):
+        upper.append(Vector2i(11, y))
+    for x in range(11, 20):
+        upper.append(Vector2i(x, 10))
+    for gap in [Vector2i(7, 4), Vector2i(11, 7), Vector2i(16, 10)]:
+        upper.erase(gap)
+    walls_by_floor = [lower, upper]
+
+func _configure_navigation() -> void:
+    astar.region = Rect2i(0, 0, COLS, ROWS)
+    astar.cell_size = Vector2.ONE * CELL
+    astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+    astar.update()
+    _apply_floor_walls()
+
+func _apply_floor_walls() -> void:
+    astar.clear()
+    astar.region = Rect2i(0, 0, COLS, ROWS)
+    astar.cell_size = Vector2.ONE * CELL
+    astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+    astar.update()
+    for cell in walls_by_floor[current_floor]:
+        astar.set_point_solid(cell, true)
+
+func _spawn_officers() -> void:
+    officers = [
+        _make_officer("A", Vector2i(3, 3), Color(0.25, 0.62, 0.82)),
+        _make_officer("B", Vector2i(4, 3), Color(0.32, 0.72, 0.53)),
+        _make_officer("C", Vector2i(3, 4), Color(0.82, 0.62, 0.30))
+    ]
+
+func _make_officer(tag: String, cell: Vector2i, tint: Color) -> Dictionary:
+    return {"tag": tag, "floor": 0, "pos": _cell_center(cell), "path": [], "path_index": 0, "facing": Vector2.RIGHT, "look_point": Vector2.ZERO, "look_mode": "MOVE", "tint": tint, "busy": false}
+
+func _build_ui() -> void:
+    var layer := CanvasLayer.new()
+    add_child(layer)
+    var root := Control.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    layer.add_child(root)
+
+    var header := HBoxContainer.new()
+    header.position = Vector2(32, 20)
+    header.size = Vector2(1216, 64)
+    root.add_child(header)
+    var title := Label.new()
+    title.text = "SHADOW ENTRY  /  TACTICAL TRAINING"
+    title.add_theme_font_size_override("font_size", 24)
+    title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    header.add_child(title)
+    floor_button = Button.new()
+    floor_button.text = "FLOOR 1"
+    floor_button.custom_minimum_size = Vector2(150, 54)
+    floor_button.pressed.connect(_switch_floor)
+    header.add_child(floor_button)
+
+    var info := VBoxContainer.new()
+    info.position = Vector2(850, 98)
+    info.size = Vector2(390, 110)
+    root.add_child(info)
+    mode_label = Label.new()
+    mode_label.add_theme_font_size_override("font_size", 18)
+    info.add_child(mode_label)
+    status_label = Label.new()
+    status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    status_label.custom_minimum_size = Vector2(380, 52)
+    info.add_child(status_label)
+    queue_label = Label.new()
+    queue_label.position = Vector2(850, 210)
+    queue_label.size = Vector2(380, 28)
+    root.add_child(queue_label)
+
+    var controls := HBoxContainer.new()
+    controls.position = Vector2(24, 630)
+    controls.size = Vector2(1232, 66)
+    controls.add_theme_constant_override("separation", 8)
+    root.add_child(controls)
+    _add_button(controls, "MOVE", func(): _set_mode("MOVE"))
+    _add_button(controls, "SLICE PIE", func(): _set_mode("SLICE"))
+    _add_button(controls, "FIXED FACING", func(): _set_mode("FIXED"))
+    _add_button(controls, "FACE", func(): _set_mode("FACE"))
+    _add_button(controls, "HOLD", _hold_selected)
+    _add_button(controls, "STAIRS", _use_stairs)
+    _add_button(controls, "PAUSE", _toggle_pause)
+    _refresh_ui()
+
+func _add_button(parent: HBoxContainer, caption: String, action: Callable) -> void:
+    var button := Button.new()
+    button.text = caption
+    button.custom_minimum_size = Vector2(140, 58)
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.pressed.connect(action)
+    parent.add_child(button)
+
+func _set_mode(next_mode: String) -> void:
+    mode = next_mode
+    pending_mode = ""
+    if mode == "SLICE":
+        status_label.text = "Tap destination, then tap the point to keep watching."
+    elif mode == "FIXED":
+        status_label.text = "Tap destination, then tap the direction to face."
+    elif mode == "FACE":
+        status_label.text = "Tap a point to face."
+    else:
+        status_label.text = "Tap a destination for the selected officer."
+    _refresh_ui()
+
+func _switch_floor() -> void:
+    current_floor = 1 - current_floor
+    _apply_floor_walls()
+    _refresh_ui()
+    queue_redraw()
+
+func _toggle_pause() -> void:
+    paused = not paused
+    if not paused:
+        _run_next_order()
+    _refresh_ui()
+
+func _hold_selected() -> void:
+    _submit_order({"kind": "HOLD", "officer": selected})
+
+func _use_stairs() -> void:
+    var unit: Dictionary = officers[selected]
+    var stair := _cell_center(Vector2i(20, 7))
+    if int(unit["floor"]) == current_floor and unit["pos"].distance_to(stair) <= 60.0:
+        unit["floor"] = 1 - int(unit["floor"])
+        unit["path"] = []
+        unit["busy"] = false
+        officers[selected] = unit
+        current_floor = int(unit["floor"])
+        _apply_floor_walls()
+        status_label.text = "Officer transferred to the connected floor."
+        _refresh_ui()
+        queue_redraw()
+    else:
+        status_label.text = "Move the selected officer near the yellow S stairwell first."
+
+func _submit_order(order: Dictionary) -> void:
+    if paused:
+        queue.append(order)
+        status_label.text = "Order queued. Resume to execute."
+        _refresh_ui()
+    else:
+        _execute_order(order)
+
+func _execute_order(order: Dictionary) -> void:
+    var index := int(order.get("officer", selected))
+    if index < 0 or index >= officers.size():
+        return
+    var unit: Dictionary = officers[index]
+    var kind: String = order.get("kind", "MOVE")
+    if kind == "HOLD":
+        unit["path"] = []
+        unit["busy"] = false
+        officers[index] = unit
+        status_label.text = "Officer %s holding position." % unit["tag"]
+        queue_redraw()
+        _run_next_order()
+        return
+    var destination: Vector2 = order.get("destination", unit["pos"])
+    var target: Vector2 = order.get("target", destination + Vector2.RIGHT * 50.0)
+    var start_cell := _world_cell(unit["pos"])
+    var end_cell := _world_cell(destination)
+    if not _valid_cell(end_cell) or astar.is_point_solid(end_cell):
+        status_label.text = "Blocked destination. Choose a clear tile."
+        _run_next_order()
+        return
+    var cells := astar.get_id_path(start_cell, end_cell)
+    if cells.size() < 2:
+        status_label.text = "No clear route found."
+        _run_next_order()
+        return
+    var route: Array[Vector2] = []
+    for cell in cells:
+        route.append(_cell_center(cell))
+    unit["path"] = route
+    unit["path_index"] = 1
+    unit["busy"] = true
+    unit["look_mode"] = kind
+    unit["look_point"] = target
+    if kind == "FIXED":
+        unit["facing"] = (target - unit["pos"]).normalized()
+    officers[index] = unit
+    status_label.text = "Officer %s executing %s." % [unit["tag"], kind]
+    queue_redraw()
+
+func _run_next_order() -> void:
+    if paused or queue.is_empty() or _any_moving():
+        return
+    var next_order: Dictionary = queue.pop_front()
+    _execute_order(next_order)
+    _refresh_ui()
+
+func _any_moving() -> bool:
+    for unit in officers:
+        if unit["busy"]:
+            return true
+    return false
+
+func _process(delta: float) -> void:
+    if paused:
+        return
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) != current_floor or not unit["busy"]:
+            continue
+        var path: Array = unit["path"]
+        var path_index := int(unit["path_index"])
+        if path_index >= path.size():
+            unit["busy"] = false
+            officers[i] = unit
+            continue
+        var target: Vector2 = path[path_index]
+        var old_pos: Vector2 = unit["pos"]
+        var new_pos: Vector2 = old_pos.move_toward(target, SPEED * delta)
+        var direction := target - old_pos
+        if unit["look_mode"] == "MOVE" and direction.length() > 0.01:
+            unit["facing"] = direction.normalized()
+        elif unit["look_mode"] == "SLICE":
+            unit["facing"] = (unit["look_point"] - new_pos).normalized()
+        unit["pos"] = new_pos
+        if new_pos.distance_to(target) < 1.0:
+            unit["path_index"] = path_index + 1
+        if int(unit["path_index"]) >= path.size():
+            unit["busy"] = false
+            unit["path"] = []
+            if unit["look_mode"] == "SLICE":
+                unit["facing"] = (unit["look_point"] - new_pos).normalized()
+        officers[i] = unit
+        queue_redraw()
+    if not _any_moving() and not queue.is_empty():
+        _run_next_order()
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventScreenTouch and event.pressed:
+        _handle_map_tap(event.position)
+    elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+        _handle_map_tap(event.position)
+
+func _handle_map_tap(point: Vector2) -> void:
+    var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
+    if not board.has_point(point):
+        return
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) == current_floor and unit["pos"].distance_to(point) < 19.0:
+            selected = i
+            _refresh_ui()
+            queue_redraw()
+            return
+    if mode == "FACE":
+        var face_unit: Dictionary = officers[selected]
+        face_unit["facing"] = (point - face_unit["pos"]).normalized()
+        face_unit["look_mode"] = "FIXED"
+        officers[selected] = face_unit
+        status_label.text = "Facing direction updated."
+        queue_redraw()
+        return
+    if mode == "SLICE" or mode == "FIXED":
+        if pending_mode.is_empty():
+            pending_destination = point
+            pending_mode = mode
+            status_label.text = "Now tap the look point or facing direction."
+        else:
+            _submit_order({"kind": pending_mode, "officer": selected, "destination": pending_destination, "target": point})
+            pending_mode = ""
+        return
+    _submit_order({"kind": "MOVE", "officer": selected, "destination": point})
+
+func _draw() -> void:
+    var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
+    draw_rect(board, Color(0.13, 0.17, 0.17), true)
+    for x in range(COLS + 1):
+        var px := ORIGIN.x + x * CELL
+        draw_line(Vector2(px, ORIGIN.y), Vector2(px, ORIGIN.y + ROWS * CELL), Color(0.23, 0.28, 0.27, 0.7), 1.0)
+    for y in range(ROWS + 1):
+        var py := ORIGIN.y + y * CELL
+        draw_line(Vector2(ORIGIN.x, py), Vector2(ORIGIN.x + COLS * CELL, py), Color(0.23, 0.28, 0.27, 0.7), 1.0)
+    for cell in walls_by_floor[current_floor]:
+        var rect := Rect2(ORIGIN + Vector2(cell) * CELL, Vector2.ONE * CELL)
+        draw_rect(rect, Color(0.34, 0.37, 0.35), true)
+        draw_rect(rect, Color(0.48, 0.51, 0.48), false, 2.0)
+    var stair_rect := Rect2(_cell_center(Vector2i(20, 7)) - Vector2(15, 15), Vector2(30, 30))
+    draw_rect(stair_rect, Color(0.67, 0.55, 0.28), true)
+    draw_string(ThemeDB.fallback_font, stair_rect.position + Vector2(7, 21), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.08, 0.09, 0.08))
+    draw_string(ThemeDB.fallback_font, ORIGIN + Vector2(8, -10), "LEVEL %d  |  TRAINING FACILITY" % (current_floor + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.82, 0.86, 0.82))
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) != current_floor:
+            continue
+        var pos: Vector2 = unit["pos"]
+        draw_circle(pos + Vector2(2, 4), 15, Color(0, 0, 0, 0.35))
+        draw_circle(pos, 14, unit["tint"])
+        draw_arc(pos, 14, 0, TAU, 32, Color(0.88, 0.91, 0.87), 2.0)
+        draw_line(pos, pos + unit["facing"] * 24.0, Color(0.95, 0.94, 0.82), 4.0)
+        draw_string(ThemeDB.fallback_font, pos + Vector2(-5, 5), unit["tag"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.06, 0.08, 0.08))
+        if i == selected:
+            draw_arc(pos, 20, 0, TAU, 40, Color(0.95, 0.84, 0.35), 3.0)
+        var route: Array = unit["path"]
+        for j in range(maxi(0, int(unit["path_index"]) - 1), route.size() - 1):
+            draw_line(route[j], route[j + 1], unit["tint"].lightened(0.25), 3.0)
+
+func _cell_center(cell: Vector2i) -> Vector2:
+    return ORIGIN + (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
+
+func _world_cell(point: Vector2) -> Vector2i:
+    return Vector2i(floor((point.x - ORIGIN.x) / CELL), floor((point.y - ORIGIN.y) / CELL))
+
+func _valid_cell(cell: Vector2i) -> bool:
+    return cell.x >= 0 and cell.y >= 0 and cell.x < COLS and cell.y < ROWS
+
+func _refresh_ui() -> void:
+    if is_instance_valid(mode_label):
+        mode_label.text = "MODE: %s  |  OFFICER: %s" % [mode, officers[selected]["tag"]]
+    if is_instance_valid(queue_label):
+        queue_label.text = "%s  |  QUEUED ORDERS: %d" % ["PAUSED" if paused else "LIVE", queue.size()]
+    if is_instance_valid(floor_button):
+        floor_button.text = "FLOOR %d" % (current_floor + 1)
