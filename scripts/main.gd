@@ -20,6 +20,9 @@ var status_label: Label
 var mode_label: Label
 var queue_label: Label
 var floor_button: Button
+var drawing_waypath := false
+var drag_points: Array[Vector2] = []
+var drag_officer := -1
 
 func _ready() -> void:
     _build_maps()
@@ -155,13 +158,13 @@ func _set_mode(next_mode: String) -> void:
     mode = next_mode
     pending_mode = ""
     if mode == "SLICE":
-        status_label.text = "Tap destination, then tap the point to keep watching."
+        status_label.text = "Drag from the officer to draw a route. Keeps watching the saved look point."
     elif mode == "FIXED":
-        status_label.text = "Tap destination, then tap the direction to face."
+        status_label.text = "Drag from the officer to draw a route. Facing follows the final drag direction."
     elif mode == "FACE":
         status_label.text = "Tap a point to face."
     else:
-        status_label.text = "Tap a destination for the selected officer."
+        status_label.text = "Drag from the selected officer to draw a custom route."
     _refresh_ui()
 
 func _switch_floor() -> void:
@@ -217,22 +220,13 @@ func _execute_order(order: Dictionary) -> void:
         queue_redraw()
         _run_next_order()
         return
-    var destination: Vector2 = order.get("destination", unit["pos"])
-    var target: Vector2 = order.get("target", destination + Vector2.RIGHT * 50.0)
-    var start_cell := _world_cell(unit["pos"])
-    var end_cell := _world_cell(destination)
-    if not _valid_cell(end_cell) or astar.is_point_solid(end_cell):
-        status_label.text = "Blocked destination. Choose a clear tile."
+    var target: Vector2 = order.get("target", unit["pos"] + Vector2.RIGHT * 50.0)
+    var drawn_points: Array = order.get("waypoints", [])
+    var route := _build_drawn_route(unit["pos"], drawn_points)
+    if route.size() < 2:
+        status_label.text = "No clear route found. Draw through walkable space."
         _run_next_order()
         return
-    var cells := astar.get_id_path(start_cell, end_cell)
-    if cells.size() < 2:
-        status_label.text = "No clear route found."
-        _run_next_order()
-        return
-    var route: Array[Vector2] = []
-    for cell in cells:
-        route.append(_cell_center(cell))
     unit["path"] = route
     unit["path_index"] = 1
     unit["busy"] = true
@@ -292,10 +286,85 @@ func _process(delta: float) -> void:
         _run_next_order()
 
 func _unhandled_input(event: InputEvent) -> void:
-    if event is InputEventScreenTouch and event.pressed:
-        _handle_map_tap(event.position)
-    elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        _handle_map_tap(event.position)
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            _begin_waypath_or_select(event.position)
+        else:
+            _finish_waypath()
+    elif event is InputEventScreenDrag:
+        _extend_waypath(event.position)
+    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+        if event.pressed:
+            _begin_waypath_or_select(event.position)
+        else:
+            _finish_waypath()
+    elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+        _extend_waypath(event.position)
+
+func _begin_waypath_or_select(point: Vector2) -> void:
+    var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
+    if not board.has_point(point):
+        return
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) == current_floor and unit["pos"].distance_to(point) < 22.0:
+            selected = i
+            drag_officer = i
+            drawing_waypath = true
+            drag_points = [unit["pos"], point]
+            _refresh_ui()
+            queue_redraw()
+            return
+    _handle_map_tap(point)
+
+func _extend_waypath(point: Vector2) -> void:
+    if not drawing_waypath:
+        return
+    var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
+    if board.has_point(point) and (drag_points.is_empty() or drag_points[-1].distance_to(point) >= CELL * 0.25):
+        drag_points.append(point)
+        queue_redraw()
+
+func _finish_waypath() -> void:
+    if not drawing_waypath:
+        return
+    drawing_waypath = false
+    var points := drag_points.duplicate()
+    drag_points.clear()
+    var officer_index := drag_officer
+    drag_officer = -1
+    if officer_index < 0 or officer_index >= officers.size() or points.size() < 2:
+        queue_redraw()
+        return
+    var kind := mode
+    var unit: Dictionary = officers[officer_index]
+    var target: Vector2 = unit["pos"] + unit["facing"] * 100.0
+    if kind == "SLICE":
+        target = unit["look_point"]
+        if target == Vector2.ZERO:
+            target = unit["pos"] + unit["facing"] * 100.0
+    elif kind == "FIXED":
+        target = points[-1] + (points[-1] - points[-2]).normalized() * 100.0
+    _submit_order({"kind": kind, "officer": officer_index, "waypoints": points, "target": target})
+    queue_redraw()
+
+func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector2]:
+    var result: Array[Vector2] = []
+    var previous_cell := _world_cell(start_pos)
+    if not _valid_cell(previous_cell) or astar.is_point_solid(previous_cell):
+        return result
+    result.append(_cell_center(previous_cell))
+    for raw_point in drawn_points:
+        var cell := _world_cell(raw_point)
+        if not _valid_cell(cell) or astar.is_point_solid(cell) or cell == previous_cell:
+            continue
+        var segment := astar.get_id_path(previous_cell, cell)
+        if segment.size() < 2:
+            continue
+        for j in range(1, segment.size()):
+            result.append(_cell_center(segment[j]))
+        previous_cell = cell
+    return result
 
 func _handle_map_tap(point: Vector2) -> void:
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
@@ -316,16 +385,7 @@ func _handle_map_tap(point: Vector2) -> void:
         status_label.text = "Facing direction updated."
         queue_redraw()
         return
-    if mode == "SLICE" or mode == "FIXED":
-        if pending_mode.is_empty():
-            pending_destination = point
-            pending_mode = mode
-            status_label.text = "Now tap the look point or facing direction."
-        else:
-            _submit_order({"kind": pending_mode, "officer": selected, "destination": pending_destination, "target": point})
-            pending_mode = ""
-        return
-    _submit_order({"kind": "MOVE", "officer": selected, "destination": point})
+    status_label.text = "Press on the selected officer and drag along the route to plan movement."
 
 func _draw() -> void:
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
@@ -340,6 +400,10 @@ func _draw() -> void:
         var rect := Rect2(ORIGIN + Vector2(cell) * CELL, Vector2.ONE * CELL)
         draw_rect(rect, Color(0.34, 0.37, 0.35), true)
         draw_rect(rect, Color(0.48, 0.51, 0.48), false, 2.0)
+    if drawing_waypath and drag_points.size() > 1:
+        for j in range(drag_points.size() - 1):
+            draw_line(drag_points[j], drag_points[j + 1], Color(1.0, 0.86, 0.30, 0.95), 5.0)
+        draw_circle(drag_points[-1], 7.0, Color(1.0, 0.86, 0.30))
     var stair_rect := Rect2(_cell_center(Vector2i(20, 7)) - Vector2(15, 15), Vector2(30, 30))
     draw_rect(stair_rect, Color(0.67, 0.55, 0.28), true)
     draw_string(ThemeDB.fallback_font, stair_rect.position + Vector2(7, 21), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.08, 0.09, 0.08))
