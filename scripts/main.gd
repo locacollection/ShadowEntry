@@ -788,10 +788,10 @@ func _local_reachable_route(start_cell: Vector2i, finger_point: Vector2) -> Arra
         var current_depth := int(depth[current])
         var current_point := _cell_center(current)
         var score := current_point.distance_to(finger_point) + float(current_depth) * 2.5
-        if current_depth > 0 and score < best_score:
+        if current_depth > 0 and current_point.distance_to(finger_point) <= CELL * 2.0 and score < best_score:
             best_score = score
             best_cell = current
-        if current_depth >= 6:
+        if current_depth >= 3:
             continue
         for direction in directions:
             var next_cell: Vector2i = current + direction
