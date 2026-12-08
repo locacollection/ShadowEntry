@@ -404,7 +404,7 @@ func _finish_waypath() -> void:
             if j >= 0 and j < old_route.size():
                 final_route.append(old_route[j])
         # Replace only the section being redrawn.
-        for j in range(1, drawn_route.size()):
+        for j in range(drawn_route.size()):
             if final_route.is_empty() or final_route[-1].distance_to(drawn_route[j]) > 1.0:
                 final_route.append(drawn_route[j])
 
@@ -441,7 +441,10 @@ func _finish_waypath() -> void:
     if mode == "FIXED":
         unit["facing"] = (target - start_pos).normalized()
     officers[officer_index] = unit
-    status_label.text = "Officer %s path section replaced. Earlier and reconnected sections kept." % unit["tag"] if edit_index >= 0 else "Officer %s route planned." % unit["tag"]
+    if edit_index >= 0:
+        status_label.text = "Officer %s path section replaced. Earlier and reconnected sections kept." % unit["tag"]
+    else:
+        status_label.text = "Officer %s route planned." % unit["tag"]
     _refresh_ui()
     queue_redraw()
 
