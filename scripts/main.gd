@@ -20,6 +20,7 @@ var status_label: Label
 var mode_label: Label
 var queue_label: Label
 var floor_button: Button
+var pause_button: Button
 var drawing_waypath := false
 var drag_points: Array[Vector2] = []
 var drag_officer := -1
@@ -138,7 +139,7 @@ func _build_ui() -> void:
     header.add_child(queue_label)
 
     floor_button = _make_button(header, "FLOOR 1", Vector2(900, 15), Vector2(112, 48), _switch_floor)
-    var pause_button := _make_button(header, "PAUSE", Vector2(1020, 15), Vector2(104, 48), _toggle_pause)
+    pause_button = _make_button(header, "PAUSE", Vector2(1020, 15), Vector2(104, 48), _toggle_pause)
     pause_button.name = "PauseButton"
 
     var roster := _make_panel(root, Vector2(12, 104), Vector2(210, 510), Color(0.065, 0.085, 0.09, 0.96))
@@ -744,76 +745,69 @@ func _build_drawn_route(start_pos: Vector2, drawn_points: Array) -> Array[Vector
         var raw_point: Vector2 = raw_value
         if previous_point.distance_to(raw_point) < 2.0:
             continue
-
         var target_cell := _world_cell(raw_point)
-        if not _valid_cell(target_cell):
+        if _valid_cell(target_cell) and not astar.is_point_solid(target_cell) and _segment_is_clear(previous_point, raw_point):
+            if previous_point.distance_to(raw_point) > 2.0:
+                result.append(raw_point)
+                previous_point = raw_point
+                previous_cell = target_cell
             continue
 
-        var target_point := raw_point
-        if astar.is_point_solid(target_cell):
-            # Project finger samples over walls onto a nearby visible walkable
-            # cell. Never pick a cell on the far side through pathfinding.
-            drawn_route_blocked_by_wall = true
-            target_cell = _nearest_visible_walkable_cell(previous_point, raw_point)
-            if not _valid_cell(target_cell):
-                continue
-            target_point = _cell_center(target_cell)
-
-        if _segment_is_clear(previous_point, target_point):
-            if previous_point.distance_to(target_point) > 2.0:
-                result.append(target_point)
-                previous_point = target_point
-                previous_cell = _world_cell(previous_point)
-            continue
-
-        # A blocked straight drag must not trigger A*. Only slide to a nearby
-        # point that remains directly visible from the last safe route point.
-        # This lets the finger travel parallel to a wall without silently
-        # routing through it into another room.
-        var slide_cell := _nearest_visible_walkable_cell(previous_point, raw_point)
-        if not _valid_cell(slide_cell):
-            drawn_route_blocked_by_wall = true
-            continue
-        var slide_point := _cell_center(slide_cell)
-        if _segment_is_clear(previous_point, slide_point):
-            if previous_point.distance_to(slide_point) > 2.0:
-                result.append(slide_point)
-                previous_point = slide_point
-                previous_cell = slide_cell
+        # Wall-following is deliberately local. A short four-way flood fill
+        # follows walkable cells beside the obstacle without using A* to find
+        # a route into a distant room. A real opening can still be entered
+        # when the finger reaches it and the local walkable connection exists.
         drawn_route_blocked_by_wall = true
+        var local_path := _local_reachable_route(previous_cell, raw_point)
+        if local_path.is_empty():
+            continue
+        for cell in local_path:
+            var cell_point := _cell_center(cell)
+            if previous_point.distance_to(cell_point) > 2.0 and _segment_is_clear(previous_point, cell_point):
+                result.append(cell_point)
+                previous_point = cell_point
+                previous_cell = cell
 
     return result
 
 
-func _nearest_visible_walkable_cell(from_point: Vector2, finger_point: Vector2) -> Vector2i:
-    var finger_cell := _world_cell(finger_point)
-    var best_cell := Vector2i(-1, -1)
-    var best_score := INF
+func _local_reachable_route(start_cell: Vector2i, finger_point: Vector2) -> Array[Vector2i]:
+    var route: Array[Vector2i] = []
+    if not _valid_cell(start_cell) or astar.is_point_solid(start_cell):
+        return route
 
-    # Search a local band around the finger. Visibility from the previous
-    # safe point guarantees the candidate stays on the same side of a wall.
-    for radius in range(0, 9):
-        for y in range(-radius, radius + 1):
-            for x in range(-radius, radius + 1):
-                if radius > 0 and maxi(absi(x), absi(y)) != radius:
-                    continue
-                var candidate := finger_cell + Vector2i(x, y)
-                if not _valid_cell(candidate) or astar.is_point_solid(candidate):
-                    continue
-                var candidate_point := _cell_center(candidate)
-                if not _segment_is_clear(from_point, candidate_point):
-                    continue
-                var finger_distance := candidate_point.distance_to(finger_point)
-                var travel_distance := candidate_point.distance_to(from_point)
-                # Prefer the closest point to the finger, with a small bias
-                # against unnecessary backward jumps in the drawn stroke.
-                var score := finger_distance + travel_distance * 0.015
-                if score < best_score:
-                    best_score = score
-                    best_cell = candidate
-        if best_cell.x >= 0 and best_score <= CELL * 1.5:
-            break
-    return best_cell
+    var frontier: Array[Vector2i] = [start_cell]
+    var came_from: Dictionary = {start_cell: Vector2i(-1, -1)}
+    var depth: Dictionary = {start_cell: 0}
+    var best_cell := start_cell
+    var best_score := INF
+    var directions: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
+
+    while not frontier.is_empty():
+        var current: Vector2i = frontier.pop_front()
+        var current_depth := int(depth[current])
+        var current_point := _cell_center(current)
+        var score := current_point.distance_to(finger_point) + float(current_depth) * 2.5
+        if current_depth > 0 and score < best_score:
+            best_score = score
+            best_cell = current
+        if current_depth >= 6:
+            continue
+        for direction in directions:
+            var next_cell: Vector2i = current + direction
+            if not _valid_cell(next_cell) or astar.is_point_solid(next_cell) or came_from.has(next_cell):
+                continue
+            came_from[next_cell] = current
+            depth[next_cell] = current_depth + 1
+            frontier.append(next_cell)
+
+    if best_cell == start_cell:
+        return route
+    var cursor := best_cell
+    while cursor != start_cell:
+        route.push_front(cursor)
+        cursor = came_from[cursor]
+    return route
 
 
 func _last_clear_point_before_block(from_point: Vector2, to_point: Vector2) -> Vector2:
@@ -910,54 +904,127 @@ func _closest_point_on_segment(point: Vector2, a: Vector2, b: Vector2) -> Vector
 
 func _draw() -> void:
     var board := Rect2(ORIGIN, Vector2(COLS, ROWS) * CELL)
-    draw_rect(board, Color(0.13, 0.17, 0.17), true)
-    for x in range(COLS + 1):
-        var px := ORIGIN.x + x * CELL
-        draw_line(Vector2(px, ORIGIN.y), Vector2(px, ORIGIN.y + ROWS * CELL), Color(0.23, 0.28, 0.27, 0.7), 1.0)
-    for y in range(ROWS + 1):
-        var py := ORIGIN.y + y * CELL
-        draw_line(Vector2(ORIGIN.x, py), Vector2(ORIGIN.x + COLS * CELL, py), Color(0.23, 0.28, 0.27, 0.7), 1.0)
-    for cell in walls_by_floor[current_floor]:
-        var rect := Rect2(ORIGIN + Vector2(cell) * CELL, Vector2.ONE * CELL)
-        draw_rect(rect, Color(0.34, 0.37, 0.35), true)
-        draw_rect(rect, Color(0.48, 0.51, 0.48), false, 2.0)
+    draw_rect(board.grow(8.0), Color(0.025, 0.035, 0.04, 0.72), true)
+    draw_rect(board, Color(0.12, 0.16, 0.17), true)
+    _draw_floor_tiles()
+    _draw_wall_tiles()
+    _draw_door_thresholds()
+
+    # Existing orders stay visually distinct from the live finger preview.
+    for i in range(officers.size()):
+        var unit: Dictionary = officers[i]
+        if int(unit["floor"]) != current_floor:
+            continue
+        var route: Array = unit["path"]
+        var first_segment := maxi(0, int(unit["path_index"]) - 1)
+        if route.size() > first_segment + 1:
+            _draw_tactical_route(route.slice(first_segment), _mode_color(str(unit["look_mode"])), 3.5, false)
+
     if drawing_waypath and drag_points.size() > 1:
         var safe_preview := _build_drawn_route(drag_origin, drag_points)
-        for j in range(safe_preview.size() - 1):
-            draw_line(safe_preview[j], safe_preview[j + 1], _mode_color(mode), 5.0)
-        if not safe_preview.is_empty():
-            draw_circle(safe_preview[-1], 7.0, _mode_color(mode))
-    var stair_rect := Rect2(_cell_center(Vector2i(20, 7)) - Vector2(15, 15), Vector2(30, 30))
-    draw_rect(stair_rect, Color(0.67, 0.55, 0.28), true)
-    draw_string(ThemeDB.fallback_font, stair_rect.position + Vector2(7, 21), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.08, 0.09, 0.08))
-    draw_string(ThemeDB.fallback_font, ORIGIN + Vector2(8, -10), "LEVEL %d  |  TRAINING FACILITY" % (current_floor + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.82, 0.86, 0.82))
+        if safe_preview.size() > 1:
+            _draw_tactical_route(safe_preview, _mode_color(mode), 5.5, true)
+
+    var stair_pos := _cell_center(Vector2i(20, 7))
+    draw_circle(stair_pos, 19.0, Color(0.05, 0.07, 0.07, 0.8))
+    draw_circle(stair_pos, 15.0, Color(0.76, 0.59, 0.25))
+    draw_arc(stair_pos, 17.0, 0.0, TAU, 32, Color(1.0, 0.86, 0.48), 2.0)
+    draw_string(ThemeDB.fallback_font, stair_pos + Vector2(-5, 6), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.10, 0.10, 0.08))
+    draw_string(ThemeDB.fallback_font, ORIGIN + Vector2(8, -10), "LEVEL %d  /  TRAINING FACILITY" % (current_floor + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.78, 0.86, 0.84))
+
     for i in range(officers.size()):
         var unit: Dictionary = officers[i]
         if int(unit["floor"]) != current_floor:
             continue
         var pos: Vector2 = unit["pos"]
-        draw_circle(pos + Vector2(2, 4), 15, Color(0, 0, 0, 0.35))
-        draw_circle(pos, 14, unit["tint"])
-        draw_arc(pos, 14, 0, TAU, 32, Color(0.88, 0.91, 0.87), 2.0)
-        draw_line(pos, pos + unit["facing"] * 24.0, Color(0.95, 0.94, 0.82), 4.0)
-        if bool(unit.get("crouched", false)):
-            draw_arc(pos, 17, 0, TAU, 32, Color(0.35, 0.85, 0.72), 2.0)
-        draw_string(ThemeDB.fallback_font, pos + Vector2(-5, 5), unit["tag"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.06, 0.08, 0.08))
+        var angle := unit["facing"].angle()
+        draw_circle(pos + Vector2(2, 5), 16.0, Color(0.0, 0.0, 0.0, 0.42))
         if i == selected:
-            draw_arc(pos, 20, 0, TAU, 40, Color(0.95, 0.84, 0.35), 3.0)
-        var route: Array = unit["path"]
-        for j in range(maxi(0, int(unit["path_index"]) - 1), route.size() - 1):
-            draw_line(route[j], route[j + 1], _mode_color(str(unit["look_mode"])), 3.0)
+            draw_circle(pos, 25.0, Color(0.93, 0.78, 0.28, 0.10))
+            draw_arc(pos, 22.0, 0.0, TAU, 48, Color(0.98, 0.82, 0.30, 0.95), 2.5)
+        draw_set_transform(pos, angle, Vector2.ONE)
+        draw_rect(Rect2(-7.0, -10.0, 14.0, 20.0), unit["tint"], true)
+        draw_rect(Rect2(-7.0, -10.0, 14.0, 20.0), Color(0.08, 0.12, 0.13), false, 1.5)
+        draw_circle(Vector2(0, -8), 5.0, Color(0.78, 0.72, 0.59))
+        draw_line(Vector2(0, -2), Vector2(0, 12), Color(0.08, 0.11, 0.12), 2.0)
+        draw_line(Vector2(0, -1), Vector2(17, -1), Color(0.88, 0.90, 0.82), 2.5)
+        draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+        if bool(unit.get("crouched", false)):
+            draw_arc(pos, 18.0, 0.0, TAU, 36, Color(0.30, 0.88, 0.69), 2.0)
+        draw_circle(pos + Vector2(-14, -17), 8.0, Color(0.035, 0.055, 0.06, 0.95))
+        draw_string(ThemeDB.fallback_font, pos + Vector2(-17, -13), unit["tag"], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.95, 0.96, 0.90))
+        if i == selected:
+            draw_arc(pos, 27.0, -PI * 0.78, PI * 0.78, 32, Color(0.98, 0.82, 0.30), 2.0)
+
         var nodes: Array = unit.get("nodes", [])
         for n in range(nodes.size()):
             var node: Dictionary = nodes[n]
-            var node_color := Color(0.82, 0.88, 0.82)
+            var node_color := Color(0.82, 0.90, 0.86)
             if str(node.get("action", "MOVE")) != "MOVE":
-                node_color = Color(1.0, 0.72, 0.24)
+                node_color = Color(1.0, 0.70, 0.22)
             if i == selected_node_officer and n == selected_node_index:
-                node_color = Color(0.25, 0.85, 1.0)
-            draw_circle(node["pos"], 7.0, node_color)
-            draw_arc(node["pos"], 9.0, 0, TAU, 24, Color(0.08, 0.10, 0.10), 1.5)
+                node_color = Color(0.22, 0.84, 1.0)
+            var node_pos: Vector2 = node["pos"]
+            draw_circle(node_pos, 10.0, Color(0.02, 0.04, 0.05, 0.8))
+            draw_circle(node_pos, 6.5, node_color)
+            draw_arc(node_pos, 9.5, 0.0, TAU, 24, Color(0.90, 0.94, 0.88), 1.2)
+
+
+func _draw_floor_tiles() -> void:
+    for y in range(ROWS):
+        for x in range(COLS):
+            var rect := Rect2(ORIGIN + Vector2(x, y) * CELL, Vector2.ONE * CELL)
+            var alternate := (x + y + current_floor) % 2 == 0
+            var tile_color := Color(0.16, 0.20, 0.20) if alternate else Color(0.145, 0.185, 0.19)
+            draw_rect(rect, tile_color, true)
+            draw_line(rect.position + Vector2(2, CELL - 2), rect.position + Vector2(CELL - 2, CELL - 2), Color(0.30, 0.36, 0.34, 0.16), 1.0)
+            draw_line(rect.position + Vector2(CELL - 2, 2), rect.position + Vector2(CELL - 2, CELL - 2), Color(0.04, 0.07, 0.08, 0.18), 1.0)
+
+
+func _draw_wall_tiles() -> void:
+    for cell in walls_by_floor[current_floor]:
+        var origin := ORIGIN + Vector2(cell) * CELL
+        var rect := Rect2(origin + Vector2(1, 1), Vector2.ONE * CELL - Vector2(2, 2))
+        draw_rect(rect.grow(2.0), Color(0.025, 0.035, 0.035, 0.55), true)
+        draw_rect(rect, Color(0.34, 0.38, 0.36), true)
+        draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2(CELL - 6, 5)), Color(0.62, 0.66, 0.60), true)
+        draw_rect(Rect2(rect.position + Vector2(2, 8), Vector2(CELL - 6, CELL - 11)), Color(0.27, 0.31, 0.30), true)
+        draw_line(rect.position + Vector2(3, CELL - 3), rect.position + Vector2(CELL - 3, CELL - 3), Color(0.08, 0.11, 0.11, 0.8), 2.0)
+
+
+func _draw_door_thresholds() -> void:
+    var doors: Array[Vector2i] = [Vector2i(8, 3), Vector2i(11, 5), Vector2i(15, 8), Vector2i(5, 9)] if current_floor == 0 else [Vector2i(7, 4), Vector2i(11, 7), Vector2i(16, 10)]
+    for cell in doors:
+        var center := _cell_center(cell)
+        var horizontal := cell == Vector2i(11, 5) or cell == Vector2i(5, 9) or cell == Vector2i(16, 10)
+        if horizontal:
+            draw_line(center + Vector2(-11, -5), center + Vector2(11, -5), Color(0.82, 0.70, 0.43, 0.75), 2.0)
+            draw_line(center + Vector2(-11, 5), center + Vector2(11, 5), Color(0.82, 0.70, 0.43, 0.75), 2.0)
+        else:
+            draw_line(center + Vector2(-5, -11), center + Vector2(-5, 11), Color(0.82, 0.70, 0.43, 0.75), 2.0)
+            draw_line(center + Vector2(5, -11), center + Vector2(5, 11), Color(0.82, 0.70, 0.43, 0.75), 2.0)
+
+
+func _draw_tactical_route(route: Array, route_color: Color, width: float, show_markers: bool) -> void:
+    if route.size() < 2:
+        return
+    for index in range(route.size() - 1):
+        var start: Vector2 = route[index]
+        var finish: Vector2 = route[index + 1]
+        draw_line(start, finish, Color(route_color.r, route_color.g, route_color.b, 0.20), width + 5.0, true)
+        draw_line(start, finish, route_color, width, true)
+        if finish.distance_to(start) > 28.0:
+            var direction := (finish - start).normalized()
+            var middle := start.lerp(finish, 0.62)
+            var side := Vector2(-direction.y, direction.x)
+            var arrow := PackedVector2Array([middle + direction * 7.0, middle - direction * 5.0 + side * 5.0, middle - direction * 5.0 - side * 5.0])
+            draw_colored_polygon(arrow, route_color)
+    if show_markers:
+        draw_circle(route[0], 7.0, Color(0.95, 0.94, 0.82))
+        draw_arc(route[0], 11.0, 0.0, TAU, 32, route_color, 2.0)
+        var destination: Vector2 = route[-1]
+        draw_circle(destination, 8.0, route_color)
+        draw_arc(destination, 13.0, 0.0, TAU, 32, Color(0.94, 0.96, 0.88), 2.0)
 
 func _mode_color(mode_name: String) -> Color:
     match mode_name:
@@ -997,6 +1064,8 @@ func _refresh_ui() -> void:
         queue_label.text = "%s     •     QUEUED ORDERS  %d" % ["PLANNING PAUSED" if paused else "LIVE EXECUTION", queue.size()]
     if is_instance_valid(floor_button):
         floor_button.text = "FLOOR %d" % (current_floor + 1)
+    if is_instance_valid(pause_button):
+        pause_button.text = "RESUME" if paused else "PAUSE"
     if is_instance_valid(node_panel):
         node_panel.visible = selected_node_officer >= 0 and selected_node_officer < officers.size()
         if node_panel.visible:
