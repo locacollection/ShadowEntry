@@ -271,7 +271,7 @@ func _make_button(parent: Control, caption: String, button_position: Vector2, bu
     return button
 
 func _build_node_panel(root: Control) -> void:
-    node_panel = _make_panel(root, Vector2(1114, 104), Vector2(154, 510), Color(0.10, 0.13, 0.13, 0.99))
+    node_panel = _make_panel(root, Vector2(1114, 104), Vector2(154, 566), Color(0.10, 0.13, 0.13, 0.99))
     node_panel.visible = false
     var panel_title := Label.new()
     panel_title.text = "WAYPOINT"
@@ -297,6 +297,7 @@ func _build_node_panel(root: Control) -> void:
     _make_button(node_panel, "FIRE GO B", Vector2(10, 416), Vector2(132, 34), func(): _trigger_go("GO_B"))
     _make_button(node_panel, "RESUME", Vector2(10, 456), Vector2(132, 34), _resume_selected)
     _make_button(node_panel, "CLEAR ACTION", Vector2(10, 496), Vector2(132, 34), func(): _set_node_action("MOVE"))
+    _make_button(node_panel, "DELETE NODE", Vector2(10, 536), Vector2(132, 34), _delete_selected_node)
 
 func _resume_selected() -> void:
     if selected_node_officer < 0 or selected_node_officer >= officers.size():
@@ -321,6 +322,22 @@ func _trigger_go(code: String) -> void:
             officers[i] = unit
             released += 1
     status_label.text = "%s released %d officer(s)." % [code, released] if released > 0 else "No officers are waiting for %s." % code
+    _refresh_ui()
+    queue_redraw()
+
+func _delete_selected_node() -> void:
+    if selected_node_officer < 0 or selected_node_officer >= officers.size():
+        return
+    var unit: Dictionary = officers[selected_node_officer]
+    var nodes: Array = unit.get("nodes", [])
+    if selected_node_index < 0 or selected_node_index >= nodes.size():
+        return
+    nodes.remove_at(selected_node_index)
+    unit["nodes"] = nodes
+    officers[selected_node_officer] = unit
+    selected_node_officer = -1
+    selected_node_index = -1
+    status_label.text = "Waypoint deleted."
     _refresh_ui()
     queue_redraw()
 
