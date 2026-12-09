@@ -249,5 +249,32 @@ func _run() -> void:
 	_check(absf(actor.move_speed - 145.92) < 0.01, "Reference walking speed converted to map units")
 	_check(absf(float(actor.get("facing_fov_degrees")) - 90.0) < 0.01, "Facing overlay uses reference angular width")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	path = [start, start + Vector2(60, 0), start + Vector2(120, 0), start + Vector2(180, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	var has_overlay: bool = game.has_method("get_waypoint_markers")
+	_check(has_overlay, "Waypoint marker data is available")
+	if has_overlay:
+		game.set_waypoint_facing(1, "look_direction", Vector2.UP, 1.0)
+		game.set_waypoint_facing(2, "fixed_direction", Vector2.DOWN)
+		var world_target := start + Vector2(150, -65)
+		game.set_waypoint_facing(3, "look_at_point", world_target)
+		var markers: Array = game.get_waypoint_markers()
+		_check(markers.size() == 3, "Each assigned command has a separate waypoint marker")
+		if markers.size() == 3:
+			_check(markers[0]["origin"] == path[1] and markers[0]["target"] == path[1] + Vector2.UP * 70.0, "Look arrow starts at exact command waypoint")
+			_check(markers[1]["mode"] == "fixed_direction" and markers[1]["target"] == path[2] + Vector2.DOWN * 70.0, "Fixed arrow shows planned direction")
+			_check(markers[2]["mode"] == "look_at_point" and markers[2]["target"] == world_target, "Point command displays exact world target")
+		_check(game.waypoint_overlay.z_index > game.route_line.z_index and game.waypoint_overlay.markers.size() == 3, "Markers render above route and floor")
+		var hit: Dictionary = game._anchor_at(path[2] + Vector2(3, 2), 38.0)
+		_check(hit.get("index", -1) == 2 and not hit.get("insert", true), "Tap near command selects existing waypoint")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

@@ -13,6 +13,8 @@ const MOUSE_POINTER := -1
 var operative: TacticalOperative
 var planned_route: Array[Vector2] = []
 var route_line: Line2D
+var waypoint_overlay: Node2D
+const WaypointOverlay = preload("res://scripts/tactical/waypoint_overlay.gd")
 var route_dirty := true
 var is_drawing_route := false
 var is_paused := false
@@ -67,13 +69,19 @@ func _spawn_initial_operative() -> void:
 func _create_route_line() -> void:
 	route_line = Line2D.new()
 	route_line.name = "PlannedRoute"
-	route_line.width = 5.0
-	route_line.default_color = Color(0.25, 0.88, 0.72, 0.95)
+	route_line.width = 4.0
+	route_line.z_index = 2
+	route_line.default_color = Color(0.88, 0.95, 0.88, 0.98)
 	route_line.antialiased = true
 	route_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	route_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	route_line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	add_child(route_line)
+	waypoint_overlay = WaypointOverlay.new()
+	waypoint_overlay.name = "WaypointOverlay"
+	waypoint_overlay.z_index = 3
+	add_child(waypoint_overlay)
+	operative.z_index = 4
 
 
 func _build_hud() -> void:
@@ -113,7 +121,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C3"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C4"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -247,11 +255,24 @@ func _process(delta: float) -> void:
 		if gesture_hold_time >= HOLD_SECONDS:
 			gesture_look = true
 			_update_status("DRAG TO CHOOSE LOOK DIRECTION")
-			queue_redraw()
+			_refresh_waypoint_overlay()
 
 
 func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true) -> Dictionary:
 	var actor_position := operative.global_position
+	# Prefer visible command markers over nearby sampled route segments.
+	var command_best := minf(radius, 16.0)
+	var command_hit: Dictionary = {}
+	for key in waypoint_facing:
+		var idx := int(key)
+		if idx < 1 or idx >= planned_route.size():
+			continue
+		var d := planned_route[idx].distance_to(world_position)
+		if d < command_best:
+			command_best = d
+			command_hit = {"index": idx, "point": planned_route[idx], "insert": false, "actor": false}
+	if not command_hit.is_empty():
+		return command_hit
 	var best := radius
 	var found: Dictionary = {}
 	if allow_actor and actor_position.distance_to(world_position) <= radius:
@@ -327,7 +348,7 @@ func _update_route_gesture(screen_position: Vector2) -> void:
 		return
 	gesture_last_screen = screen_position
 	if gesture_look:
-		queue_redraw()
+		_refresh_waypoint_overlay()
 		return
 	if not is_drawing_route:
 		if gesture_start_screen.distance_to(screen_position) < DRAG_START_THRESHOLD:
@@ -359,7 +380,7 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 	if distance >= WAYPOINT_SPACING or ((force_point or blocked) and distance >= 1.0):
 		draft_route.append(endpoint)
 		route_line.add_point(to_local(endpoint))
-		queue_redraw()
+		_refresh_waypoint_overlay()
 	_update_status("WALL BLOCKED • DRAG AROUND" if blocked else "DRAWING ROUTE")
 
 
@@ -369,8 +390,8 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 	if gesture_look:
 		var direction := _screen_to_world(screen_position) - gesture_anchor_world
 		if gesture_start_screen.distance_to(screen_position) >= DRAG_START_THRESHOLD:
-			_apply_at_anchor(gesture_anchor_world, gesture_actor_anchor, "look_direction", direction)
-			_update_status("LOOK DIRECTION ADDED")
+			if _apply_at_anchor(gesture_anchor_world, gesture_actor_anchor, "look_direction", direction):
+				_update_status("LOOK DIRECTION ADDED")
 		else:
 			context_anchor_world = gesture_anchor_world
 			context_actor_anchor = gesture_actor_anchor
@@ -420,7 +441,7 @@ func _refresh_route() -> void:
 	var points := draft_route if is_drawing_route else planned_route
 	for point in points:
 		route_line.add_point(to_local(point))
-	queue_redraw()
+	_refresh_waypoint_overlay()
 
 func _on_pause_pressed() -> void:
 	_cancel_facing_selection()
@@ -466,7 +487,7 @@ func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: flo
 		return false
 	waypoint_facing[index] = {"mode": mode, "value": value, "duration": clampf(seconds, 0.0, 5.0)}
 	_commit_current_route()
-	queue_redraw()
+	_refresh_waypoint_overlay()
 	return true
 
 
@@ -484,6 +505,7 @@ func _open_waypoint_menu(point: Vector2, actor_anchor: bool, screen_position: Ve
 	var menu_size := context_menu.get_combined_minimum_size()
 	var limit := get_viewport_rect().size - menu_size - Vector2(8, 8)
 	context_menu.position = Vector2(clampf(screen_position.x + 12, 8, maxf(8, limit.x)), clampf(screen_position.y - 90, 68, maxf(68, limit.y)))
+	_refresh_waypoint_overlay()
 	_update_status("WAYPOINT ACTIONS")
 
 
@@ -496,7 +518,7 @@ func _choose_context_command(mode: String) -> void:
 		command_mode = mode
 		pending_look_duration = default_look_duration
 		_update_status("TAP TARGET POINT OR DIRECTION")
-	queue_redraw()
+	_refresh_waypoint_overlay()
 
 
 func _cancel_facing_selection() -> void:
@@ -504,7 +526,7 @@ func _cancel_facing_selection() -> void:
 	command_anchor = -1
 	if is_instance_valid(context_menu):
 		context_menu.hide()
-	queue_redraw()
+	_refresh_waypoint_overlay()
 
 
 func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: Vector2, duration: float = -1.0) -> bool:
@@ -541,39 +563,39 @@ func _handle_facing_tap(world_position: Vector2) -> void:
 		_update_status("CHOOSE A DIFFERENT TARGET")
 
 
-func _draw() -> void:
+func get_waypoint_markers() -> Array[Dictionary]:
+	var markers: Array[Dictionary] = []
 	var points := draft_route if is_drawing_route else planned_route
-	if points.size() >= 2:
-		var point := to_local(points.back())
-		draw_circle(point, 5.0, Color(0.12, 0.18, 0.17, 0.95))
-		draw_arc(point, 5.0, 0.0, TAU, 24, Color(0.35, 0.95, 0.78), 2.0)
-	if gesture_look:
-		draw_line(to_local(gesture_anchor_world), to_local(_screen_to_world(gesture_last_screen)), Color(1.0, 0.83, 0.35), 2.0, true)
-		draw_arc(to_local(gesture_anchor_world), 15.0, 0.0, TAU, 32, Color(1.0, 0.83, 0.35), 2.0)
-
-
-	# Highlight commands separately from movement points.
-	for key in waypoint_facing:
+	var keys := waypoint_facing.keys()
+	keys.sort()
+	for key in keys:
 		var index := int(key)
 		if index < 0 or index >= points.size() or (is_drawing_route and index > maxi(0, gesture_anchor_index)):
 			continue
 		var cmd: Dictionary = waypoint_facing[key]
-		var origin := to_local(points[index])
+		var origin: Vector2 = points[index]
 		var value: Vector2 = cmd["value"]
 		var mode := str(cmd["mode"])
-		var color := Color(0.95, 0.76, 0.3)
-		draw_circle(origin, 5.0, color)
-		if mode != "follow_movement":
-			var target := to_local(value) if mode == "look_at_point" else origin + value * 35.0
-			draw_line(origin, target, color, 2.0, true)
-			var arrow := (target - origin).normalized()
-			if arrow.length_squared() > 0.0:
-				draw_line(target, target - arrow.rotated(0.5) * 9.0, color, 2.0, true)
-				draw_line(target, target - arrow.rotated(-0.5) * 9.0, color, 2.0, true)
-			if mode == "look_direction":
-				draw_string(ThemeDB.fallback_font, origin + Vector2(9, -10), "%.2fs" % float(cmd.get("duration", default_look_duration)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
-	if command_anchor >= 0 and command_anchor < points.size():
-		draw_arc(to_local(points[command_anchor]), 15.0, 0.0, TAU, 32, Color(1.0, 0.83, 0.35), 2.0)
+		var target := origin
+		if mode == "look_at_point":
+			target = value
+		elif mode != "follow_movement":
+			target = origin + value.normalized() * 70.0
+		markers.append({"index": index, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration))})
+	return markers
+
+
+func _refresh_waypoint_overlay() -> void:
+	if not is_instance_valid(waypoint_overlay):
+		return
+	var points := draft_route if is_drawing_route else planned_route
+	var preview: Dictionary = {}
+	if gesture_look:
+		preview = {"origin": gesture_anchor_world, "target": _screen_to_world(gesture_last_screen), "mode": "look_direction", "duration": default_look_duration}
+	var selected_anchor: Dictionary = {}
+	if has_open_waypoint_menu() or not command_mode.is_empty():
+		selected_anchor = _resolve_anchor(context_anchor_world, context_actor_anchor)
+	waypoint_overlay.set_display(points, get_waypoint_markers(), preview, selected_anchor)
 
 
 func _update_status(message: String) -> void:
