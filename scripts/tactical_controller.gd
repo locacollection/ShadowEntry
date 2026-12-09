@@ -3,7 +3,8 @@ extends Node2D
 @export var operator_path: NodePath = NodePath("../World/GroundFloor/Pointman")
 @export_range(5.0, 30.0, 1.0) var point_spacing: float = 12.0
 @export_range(12.0, 48.0, 1.0) var selection_radius: float = 28.0
-@export_range(16.0, 64.0, 1.0) var drag_threshold: float = 32.0
+@export_range(16.0, 64.0, 1.0) var drag_threshold: float = 16.0
+@export_range(12.0, 40.0, 1.0) var route_anchor_radius: float = 24.0
 @export var wall_collision_mask: int = 1
 
 @onready var confirmed_route: Line2D = $ConfirmedRoute
@@ -14,9 +15,12 @@ var is_operator_selected: bool = false
 var is_drawing_route: bool = false
 var active_pointer: int = -1
 var route_points: PackedVector2Array = PackedVector2Array()
+var route_lines: Array[Line2D] = []
 var preview_is_clear: bool = false
 var pointer_start_screen: Vector2 = Vector2.ZERO
 var route_drag_started: bool = false
+var route_start_world: Vector2 = Vector2.ZERO
+var route_started_from_waypoint: bool = false
 
 
 func _ready() -> void:
@@ -24,11 +28,12 @@ func _ready() -> void:
 	pointman = get_node_or_null(operator_path) as CharacterBody2D
 	confirmed_route.clear_points()
 	preview_route.clear_points()
+	route_lines.append(confirmed_route)
+	queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Android can emit both screen-touch and emulated mouse events for one finger.
-	# Use only the native touch stream on mobile to prevent duplicate pointers.
+	# Android may send both native touch and emulated mouse events.
 	if OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios"):
 		if event is InputEventScreenTouch:
 			_handle_screen_touch(event as InputEventScreenTouch)
@@ -45,11 +50,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _handle_mouse_button(event: InputEventMouseButton) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	var world_position: Vector2 = _screen_to_world(event.position)
 	if event.pressed:
-		_begin_pointer(world_position, -2, event.position)
+		_begin_pointer(_screen_to_world(event.position), -2, event.position)
 	else:
-		_finish_pointer(world_position, -2)
+		_finish_pointer(_screen_to_world(event.position), -2)
 
 
 func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
@@ -74,6 +78,8 @@ func _handle_screen_drag(event: InputEventScreenDrag) -> void:
 func _begin_pointer(world_position: Vector2, pointer_id: int, screen_position: Vector2) -> void:
 	if pointman == null:
 		return
+
+	# First interaction selects the operator. It does not issue a movement order.
 	if not is_operator_selected:
 		if world_position.distance_to(pointman.global_position) <= selection_radius:
 			is_operator_selected = true
@@ -82,14 +88,36 @@ func _begin_pointer(world_position: Vector2, pointer_id: int, screen_position: V
 			get_viewport().set_input_as_handled()
 		return
 
+	# A route can only begin on the selected operator or an existing route point.
+	var anchor: Dictionary = _find_route_anchor(world_position)
+	if anchor.is_empty():
+		return
+
+	route_start_world = anchor["position"]
+	route_started_from_waypoint = bool(anchor["is_waypoint"])
 	is_drawing_route = true
 	active_pointer = pointer_id
 	pointer_start_screen = screen_position
 	route_drag_started = false
 	route_points.clear()
-	route_points.append(pointman.global_position)
+	route_points.append(route_start_world)
 	preview_route.clear_points()
 	get_viewport().set_input_as_handled()
+
+
+func _find_route_anchor(world_position: Vector2) -> Dictionary:
+	if world_position.distance_to(pointman.global_position) <= selection_radius:
+		return {"position": pointman.global_position, "is_waypoint": false}
+
+	for route_line in route_lines:
+		if not is_instance_valid(route_line):
+			continue
+		for local_point in route_line.points:
+			var waypoint_world: Vector2 = route_line.to_global(local_point)
+			if world_position.distance_to(waypoint_world) <= route_anchor_radius:
+				return {"position": waypoint_world, "is_waypoint": true}
+
+	return {}
 
 
 func _update_drag(world_position: Vector2, screen_position: Vector2) -> void:
@@ -100,6 +128,7 @@ func _update_drag(world_position: Vector2, screen_position: Vector2) -> void:
 		_append_route_point(world_position)
 		_update_preview()
 		return
+
 	_append_route_point(world_position)
 
 
@@ -116,26 +145,45 @@ func _append_route_point(world_position: Vector2) -> void:
 func _finish_pointer(world_position: Vector2, pointer_id: int) -> void:
 	if not is_drawing_route or active_pointer != pointer_id:
 		return
+
 	if route_drag_started:
 		_append_route_point(world_position)
 		if route_points.size() >= 2:
 			preview_is_clear = _route_is_clear(route_points)
 			if preview_is_clear:
-				confirmed_route.points = _to_local_points(route_points)
-			preview_route.clear_points()
-	else:
-		preview_route.clear_points()
+				_commit_route(route_points)
 
+	preview_route.clear_points()
 	is_drawing_route = false
 	route_drag_started = false
 	active_pointer = -1
+	route_points.clear()
+	queue_redraw()
 	get_viewport().set_input_as_handled()
+
+
+func _commit_route(points: PackedVector2Array) -> void:
+	var route_line: Line2D
+	if route_lines.size() == 1 and route_lines[0].points.is_empty():
+		route_line = confirmed_route
+	else:
+		route_line = Line2D.new()
+		route_line.name = "RouteBranch"
+		route_line.width = confirmed_route.width
+		route_line.antialiased = true
+		route_line.default_color = confirmed_route.default_color
+		add_child(route_line)
+		route_lines.append(route_line)
+
+	route_line.points = _to_local_points(points)
+	queue_redraw()
 
 
 func _update_preview() -> void:
 	preview_is_clear = _route_is_clear(route_points)
 	preview_route.points = _to_local_points(route_points)
 	preview_route.default_color = Color(0.78, 0.66, 0.37, 0.92) if preview_is_clear else Color(0.82, 0.25, 0.20, 0.95)
+	queue_redraw()
 
 
 func _route_is_clear(points: PackedVector2Array) -> bool:
@@ -154,6 +202,19 @@ func _to_local_points(points: PackedVector2Array) -> PackedVector2Array:
 	for point in points:
 		local_points.append(to_local(point))
 	return local_points
+
+
+func _draw() -> void:
+	# Show editable route nodes. The line itself remains smooth between nodes.
+	for route_line in route_lines:
+		if not is_instance_valid(route_line):
+			continue
+		var points: PackedVector2Array = route_line.points
+		for index in range(points.size()):
+			if index % 4 != 0 and index != points.size() - 1:
+				continue
+			draw_circle(points[index], 4.0, Color(0.12, 0.14, 0.13, 0.95))
+			draw_arc(points[index], 5.5, 0.0, TAU, 20, Color(0.82, 0.68, 0.34, 0.95), 1.2, true)
 
 
 func _screen_to_world(screen_position: Vector2) -> Vector2:
