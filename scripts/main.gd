@@ -12,6 +12,15 @@ const MOUSE_POINTER := -1
 
 var operative: TacticalOperative
 var map_camera: Camera2D
+const ControlPreferences = preload("res://scripts/tactical/control_preferences.gd")
+var control_preferences: ControlPreferences = ControlPreferences.new()
+var controls_panel: PanelContainer
+var roster_panel: PanelContainer
+var camera_panel: PanelContainer
+var planning_row: HBoxContainer
+var mission_timer: Label
+var mission_elapsed := 0.0
+var displayed_mission_second := -1
 const MIN_CAMERA_ZOOM := 0.65
 const MAX_CAMERA_ZOOM := 2.8
 const INITIAL_CAMERA_ZOOM := 1.1
@@ -101,6 +110,8 @@ var pending_look_duration := 0.0
 
 
 func _ready() -> void:
+	if DisplayServer.get_name() != "headless":
+		control_preferences.load_saved()
 	_spawn_initial_operative()
 	_create_route_line()
 	_build_hud()
@@ -287,24 +298,45 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D9"
+	title.text = "SHADOW ENTRY | PLANNING D10"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
 	status_label = Label.new()
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	status_label.clip_text = true
+	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status_label.text = "TACTICAL PLANNING"
 	header_row.add_child(status_label)
 
-	pause_button = _make_button("PAUSE", _on_pause_pressed)
-	header_row.add_child(pause_button)
+	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
+	var planning_panel := PanelContainer.new()
+	planning_panel.anchor_left = 0.5
+	planning_panel.anchor_right = 0.5
+	planning_panel.anchor_top = 1.0
+	planning_panel.anchor_bottom = 1.0
+	planning_panel.offset_left = -196
+	planning_panel.offset_right = 196
+	planning_panel.offset_top = -66
+	planning_panel.offset_bottom = -12
+	root.add_child(planning_panel)
+	planning_row = HBoxContainer.new()
+	planning_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	planning_panel.add_child(planning_row)
+	mission_timer = Label.new()
+	mission_timer.custom_minimum_size.x = 62.0
+	mission_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mission_timer.text = "00:00"
+	planning_row.add_child(mission_timer)
 	undo_button = _make_button("UNDO", _undo_plan)
-	header_row.add_child(undo_button)
+	planning_row.add_child(undo_button)
 	reset_plans_button = _make_button("RESET PLANS", _reset_plans)
-	header_row.add_child(reset_plans_button)
+	planning_row.add_child(reset_plans_button)
+	pause_button = _make_button("PAUSE", _on_pause_pressed)
+	planning_row.add_child(pause_button)
 	_refresh_history_controls()
-	var roster_panel := PanelContainer.new()
+	roster_panel = PanelContainer.new()
 	roster_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	roster_panel.offset_left = 12
 	roster_panel.offset_right = 232
@@ -319,7 +351,7 @@ func _build_hud() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		roster_row.add_child(button)
 		operator_buttons[member.name] = button
-	var camera_panel := PanelContainer.new()
+	camera_panel = PanelContainer.new()
 	camera_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	camera_panel.offset_left = -212
 	camera_panel.offset_right = -12
@@ -334,6 +366,8 @@ func _build_hud() -> void:
 		camera_row.add_child(zoom_button)
 	var reset_button := _make_button("RESET", _reset_camera)
 	camera_row.add_child(reset_button)
+	_build_controls_panel(root)
+	_apply_hud_handedness()
 	context_menu = Control.new()
 	context_menu.name = "WaypointRadialMenu"
 	context_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -367,6 +401,106 @@ func _build_hud() -> void:
 	queue_action_button.size = Vector2(82, 34)
 	queue_action_button.toggle_mode = true
 	context_menu.hide()
+
+
+func _build_controls_panel(root: Control) -> void:
+	controls_panel = PanelContainer.new()
+	controls_panel.name = "ControlSettings"
+	controls_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	controls_panel.offset_left = -324
+	controls_panel.offset_right = -12
+	controls_panel.offset_top = 70
+	controls_panel.offset_bottom = 328
+	root.add_child(controls_panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	controls_panel.add_child(column)
+	var heading := Label.new()
+	heading.text = "CONTROL SETTINGS"
+	column.add_child(heading)
+	var hand_toggle := CheckButton.new()
+	hand_toggle.text = "Left-handed HUD"
+	hand_toggle.button_pressed = control_preferences.left_handed
+	hand_toggle.toggled.connect(_set_left_handed)
+	column.add_child(hand_toggle)
+	var touch_label := Label.new()
+	touch_label.text = "Touch tolerance"
+	column.add_child(touch_label)
+	var tolerance := OptionButton.new()
+	for option in ["Precise", "Standard", "Wide"]:
+		tolerance.add_item(option)
+	tolerance.select(0 if control_preferences.touch_tolerance < 0.9 else (2 if control_preferences.touch_tolerance > 1.1 else 1))
+	tolerance.item_selected.connect(_set_touch_tolerance)
+	column.add_child(tolerance)
+	var zoom_label := Label.new()
+	zoom_label.text = "Double-tap zoom"
+	column.add_child(zoom_label)
+	var zoom_choice := OptionButton.new()
+	for option in ["1.6x", "2.0x", "2.5x"]:
+		zoom_choice.add_item(option)
+	zoom_choice.select(0 if control_preferences.quick_zoom < 1.8 else (2 if control_preferences.quick_zoom > 2.2 else 1))
+	zoom_choice.item_selected.connect(_set_quick_zoom)
+	column.add_child(zoom_choice)
+	column.add_child(_make_button("DONE", _toggle_controls_panel))
+	controls_panel.hide()
+
+
+func _toggle_controls_panel() -> void:
+	if gesture_candidate:
+		_cancel_route_gesture()
+	_cancel_facing_selection()
+	controls_panel.visible = not controls_panel.visible
+
+
+func _save_control_preferences() -> void:
+	if DisplayServer.get_name() != "headless" and control_preferences.save() != OK:
+		_update_status("COULD NOT SAVE CONTROLS")
+
+
+func _set_left_handed(enabled: bool) -> void:
+	control_preferences.left_handed = enabled
+	_apply_hud_handedness()
+	_save_control_preferences()
+
+
+func _set_touch_tolerance(index: int) -> void:
+	var values: Array[float] = [0.8, 1.0, 1.25]
+	control_preferences.touch_tolerance = values[clampi(index, 0, 2)]
+	_save_control_preferences()
+
+
+func _set_quick_zoom(index: int) -> void:
+	var values: Array[float] = [1.6, 2.0, 2.5]
+	control_preferences.quick_zoom = values[clampi(index, 0, 2)]
+	_save_control_preferences()
+
+
+func _place_bottom_panel(panel: PanelContainer, on_left: bool, panel_width: float) -> void:
+	var edge := 0.0 if on_left else 1.0
+	panel.anchor_left = edge
+	panel.anchor_right = edge
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = 12.0 if on_left else -panel_width - 12.0
+	panel.offset_right = panel_width + 12.0 if on_left else -12.0
+	panel.offset_top = -66.0
+	panel.offset_bottom = -12.0
+
+
+func _apply_hud_handedness() -> void:
+	_place_bottom_panel(roster_panel, not control_preferences.left_handed, 220.0)
+	_place_bottom_panel(camera_panel, control_preferences.left_handed, 200.0)
+	planning_row.move_child(pause_button, 0 if control_preferences.left_handed else -1)
+
+
+func _physics_process(delta: float) -> void:
+	if is_paused:
+		return
+	mission_elapsed += delta
+	var seconds := int(mission_elapsed)
+	if seconds != displayed_mission_second and is_instance_valid(mission_timer):
+		displayed_mission_second = seconds
+		mission_timer.text = "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
 
 
 func _radial_button(caption: String, callback: Callable, pos: Vector2, dimensions: Vector2) -> Button:
@@ -600,7 +734,7 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 func _register_map_tap(position_on_screen: Vector2) -> void:
 	var now := Time.get_ticks_msec()
 	if now - previous_map_tap_ms <= QUICK_TAP_MS and previous_map_tap_position.distance_to(position_on_screen) <= 40.0:
-		var target_zoom := INITIAL_CAMERA_ZOOM if map_camera.zoom.x > (INITIAL_CAMERA_ZOOM + QUICK_ZOOM) * 0.5 else QUICK_ZOOM
+		var target_zoom: float = INITIAL_CAMERA_ZOOM if map_camera.zoom.x > (INITIAL_CAMERA_ZOOM + control_preferences.quick_zoom) * 0.5 else control_preferences.quick_zoom
 		_zoom_camera_at(target_zoom / map_camera.zoom.x, position_on_screen, position_on_screen)
 		previous_map_tap_ms = -10000
 	else:
@@ -709,10 +843,22 @@ func _process(delta: float) -> void:
 		_refresh_waypoint_overlay()
 
 
-func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true) -> Dictionary:
+func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true, screen_hit: bool = false) -> Dictionary:
 	var actor_position := operative.global_position
-	# Prefer visible command markers over nearby sampled route segments.
-	var command_best := minf(radius, 16.0)
+	var scale_factor: float = control_preferences.touch_tolerance / maxf(map_camera.zoom.x, 0.01) if screen_hit else 1.0
+	# An exact vertex tap should not be stolen by a nearby action badge.
+	# Internal world-coordinate re-resolution retains the old exact tolerance.
+	if screen_hit:
+		var exact_best: float = 3.0 * scale_factor
+		var exact: Dictionary = {}
+		for i in range(1, planned_route.size()):
+			var d := planned_route[i].distance_to(world_position)
+			if d < exact_best:
+				exact_best = d
+				exact = {"index": i, "point": planned_route[i], "insert": false, "actor": false}
+		if not exact.is_empty():
+			return exact
+	var command_best := minf(radius, 16.0 * scale_factor)
 	var command_hit: Dictionary = {}
 	for key in waypoint_facing:
 		var idx := int(key)
@@ -724,7 +870,7 @@ func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true
 			command_hit = {"index": idx, "point": planned_route[idx], "insert": false, "actor": false}
 	if not command_hit.is_empty():
 		return command_hit
-	var node_best := minf(radius, 7.5)
+	var node_best := minf(radius, 7.5 * scale_factor)
 	var node_hit: Dictionary = {}
 	if allow_actor and actor_position.distance_to(world_position) <= node_best:
 		node_best = actor_position.distance_to(world_position)
@@ -785,7 +931,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 		if member != operative and member.global_position.distance_to(world_position) < 21.0 / maxf(zoom_scale, 0.01):
 			select_operative(member.name)
 			break
-	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS / maxf(zoom_scale, 0.01))
+	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS * control_preferences.touch_tolerance / maxf(zoom_scale, 0.01), true, true)
 	# While moving, a touch on the visible operator must start at its actual
 	# current location, not at a nearby sampled future route vertex.
 	if not is_paused and operative.route_executing and operative.global_position.distance_to(world_position) <= maxf(20.0, 21.0 / maxf(zoom_scale, 0.01)):
@@ -863,7 +1009,7 @@ func _refresh_edit_preview(pointer_world: Vector2) -> void:
 		return
 	var fork: Vector2 = draft_route[gesture_prefix_size - 1]
 	var zoom_scale := maxf(get_viewport().get_canvas_transform().get_scale().x, 0.01)
-	var radius := REJOIN_RADIUS / zoom_scale
+	var radius: float = REJOIN_RADIUS * control_preferences.touch_tolerance / zoom_scale
 	var near_old := RouteEditor.nearest_join(planned_route, fork, edit_keep, pointer_world, radius, 0.0)
 	if near_old.is_empty() and pointer_world.distance_to(fork) > radius * 2.0:
 		edit_departed = true
