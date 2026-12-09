@@ -19,7 +19,6 @@ var panel: PanelContainer
 var badge_button: Button
 var message: Label
 var token_input: LineEdit
-var remember: CheckBox
 var progress: ProgressBar
 var download_request: HTTPRequest
 
@@ -62,12 +61,10 @@ func _ready() -> void:
 			_show("Update loaded. Verify gameplay on device.")
 		else:
 			_show("Could not confirm update. Previous build retained on restart.")
-	if FileAccess.file_exists(ROOT + "token.txt"):
-		token = FileAccess.get_file_as_string(ROOT + "token.txt").strip_edges()
-		token_input.text = token
-		remember.button_pressed = true
-		if not token.is_empty():
-			await _check(false)
+	token = _load_saved_token()
+	token_input.text = token
+	if not token.is_empty():
+		await _check(false)
 
 func _set_current(info: Dictionary) -> void:
 	current_run = int(info["run"])
@@ -86,6 +83,31 @@ func _write_text(path: String, contents: String) -> bool:
 	file.store_string(contents)
 	file.close()
 	return true
+
+func _load_saved_token(path: String = ROOT + "token.txt") -> String:
+	return FileAccess.get_file_as_string(path).strip_edges() if FileAccess.file_exists(path) else ""
+
+
+func _save_access_token(value: String, path: String = ROOT + "token.txt") -> bool:
+	var cleaned := value.strip_edges()
+	if cleaned.is_empty():
+		return false
+	var tmp := path + ".tmp"
+	if not _write_text(tmp, cleaned):
+		return false
+	var result := DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
+	if result != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	return result == OK
+
+
+func _forget_saved_token(path: String = ROOT + "token.txt") -> bool:
+	for candidate in [path, path + ".tmp"]:
+		if FileAccess.file_exists(candidate):
+			if DirAccess.remove_absolute(ProjectSettings.globalize_path(candidate)) != OK:
+				return false
+	return true
+
 
 func _write_json_atomic(name: String, value: Dictionary) -> bool:
 	var tmp := ROOT + name + ".tmp"
@@ -148,9 +170,16 @@ func _build_ui() -> void:
 	token_input.secret = true
 	token_input.placeholder_text = "Private GitHub read-only token"
 	box.add_child(token_input)
-	remember = CheckBox.new()
-	remember.text = "Remember in app-private storage (not encrypted)"
-	box.add_child(remember)
+	var storage_notice := Label.new()
+	storage_notice.text = "Token is saved automatically on this device (app-private, not encrypted)."
+	storage_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	storage_notice.custom_minimum_size.x = 425
+	box.add_child(storage_notice)
+	var save := Button.new()
+	save.text = "Save access token"
+	save.pressed.connect(_save_entered_token)
+	box.add_child(save)
+	token_input.text_submitted.connect(func(_value: String): _save_entered_token())
 	var check := Button.new()
 	check.text = "Check and download update"
 	check.pressed.connect(_manual_check)
@@ -188,10 +217,11 @@ func _show(value: String) -> void:
 func _forget() -> void:
 	if busy:
 		return
+	if not _forget_saved_token():
+		_show("Could not remove saved token. Try again.")
+		return
 	token = ""
 	token_input.clear()
-	remember.button_pressed = false
-	_remove("token.txt")
 	_show("Token forgotten.")
 
 func _reset() -> void:
@@ -202,18 +232,27 @@ func _reset() -> void:
 	_remove("trial.flag")
 	_show("Base version selected. Close and reopen the game.")
 
+func _save_entered_token() -> bool:
+	if busy:
+		return false
+	var entered := token_input.text.strip_edges()
+	if entered.is_empty():
+		_show("Enter a read-only GitHub token.")
+		return false
+	if not _save_access_token(entered):
+		_show("Could not save token. Check device storage and try again.")
+		return false
+	token = entered
+	token_input.text = token
+	_show("Token saved. It will load automatically on restart.")
+	return true
+
+
 func _manual_check() -> void:
 	if busy:
 		return
-	token = token_input.text.strip_edges()
-	if token.is_empty():
-		_show("Enter a read-only GitHub token.")
+	if not _save_entered_token():
 		return
-	if remember.button_pressed:
-		if not _write_text(ROOT + "token.txt", token):
-			_show("Could not save token; using this session only.")
-	else:
-		_remove("token.txt")
 	await _check(true)
 
 func _process(_delta: float) -> void:
