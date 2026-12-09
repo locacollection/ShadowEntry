@@ -113,7 +113,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C2"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C3"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 

@@ -246,6 +246,8 @@ func _run() -> void:
 		_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Movement resumes after look duration")
 	else:
 		_check(false, "Actor holds selected heading for configured duration")
+	_check(absf(actor.move_speed - 145.92) < 0.01, "Reference walking speed converted to map units")
+	_check(absf(float(actor.get("facing_fov_degrees")) - 90.0) < 0.01, "Facing overlay uses reference angular width")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
