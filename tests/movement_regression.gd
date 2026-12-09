@@ -358,5 +358,39 @@ func _run() -> void:
 		_check(false, "Assigned action badges are numbered in execution order")
 		_check(false, "Hold ring reports partial progress")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	path = [start, start + Vector2(60, 0), start + Vector2(220, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	_check(game.default_look_duration == 0.0, "Default look command does not hold")
+	game.set_waypoint_facing(1, "look_direction", Vector2.UP)
+	_check(float(game.waypoint_facing[1]["duration"]) == 0.0, "Default command stores zero stationary duration")
+	game._on_pause_pressed()
+	for i in range(120):
+		if actor.facing_mode == "look_direction":
+			break
+		await physics_frame
+	var moving_start := actor.global_position
+	var speed_at_look := actor.travel_speed
+	var stopped_during_look := false
+	for i in range(18):
+		var previous := actor.global_position
+		await physics_frame
+		if actor.global_position.distance_to(previous) < 0.01:
+			stopped_during_look = true
+	_check(speed_at_look > 100.0 and not stopped_during_look and actor.global_position.x > moving_start.x + 30.0, "Normal look does not stop or reset walking speed")
+	_check(actor.facing_direction.dot(Vector2.UP) > 0.98 and actor.get_look_hold_remaining() == 0.0, "Operator looks in command direction while walking")
+	for i in range(240):
+		if not actor.route_executing:
+			break
+		await physics_frame
+	_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Moving look reaches original destination")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

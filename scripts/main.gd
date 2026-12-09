@@ -49,10 +49,10 @@ const RADIAL_SIZE := Vector2(330, 300)
 var context_anchor_world := Vector2.ZERO
 var context_actor_anchor := false
 const HOLD_SECONDS := 0.35
-var default_look_duration := 0.75
+var default_look_duration := 0.0
 var duration_choice: OptionButton
 var duration_values: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0]
-var pending_look_duration := 0.75
+var pending_look_duration := 0.0
 
 
 func _ready() -> void:
@@ -126,7 +126,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C6"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C7"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -162,8 +162,8 @@ func _build_hud() -> void:
 	duration_choice.position = Vector2(108, 160)
 	duration_choice.size = Vector2(114, 40)
 	for seconds in duration_values:
-		duration_choice.add_item("%.2f s" % seconds)
-	duration_choice.select(3)
+		duration_choice.add_item("NO HOLD" if seconds == 0.0 else "%.2f s" % seconds)
+	duration_choice.select(0)
 	duration_choice.item_selected.connect(_on_duration_selected)
 	context_menu.add_child(duration_choice)
 	context_menu.hide()
@@ -582,7 +582,7 @@ func _update_context_details(anchor: Dictionary) -> void:
 		match str(existing["mode"]):
 			"look_direction":
 				chosen_duration = float(existing.get("duration", default_look_duration))
-				context_detail.text = "LOOK %.2fs" % chosen_duration
+				context_detail.text = "LOOK • MOVE" if chosen_duration == 0.0 else "HOLD %.2fs" % chosen_duration
 			"fixed_direction":
 				context_detail.text = "FIXED FACING"
 			"look_at_point":
@@ -599,8 +599,7 @@ func _update_context_details(anchor: Dictionary) -> void:
 func _on_duration_selected(index: int) -> void:
 	if index < 0 or index >= duration_values.size():
 		return
-	default_look_duration = duration_values[index]
-	pending_look_duration = default_look_duration
+	pending_look_duration = duration_values[index]
 	if not has_open_waypoint_menu():
 		return
 	var anchor := _resolve_anchor(context_anchor_world, context_actor_anchor)
@@ -609,7 +608,7 @@ func _on_duration_selected(index: int) -> void:
 	var waypoint_index: int = anchor["index"]
 	var existing: Dictionary = waypoint_facing.get(waypoint_index, {})
 	if existing.get("mode", "") == "look_direction":
-		set_waypoint_facing(waypoint_index, "look_direction", existing["value"], default_look_duration)
+		set_waypoint_facing(waypoint_index, "look_direction", existing["value"], pending_look_duration)
 		_update_context_details(anchor)
 
 

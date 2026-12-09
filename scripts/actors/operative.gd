@@ -28,7 +28,10 @@ var slice_sweep_remaining := 0.0
 var facing_mode := "follow_movement"
 var facing_value := Vector2.RIGHT
 var active_facing_commands: Dictionary = {}
-const DEFAULT_LOOK_HOLD := 0.75
+const DEFAULT_LOOK_HOLD := 0.0
+# Provisional moving glance time after alignment, independent of stationary hold.
+const MOVING_LOOK_DWELL := 0.75
+var moving_look_remaining := 0.0
 const MAX_LOOK_HOLD := 5.0
 var look_hold_remaining := 0.0
 var look_hold_total := 0.0
@@ -39,7 +42,7 @@ func _physics_process(delta: float) -> void:
 	if execution_paused:
 		velocity = Vector2.ZERO
 		return
-	if facing_mode == "look_direction":
+	if _is_stationary_look():
 		velocity = Vector2.ZERO
 		travel_speed = 0.0
 		_turn_to(facing_value, delta)
@@ -58,6 +61,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if route_executing:
 		_follow_route(delta)
+	elif facing_mode == "look_direction":
+		_update_facing(Vector2.ZERO, delta)
+		_advance_moving_look(delta)
 	elif facing_mode == "look_at_point" or facing_mode == "fixed_direction":
 		_update_facing(Vector2.ZERO, delta)
 	elif slice_sweep_remaining > 0.0 and not facing_locked:
@@ -94,7 +100,7 @@ func _follow_route(delta: float) -> void:
 		if distance <= ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)
 			route_index += 1
-			if facing_mode == "look_direction":
+			if _is_stationary_look():
 				break
 			continue
 		if budget <= 0.00001:
@@ -112,21 +118,41 @@ func _follow_route(delta: float) -> void:
 		if step >= distance - ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)
 			route_index += 1
-			if facing_mode == "look_direction":
+			if _is_stationary_look():
 				break
 		else:
 			break
 	_update_facing(direction, delta)
-	if facing_mode == "look_direction":
+	if _is_stationary_look():
 		travel_speed = 0.0
 		velocity = Vector2.ZERO
 		route_progress.emit(_remaining_points(), false)
 		return
+	_advance_moving_look(delta)
 	if route_index >= active_route.size():
 		_complete_route()
 	else:
 		velocity = direction * travel_speed
 		route_progress.emit(_remaining_points(), false)
+
+
+func _is_stationary_look() -> bool:
+	return facing_mode == "look_direction" and look_hold_total > 0.0
+
+
+func _advance_moving_look(delta: float) -> void:
+	if facing_mode != "look_direction" or _is_stationary_look():
+		return
+	if facing_direction.dot(facing_value) < 0.9999:
+		return
+	if not look_arrived:
+		look_arrived = true
+		facing_direction = facing_value.normalized()
+		return
+	moving_look_remaining = maxf(0.0, moving_look_remaining - delta)
+	if moving_look_remaining <= 0.00001:
+		facing_mode = "follow_movement"
+		look_arrived = false
 
 
 func _turn_to(direction: Vector2, delta: float) -> void:
@@ -158,10 +184,14 @@ func _activate_waypoint(index: int) -> void:
 	look_arrived = false
 	look_hold_remaining = 0.0
 	look_hold_total = 0.0
+	moving_look_remaining = 0.0
 	if facing_mode == "look_direction":
-		travel_speed = 0.0
 		look_hold_total = clampf(float(command.get("duration", DEFAULT_LOOK_HOLD)), 0.0, MAX_LOOK_HOLD)
 		look_hold_remaining = look_hold_total
+		if look_hold_total > 0.0:
+			travel_speed = 0.0
+		else:
+			moving_look_remaining = MOVING_LOOK_DWELL
 
 
 func get_look_hold_remaining() -> float:
