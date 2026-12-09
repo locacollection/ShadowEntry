@@ -101,8 +101,7 @@ func _run() -> void:
 	game._on_pause_pressed()
 	await physics_frame
 	await physics_frame
-	if not game.is_paused:
-		game._on_pause_pressed()
+	_check(not game.is_paused, "Route resumes before rotation test")
 	_check(actor.facing_direction.angle_to(Vector2.RIGHT) < PI * 0.49 and actor.facing_direction.angle_to(Vector2.RIGHT) > 0.001, "Facing turns gradually rather than snapping")
 	for i in range(35):
 		await physics_frame
