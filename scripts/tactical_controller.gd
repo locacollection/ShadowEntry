@@ -192,6 +192,10 @@ func _commit_route(points: PackedVector2Array) -> void:
 		route_lines.clear()
 		route_lines.append(confirmed_route)
 
+	# A fresh route starts at the operative; a waypoint edit preserves its prefix.
+	if not route_started_from_waypoint:
+		replacement_points.append(to_local(points[0]))
+
 	# Replace everything after the selected anchor with the newly drawn route.
 	for index in range(1, points.size()):
 		replacement_points.append(to_local(points[index]))
@@ -199,6 +203,13 @@ func _commit_route(points: PackedVector2Array) -> void:
 	route_line.points = replacement_points
 	if not route_lines.has(route_line):
 		route_lines.append(route_line)
+
+	# Convert the committed Line2D points back to world coordinates for execution.
+	var executable_route: PackedVector2Array = PackedVector2Array()
+	for route_point in route_line.points:
+		executable_route.append(route_line.to_global(route_point))
+	if pointman != null and pointman.has_method("set_move_route"):
+		pointman.call("set_move_route", executable_route)
 
 	route_anchor_line = null
 	route_anchor_index = -1
