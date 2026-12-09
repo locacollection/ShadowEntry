@@ -82,7 +82,7 @@ func _draw() -> void:
 	var sway: float = sin(animation_clock * 5.2) * weapon_sway_amount
 
 	# Soft ground shadow and selection ring.
-	draw_ellipse(Vector2(1.5, 4.0), Vector2(13.0, 8.0), Color(0.02, 0.03, 0.025, 0.42))
+	_draw_ground_ellipse(Vector2(1.5, 4.0), Vector2(13.0, 8.0), Color(0.02, 0.03, 0.025, 0.42))
 	if is_selected:
 		draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 48, Color(0.82, 0.68, 0.34, 0.9), 1.5, true)
 
@@ -115,7 +115,7 @@ func _draw() -> void:
 	draw_circle(Vector2(-1.0, -8.0 + breath), 1.8, Color(0.86, 0.67, 0.30, 1))
 
 
-func draw_ellipse(center: Vector2, radii: Vector2, color: Color) -> void:
+func _draw_ground_ellipse(center: Vector2, radii: Vector2, color: Color) -> void:
 	var points: PackedVector2Array = PackedVector2Array()
 	for index in range(24):
 		var angle: float = TAU * float(index) / 24.0
