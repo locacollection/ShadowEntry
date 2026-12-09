@@ -1042,5 +1042,74 @@ func _run() -> void:
 		await physics_frame
 	_check(actor.floor_id == &"ground" and game.viewed_floor == &"ground" and actor.global_position.distance_to(ground_origin + game.floor_registry.LANDING_LOCAL) < 0.1, "Return stair transfers back without bouncing")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var prop = game.map_objects.get_object(&"ground:door")
+	var locked_prop = game.map_objects.get_object(&"ground:locked_door")
+	var window_prop = game.map_objects.get_object(&"ground:window")
+	var upper_prop = game.map_objects.get_object(&"upper:door")
+	_check(game.map_objects.objects.size() == 6 and game.object_ids.size() == 3, "Floor scoped object registry")
+	_check(not game.request_object_state(&"missing", 2), "Unknown prop cannot be changed")
+	_check(not game.request_object_state(&"ground:door", 2), "Out of range prop interaction rejected")
+	actor.global_position = prop.global_position + Vector2(65, 0)
+	var sweep_start: Vector2 = prop.global_position + Vector2(55, 0)
+	var sweep_end: Vector2 = prop.global_position - Vector2(55, 0)
+	await physics_frame
+	var blocked_tip: Vector2 = game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, sweep_start, sweep_end)
+	_check(blocked_tip.distance_to(sweep_end) > 1.0, "Closed door blocks game route")
+	game._on_pause_pressed()
+	_check(not game.request_object_state(&"ground:door", 2) and prop.state == 0, "Pause cannot mutate object state")
+	game._on_pause_pressed()
+	_check(game.request_object_state(&"ground:door", 1) and prop.collision_layer == 1, "Partial door remains solid")
+	_check(game.request_object_state(&"ground:door", 2) and prop.collision_layer == 0, "Open door removes game collision")
+	await physics_frame
+	var clear_tip: Vector2 = game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, sweep_start, sweep_end)
+	_check(clear_tip.distance_to(sweep_end) < 0.1, "Open prop permits validated segment")
+	actor.global_position = prop.global_position
+	_check(not game.request_object_state(&"ground:door", 0) and prop.state == 2, "Closing occupied doorway rejected")
+	actor.global_position = prop.global_position + Vector2(65, 0)
+	_check(game.request_object_state(&"ground:door", 0) and prop.collision_layer == 1, "Close restores collision")
+	actor.global_position = locked_prop.global_position + Vector2(55, 0)
+	_check(not game.request_object_state(&"ground:locked_door", 2) and locked_prop.state == 0, "Locked object does not open")
+	actor.global_position = window_prop.global_position + Vector2(55, 0)
+	_check(game.request_object_state(&"ground:window", 2) and window_prop.collision_layer == 1, "Window changes appearance but remains non traversable")
+	game.switch_floor(&"upper")
+	_check(game.object_ids.has(&"upper:door") and not game.request_object_state(&"upper:door", 2) and upper_prop.state == 0, "Off floor interaction rejected and object list changes")
+	game.switch_floor(&"ground")
+	_check(window_prop.state == 2 and game.object_ids.has(&"ground:window"), "Floor switching preserves object states")
+	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var shared_other: TacticalOperative = game.operator_roster[1]
+	_check(not game.set_group_route_mode(true), "Shared draw needs a group")
+	game.toggle_group_member(actor.name)
+	game.toggle_group_member(shared_other.name)
+	_check(game.set_group_route_mode(true), "Enable group route tool")
+	var shared_start: Vector2 = root.get_canvas_transform() * actor.global_position
+	var shared_target := actor.global_position + Vector2(160, 0)
+	var shared_screen: Vector2 = root.get_canvas_transform() * shared_target
+	game._begin_route_gesture(shared_start)
+	game._update_route_gesture(shared_screen)
+	_check(game.is_paused and game.group_route_gesture and game.is_drawing_route, "Group draw pauses and starts at selected actor")
+	game._finish_route_gesture(shared_screen)
+	var shared_a: Dictionary = game.get_operator_plan(actor.name)
+	var shared_b: Dictionary = game.get_operator_plan(shared_other.name)
+	_check(shared_a["points"].back().distance_to(shared_target) < 0.1 and shared_b["points"].back().distance_to(shared_target) < 0.1, "Single drag creates both routes with common destination")
+	_check(shared_b["points"][0] == shared_other.global_position and shared_b["points"][1] == actor.global_position, "Each route begins at own location and joins drawn line")
+	_check(game.plan_history.size() == 1 and game.is_paused, "One group history entry and no auto resume")
+	game._undo_plan()
+	_check(game.planned_route.size() == 1 and game.get_operator_plan(shared_other.name)["points"].size() == 1, "One undo restores both original plans")
+	var invalid_shared: Array[Vector2] = [actor.global_position, Vector2(-800, 120)]
+	var before_group: Dictionary = game.get_operator_plan(actor.name)
+	_check(not game._commit_group_route(invalid_shared) and game.get_operator_plan(actor.name) == before_group, "Invalid segment rejects entire group edit")
+	game.set_group_route_mode(false)
+	_check(not game.group_route_mode and game.squad_groups.members.size() == 2, "Individual editing retains group membership")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
