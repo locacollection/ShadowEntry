@@ -1,6 +1,9 @@
 extends Node2D
 
 const OPERATIVE_SCENE: PackedScene = preload("res://scenes/actors/operative.tscn")
+const ROUTE_ANCHOR_RADIUS := 38.0
+const DRAG_START_THRESHOLD := 12.0
+const WAYPOINT_SPACING := 18.0
 
 @onready var operatives: Node2D = $Operatives
 
@@ -8,21 +11,25 @@ var operative: TacticalOperative
 var planned_route: Array[Vector2] = []
 var route_line: Line2D
 var is_drawing_route := false
-var is_paused := false
+var is_paused := true
 var slice_pie_mode := false
 var fixed_facing_mode := false
 var status_label: Label
-var execute_button: Button
 var pause_button: Button
 var slice_button: Button
 var facing_button: Button
+
+var gesture_candidate := false
+var gesture_start_screen := Vector2.ZERO
+var gesture_anchor_index := -2
 
 
 func _ready() -> void:
 	_spawn_initial_operative()
 	_create_route_line()
 	_build_hud()
-	_update_status("SELECT OPERATIVE • DRAG ON MAP TO DRAW ROUTE")
+	operative.set_execution_paused(true)
+	_update_status("PLANNING • DRAG FROM OPERATIVE OR WAYPOINT NODE")
 
 
 func _spawn_initial_operative() -> void:
@@ -90,10 +97,10 @@ func _build_hud() -> void:
 	row.add_theme_constant_override("separation", 8)
 	panel.add_child(row)
 
-	pause_button = _make_button("PAUSE", _on_pause_pressed)
+	pause_button = _make_button("PLANNING PAUSED", _on_pause_pressed)
 	row.add_child(pause_button)
 
-	execute_button = _make_button("EXECUTE ROUTE", _on_execute_pressed)
+	var execute_button := _make_button("EXECUTE ROUTE", _on_execute_pressed)
 	execute_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(execute_button)
 
@@ -117,66 +124,113 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
-			_begin_route(touch.position)
+			_begin_route_gesture(touch.position)
 		else:
-			_finish_route(touch.position)
+			_finish_route_gesture(touch.position)
 	elif event is InputEventScreenDrag:
-		_append_route_point(_screen_to_world((event as InputEventScreenDrag).position))
+		_update_route_gesture((event as InputEventScreenDrag).position)
 	elif event is InputEventMouseButton:
 		var mouse := event as InputEventMouseButton
 		if mouse.button_index == MOUSE_BUTTON_LEFT:
 			if mouse.pressed:
-				_begin_route(mouse.position)
+				_begin_route_gesture(mouse.position)
 			else:
-				_finish_route(mouse.position)
-	elif event is InputEventMouseMotion and is_drawing_route:
-		_append_route_point(_screen_to_world((event as InputEventMouseMotion).position))
+				_finish_route_gesture(mouse.position)
+	elif event is InputEventMouseMotion and gesture_candidate:
+		_update_route_gesture((event as InputEventMouseMotion).position)
 
 
 func _screen_to_world(screen_position: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * screen_position
 
 
-func _begin_route(screen_position: Vector2) -> void:
-	if is_paused or operative == null:
+func _begin_route_gesture(screen_position: Vector2) -> void:
+	if not is_paused or operative == null:
 		return
-	is_drawing_route = true
-	planned_route.clear()
-	planned_route.append(operative.global_position)
-	route_line.clear_points()
-	route_line.add_point(to_local(operative.global_position))
+
+	var world_position := _screen_to_world(screen_position)
+	gesture_anchor_index = _find_route_anchor(world_position)
+	if gesture_anchor_index == -2:
+		return
+
+	gesture_candidate = true
+	is_drawing_route = false
+	gesture_start_screen = screen_position
+
+
+func _find_route_anchor(world_position: Vector2) -> int:
+	if operative.global_position.distance_to(world_position) <= ROUTE_ANCHOR_RADIUS:
+		return -1
+
+	for i in range(planned_route.size() - 1, 0, -1):
+		if planned_route[i].distance_to(world_position) <= ROUTE_ANCHOR_RADIUS:
+			return i
+
+	return -2
+
+
+func _update_route_gesture(screen_position: Vector2) -> void:
+	if not gesture_candidate:
+		return
+
+	if not is_drawing_route:
+		if gesture_start_screen.distance_to(screen_position) < DRAG_START_THRESHOLD:
+			return
+		_start_route_from_anchor()
+
 	_append_route_point(_screen_to_world(screen_position))
+
+
+func _start_route_from_anchor() -> void:
+	is_drawing_route = true
+	if gesture_anchor_index == -1:
+		planned_route.clear()
+		planned_route.append(operative.global_position)
+	else:
+		planned_route.resize(gesture_anchor_index + 1)
+
+	route_line.clear_points()
+	for point in planned_route:
+		route_line.add_point(to_local(point))
+	queue_redraw()
 
 
 func _append_route_point(world_position: Vector2) -> void:
 	if not is_drawing_route:
 		return
-	if planned_route.is_empty() or planned_route[planned_route.size() - 1].distance_to(world_position) >= 14.0:
+	if planned_route.is_empty() or planned_route[planned_route.size() - 1].distance_to(world_position) >= WAYPOINT_SPACING:
 		planned_route.append(world_position)
 		route_line.add_point(to_local(world_position))
+		queue_redraw()
 
 
-func _finish_route(screen_position: Vector2) -> void:
-	if not is_drawing_route:
+func _finish_route_gesture(screen_position: Vector2) -> void:
+	if not gesture_candidate:
 		return
-	_append_route_point(_screen_to_world(screen_position))
+
+	if is_drawing_route:
+		_append_route_point(_screen_to_world(screen_position))
+		if planned_route.size() >= 2:
+			operative.set_planned_route(planned_route)
+			_update_status("ROUTE READY • PRESS EXECUTE")
+		else:
+			planned_route.clear()
+			route_line.clear_points()
+
+	gesture_candidate = false
 	is_drawing_route = false
-	if planned_route.size() >= 2:
-		operative.set_planned_route(planned_route)
-		_update_status("ROUTE READY • PRESS EXECUTE")
-	else:
-		planned_route.clear()
-		route_line.clear_points()
+	gesture_anchor_index = -2
 
 
 func _on_execute_pressed() -> void:
-	if is_paused:
-		_update_status("UNPAUSE BEFORE EXECUTING")
-		return
 	if planned_route.size() < 2:
-		_update_status("DRAW A ROUTE ON THE MAP FIRST")
+		_update_status("DRAG FROM OPERATIVE OR A WAYPOINT NODE")
 		return
+
+	is_paused = false
+	operative.set_execution_paused(false)
 	operative.assign_route(planned_route)
+	pause_button.text = "PAUSE"
 	_update_status("ROUTE EXECUTING • REAL-TIME")
 
 
@@ -184,7 +238,7 @@ func _on_pause_pressed() -> void:
 	is_paused = not is_paused
 	operative.set_execution_paused(is_paused)
 	pause_button.text = "RESUME" if is_paused else "PAUSE"
-	_update_status("TACTICAL PAUSE • EDIT ROUTE" if is_paused else "REAL-TIME EXECUTION")
+	_update_status("TACTICAL PAUSE • DRAG FROM OPERATIVE OR NODE" if is_paused else "REAL-TIME EXECUTION")
 
 
 func _on_slice_pressed() -> void:
@@ -199,6 +253,13 @@ func _on_facing_pressed() -> void:
 	operative.set_facing_locked(fixed_facing_mode)
 	facing_button.text = "FIXED FACING: ON" if fixed_facing_mode else "FIXED FACING: OFF"
 	_update_status("FACING DIRECTION LOCKED" if fixed_facing_mode else "FACING FOLLOWS MOVEMENT")
+
+
+func _draw() -> void:
+	for i in range(1, planned_route.size()):
+		var point := to_local(planned_route[i])
+		draw_circle(point, 8.0, Color(0.12, 0.18, 0.17, 0.95))
+		draw_arc(point, 8.0, 0.0, TAU, 24, Color(0.35, 0.95, 0.78), 2.0)
 
 
 func _update_status(message: String) -> void:
