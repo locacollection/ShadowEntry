@@ -42,12 +42,21 @@ REMOTE="dropbox:/Termux-ChatGPT/results/shadow-entry-sync-audit-$STAMP.txt"
   echo "===== AUDIT END ====="
 } > "$REPORT" 2>&1
 
-if rclone copyto "$REPORT" "$REMOTE"; then
-  echo "UPLOAD_COMMAND: SUCCESS" >> "$REPORT"
-else
-  echo "UPLOAD_COMMAND: FAILED" >> "$REPORT"
+if ! rclone copyto "$REPORT" "$REMOTE"; then
+  echo "UPLOAD_COMMAND: FAILED"
   exit 2
 fi
 
-rclone lsf "dropbox:/Termux-ChatGPT/results" | grep -F "shadow-entry-sync-audit-$STAMP.txt" >/dev/null || exit 3
-echo "REMOTE_VERIFY: SUCCESS" >> "$REPORT"
+echo "UPLOAD_COMMAND: SUCCESS" >> "$REPORT"
+if ! rclone copyto "$REPORT" "$REMOTE"; then
+  echo "FINAL_REPORT_UPLOAD: FAILED"
+  exit 3
+fi
+
+if rclone lsf "dropbox:/Termux-ChatGPT/results" | grep -F "shadow-entry-sync-audit-$STAMP.txt" >/dev/null; then
+  echo "REMOTE_VERIFY: SUCCESS" >> "$REPORT"
+  rclone copyto "$REPORT" "$REMOTE" || exit 4
+else
+  echo "REMOTE_VERIFY: FAILED"
+  exit 5
+fi
