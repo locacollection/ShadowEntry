@@ -23,6 +23,21 @@ func _initialize() -> void:
 	checks.append(restarted._load_saved_token(path) == "replacement-test-token")
 	checks.append(restarted._forget_saved_token(path))
 	checks.append(restarted._load_saved_token(path).is_empty())
+	# Restart gating: never interrupt a transfer or pending startup trial.
+	checks.append(updater._restart_allowed())
+	updater.busy = true
+	checks.append(not updater._restart_allowed())
+	updater.busy = false
+	updater.trial = valid.duplicate()
+	checks.append(not updater._restart_allowed())
+	updater.trial.clear()
+	updater.restart_requested = true
+	checks.append(not updater._restart_allowed())
+	updater.restart_requested = false
+	checks.append(updater._restart_allowed())
+	# Unsupported desktop/headless runtime must not exit the test process.
+	updater._force_restart()
+	checks.append(not updater.restart_requested and updater._restart_allowed())
 	restarted.free()
 	updater.free()
 	var failures := checks.count(false)
