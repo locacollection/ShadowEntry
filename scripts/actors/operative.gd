@@ -23,6 +23,11 @@ var slice_sweep_remaining := 0.0
 var facing_mode := "follow_movement"
 var facing_value := Vector2.RIGHT
 var active_facing_commands: Dictionary = {}
+const DEFAULT_LOOK_HOLD := 0.75
+const MAX_LOOK_HOLD := 5.0
+var look_hold_remaining := 0.0
+var look_hold_total := 0.0
+var look_arrived := false
 
 
 func _physics_process(delta: float) -> void:
@@ -30,9 +35,20 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2.ZERO
 		return
 	if facing_mode == "look_direction":
+		velocity = Vector2.ZERO
+		travel_speed = 0.0
 		_turn_to(facing_value, delta)
 		if facing_direction.dot(facing_value) >= 0.9999:
-			facing_mode = "follow_movement"
+			if not look_arrived:
+				look_arrived = true
+				facing_direction = facing_value.normalized()
+			else:
+				look_hold_remaining = maxf(0.0, look_hold_remaining - delta)
+			if look_hold_remaining <= 0.00001:
+				facing_mode = "follow_movement"
+				look_arrived = false
+				if route_executing and route_index >= active_route.size():
+					_complete_route()
 		queue_redraw()
 		return
 	if route_executing:
@@ -134,8 +150,17 @@ func _activate_waypoint(index: int) -> void:
 	facing_locked = false
 	slice_pie_enabled = false
 	slice_sweep_remaining = 0.0
+	look_arrived = false
+	look_hold_remaining = 0.0
+	look_hold_total = 0.0
 	if facing_mode == "look_direction":
 		travel_speed = 0.0
+		look_hold_total = clampf(float(command.get("duration", DEFAULT_LOOK_HOLD)), 0.0, MAX_LOOK_HOLD)
+		look_hold_remaining = look_hold_total
+
+
+func get_look_hold_remaining() -> float:
+	return look_hold_remaining
 
 
 func remaining_facing_commands() -> Dictionary:
@@ -204,11 +229,37 @@ func set_slice_pie_enabled(enabled: bool) -> void:
 
 
 func _draw() -> void:
-	draw_circle(Vector2(2, 4), 15.0, Color(0.0, 0.0, 0.0, 0.28))
-	draw_circle(Vector2.ZERO, 12.0, Color(0.20, 0.36, 0.31))
-	draw_circle(Vector2.ZERO, 7.0, Color(0.66, 0.72, 0.59))
-	draw_line(Vector2.ZERO, facing_direction.normalized() * 25.0, Color(0.95, 0.82, 0.45), 4.0)
-	if slice_pie_enabled or facing_mode == "look_at_point":
-		draw_arc(Vector2.ZERO, 31.0, facing_direction.angle() - PI * 0.25, facing_direction.angle() + PI * 0.25, 24, Color(1.0, 0.72, 0.30, 0.9), 2.0)
+	var direction := facing_direction.normalized()
+	var angle := direction.angle()
+	# A direction-only overlay, not an enemy visibility calculation.
+	var cone_color := Color(0.90, 0.78, 0.42, 0.16)
+	var outline := Color(0.92, 0.80, 0.49, 0.54)
 	if selected:
-		draw_arc(Vector2.ZERO, 19.0, 0.0, TAU, 40, Color(0.35, 0.82, 0.72), 2.0)
+		var fan := PackedVector2Array([Vector2.ZERO])
+		var radius := 104.0
+		var half_angle := deg_to_rad(32.0)
+		for i in range(25):
+			fan.append(Vector2.from_angle(angle - half_angle + 2.0 * half_angle * float(i) / 24.0) * radius)
+		draw_colored_polygon(fan, cone_color)
+		draw_arc(Vector2.ZERO, radius, angle - half_angle, angle + half_angle, 24, outline, 1.0, true)
+		draw_line(Vector2.ZERO, fan[1], outline, 1.0, true)
+		draw_line(Vector2.ZERO, fan[fan.size() - 1], outline, 1.0, true)
+		draw_line(direction * 20.0, direction * 96.0, Color(0.94, 0.84, 0.55, 0.45), 1.0, true)
+		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
+	draw_circle(Vector2(2, 4), 14.0, Color(0.0, 0.0, 0.0, 0.30))
+	draw_set_transform(Vector2.ZERO, angle, Vector2.ONE)
+	draw_style_body()
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if facing_mode == "look_direction" and look_arrived and look_hold_total > 0.0:
+		draw_arc(Vector2.ZERO, 24.0, -PI * 0.5, -PI * 0.5 + TAU * look_hold_remaining / look_hold_total, 32, Color(1.0, 0.80, 0.37), 3.0, true)
+		draw_string(ThemeDB.fallback_font, Vector2(-16, -30), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))
+
+
+func draw_style_body() -> void:
+	# Original low-poly top-down silhouette inside the existing collision circle.
+	draw_rect(Rect2(-10, -8, 17, 16), Color(0.21, 0.34, 0.29))
+	draw_rect(Rect2(-7, -6, 10, 12), Color(0.40, 0.52, 0.43))
+	draw_circle(Vector2(4, 0), 6.0, Color(0.67, 0.73, 0.61))
+	draw_circle(Vector2(4, 0), 4.2, Color(0.37, 0.46, 0.37))
+	draw_rect(Rect2(9, -2, 11, 4), Color(0.19, 0.23, 0.21))
+	draw_line(Vector2(19, 0), Vector2(24, 0), Color(0.96, 0.81, 0.44), 2.0, true)

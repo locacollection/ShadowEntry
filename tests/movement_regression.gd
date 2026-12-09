@@ -209,5 +209,43 @@ func _run() -> void:
 	else:
 		_check(false, "Released live route starts automatically")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	path = [start, start + Vector2(60, 0), start + Vector2(150, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	var duration_supported: bool = actor.has_method("get_look_hold_remaining")
+	_check(duration_supported, "Look command exposes remaining hold time")
+	if duration_supported:
+		_check(game.call("set_waypoint_facing", 1, "look_direction", Vector2.UP, 1.0), "Custom look duration accepted")
+		game._on_pause_pressed()
+		for i in range(150):
+			if actor.call("get_look_hold_remaining") > 0.0 and actor.facing_direction.dot(Vector2.UP) > 0.9999:
+				break
+			await physics_frame
+		var held := actor.global_position
+		_check(held.distance_to(path[1]) < 0.2 and actor.call("get_look_hold_remaining") > 0.8, "Look hold starts at waypoint after turn")
+		for i in range(18):
+			await physics_frame
+		_check(actor.global_position.distance_to(held) < 0.1 and actor.facing_mode == "look_direction", "Actor holds selected heading for configured duration")
+		game._on_pause_pressed()
+		var time_left: float = actor.call("get_look_hold_remaining")
+		for i in range(12):
+			await physics_frame
+		_check(absf(float(actor.call("get_look_hold_remaining")) - time_left) < 0.001, "Pause freezes look duration")
+		game._on_pause_pressed()
+		for i in range(240):
+			if not actor.route_executing:
+				break
+			await physics_frame
+		_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Movement resumes after look duration")
+	else:
+		_check(false, "Actor holds selected heading for configured duration")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

@@ -42,6 +42,10 @@ var context_menu: PanelContainer
 var context_anchor_world := Vector2.ZERO
 var context_actor_anchor := false
 const HOLD_SECONDS := 0.35
+var default_look_duration := 0.75
+var duration_choice: OptionButton
+var duration_values: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0]
+var pending_look_duration := 0.75
 
 
 func _ready() -> void:
@@ -81,6 +85,19 @@ func _build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
+	var theme := Theme.new()
+	var normal := _panel_style(Color(0.09, 0.13, 0.12, 0.96), Color(0.30, 0.44, 0.37), 6)
+	var button_style := _panel_style(Color(0.16, 0.23, 0.20), Color(0.36, 0.53, 0.44), 5)
+	var hover_style := _panel_style(Color(0.24, 0.35, 0.29), Color(0.48, 0.71, 0.57), 5)
+	theme.set_stylebox("panel", "PanelContainer", normal)
+	theme.set_stylebox("normal", "Button", button_style)
+	theme.set_stylebox("hover", "Button", hover_style)
+	theme.set_stylebox("pressed", "Button", hover_style)
+	theme.set_stylebox("normal", "OptionButton", button_style)
+	theme.set_color("font_color", "Label", Color(0.89, 0.94, 0.89))
+	theme.set_color("font_color", "Button", Color(0.92, 0.96, 0.92))
+	theme.default_font_size = 16
+	root.theme = theme
 
 	var header := PanelContainer.new()
 	header.anchor_left = 0.0
@@ -96,7 +113,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C1"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C2"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -113,16 +130,43 @@ func _build_hud() -> void:
 	root.add_child(context_menu)
 	var actions := VBoxContainer.new()
 	context_menu.add_child(actions)
+	actions.add_theme_constant_override("separation", 5)
+	var menu_title := Label.new()
+	menu_title.text = "WAYPOINT COMMANDS"
+	actions.add_child(menu_title)
+	var duration_label := Label.new()
+	duration_label.text = "LOOK HOLD DURATION"
+	actions.add_child(duration_label)
+	duration_choice = OptionButton.new()
+	duration_choice.custom_minimum_size = Vector2(180, 40)
+	for seconds in duration_values:
+		duration_choice.add_item("%.2f s" % seconds)
+	duration_choice.select(3)
+	duration_choice.item_selected.connect(func(index: int): default_look_duration = duration_values[index])
+	actions.add_child(duration_choice)
 	for entry in [["LOOK DIRECTION", "look_direction"], ["FIXED FACING", "fixed_direction"], ["SLICE THE PIE", "look_at_point"], ["FOLLOW MOVEMENT", "follow_movement"]]:
 		actions.add_child(_make_button(entry[0], _choose_context_command.bind(entry[1])))
 	actions.add_child(_make_button("CANCEL", _cancel_facing_selection))
 	context_menu.hide()
 
 
+func _panel_style(fill_color: Color, border_color: Color, corner: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill_color
+	style.border_color = border_color
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(corner)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
+	return style
+
+
 func _make_button(caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(0.0, 58.0)
+	button.custom_minimum_size = Vector2(0.0, 46.0)
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(callback)
 	return button
@@ -331,6 +375,7 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 			context_anchor_world = gesture_anchor_world
 			context_actor_anchor = gesture_actor_anchor
 			command_mode = "look_direction"
+			pending_look_duration = default_look_duration
 			_update_status("TAP LOOK DIRECTION")
 	elif is_drawing_route:
 		_append_route_point(_screen_to_world(screen_position), true)
@@ -405,7 +450,7 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
 		_update_status("ROUTE COMPLETE")
 
 
-func set_waypoint_facing(index: int, mode: String, value: Vector2) -> bool:
+func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
 	if index < 0 or index >= planned_route.size():
 		return false
 	if mode not in ["look_direction", "fixed_direction", "look_at_point", "follow_movement"]:
@@ -416,7 +461,10 @@ func set_waypoint_facing(index: int, mode: String, value: Vector2) -> bool:
 		if value.length_squared() < 0.000001:
 			return false
 		value = value.normalized()
-	waypoint_facing[index] = {"mode": mode, "value": value}
+	var seconds := default_look_duration if duration < 0.0 else duration
+	if not is_finite(seconds):
+		return false
+	waypoint_facing[index] = {"mode": mode, "value": value, "duration": clampf(seconds, 0.0, 5.0)}
 	_commit_current_route()
 	queue_redraw()
 	return true
@@ -446,6 +494,7 @@ func _choose_context_command(mode: String) -> void:
 		_cancel_facing_selection()
 	else:
 		command_mode = mode
+		pending_look_duration = default_look_duration
 		_update_status("TAP TARGET POINT OR DIRECTION")
 	queue_redraw()
 
@@ -458,7 +507,7 @@ func _cancel_facing_selection() -> void:
 	queue_redraw()
 
 
-func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: Vector2) -> bool:
+func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: Vector2, duration: float = -1.0) -> bool:
 	var anchor := _resolve_anchor(point, actor_anchor)
 	if anchor.is_empty():
 		_update_status("WAYPOINT ALREADY PASSED")
@@ -474,7 +523,7 @@ func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: V
 		for key in waypoint_facing:
 			shifted[int(key) + 1 if int(key) >= index else int(key)] = waypoint_facing[key]
 		waypoint_facing = shifted
-	return set_waypoint_facing(index, mode, value)
+	return set_waypoint_facing(index, mode, value, duration)
 
 
 func _handle_facing_tap(world_position: Vector2) -> void:
@@ -485,7 +534,7 @@ func _handle_facing_tap(world_position: Vector2) -> void:
 		return
 	var origin: Vector2 = anchor["point"]
 	var value := world_position if command_mode == "look_at_point" else world_position - origin
-	if _apply_at_anchor(context_anchor_world, context_actor_anchor, command_mode, value):
+	if _apply_at_anchor(context_anchor_world, context_actor_anchor, command_mode, value, pending_look_duration):
 		_cancel_facing_selection()
 		_update_status("WAYPOINT COMMAND ADDED")
 	else:
@@ -517,6 +566,12 @@ func _draw() -> void:
 		if mode != "follow_movement":
 			var target := to_local(value) if mode == "look_at_point" else origin + value * 35.0
 			draw_line(origin, target, color, 2.0, true)
+			var arrow := (target - origin).normalized()
+			if arrow.length_squared() > 0.0:
+				draw_line(target, target - arrow.rotated(0.5) * 9.0, color, 2.0, true)
+				draw_line(target, target - arrow.rotated(-0.5) * 9.0, color, 2.0, true)
+			if mode == "look_direction":
+				draw_string(ThemeDB.fallback_font, origin + Vector2(9, -10), "%.2fs" % float(cmd.get("duration", default_look_duration)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
 	if command_anchor >= 0 and command_anchor < points.size():
 		draw_arc(to_local(points[command_anchor]), 15.0, 0.0, TAU, 32, Color(1.0, 0.83, 0.35), 2.0)
 
