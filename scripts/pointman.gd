@@ -18,6 +18,9 @@ var aim_direction: Vector2 = Vector2.RIGHT
 var movement_input: Vector2 = Vector2.ZERO
 var animation_clock: float = 0.0
 var is_selected: bool = false
+var move_route: PackedVector2Array = PackedVector2Array()
+var move_route_index: int = 0
+var route_active: bool = false
 
 
 func _ready() -> void:
@@ -29,13 +32,66 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	animation_clock += delta
 
-	movement_input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	_update_aim_direction()
-	_update_facing(delta)
-	_update_movement(delta)
+	var desired_velocity: Vector2 = Vector2.ZERO
+	if route_active:
+		desired_velocity = _get_route_velocity()
+	else:
+		movement_input = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+		_update_aim_direction()
+		desired_velocity = _get_manual_velocity()
 
+	_update_facing(delta)
+	var rate: float = acceleration if desired_velocity.length_squared() > velocity.length_squared() else deceleration
+	velocity = velocity.move_toward(desired_velocity, rate * delta)
 	move_and_slide()
 	queue_redraw()
+
+
+func set_move_route(points: PackedVector2Array) -> void:
+	move_route = points.duplicate()
+	move_route_index = 1 if move_route.size() > 1 else 0
+	route_active = move_route.size() > 1
+
+
+func clear_move_route() -> void:
+	route_active = false
+	move_route.clear()
+	move_route_index = 0
+	velocity = Vector2.ZERO
+
+
+func _get_route_velocity() -> Vector2:
+	while move_route_index < move_route.size():
+		var target: Vector2 = move_route[move_route_index]
+		var offset: Vector2 = target - global_position
+		if offset.length() > 9.0:
+			var direction: Vector2 = offset.normalized()
+			aim_direction = direction
+			var facing_error: float = absf(wrapf(direction.angle() - rotation, -PI, PI))
+			var turn_factor: float = clampf(1.0 - facing_error / PI, 0.18, 1.0)
+			var braking_factor: float = clampf(offset.length() / 42.0, 0.2, 1.0)
+			var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
+			return forward * forward_speed * minf(turn_factor, braking_factor)
+		move_route_index += 1
+
+	clear_move_route()
+	return Vector2.ZERO
+
+
+func _get_manual_velocity() -> Vector2:
+	if movement_input.length_squared() <= 0.001:
+		return Vector2.ZERO
+
+	var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
+	var right: Vector2 = forward.rotated(PI * 0.5)
+	var forward_amount: float = movement_input.dot(forward)
+	var lateral_amount: float = movement_input.dot(right)
+	var forward_component: float = forward_speed if forward_amount >= 0.0 else reverse_speed
+	var target_velocity: Vector2 = (
+		forward * forward_amount * forward_component
+		+ right * lateral_amount * lateral_speed
+	)
+	return target_velocity.limit_length(forward_speed)
 
 
 func _update_aim_direction() -> void:
@@ -50,26 +106,6 @@ func _update_facing(delta: float) -> void:
 	var target_angle: float = aim_direction.angle()
 	var blend: float = 1.0 - exp(-turn_rate * delta)
 	rotation = lerp_angle(rotation, target_angle, blend)
-
-
-func _update_movement(delta: float) -> void:
-	var desired_velocity: Vector2 = Vector2.ZERO
-
-	if movement_input.length_squared() > 0.001:
-		var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
-		var right: Vector2 = forward.rotated(PI * 0.5)
-		var forward_amount: float = movement_input.dot(forward)
-		var lateral_amount: float = movement_input.dot(right)
-
-		var forward_component: float = forward_speed if forward_amount >= 0.0 else reverse_speed
-		var target_velocity: Vector2 = (
-			forward * forward_amount * forward_component
-			+ right * lateral_amount * lateral_speed
-		)
-		desired_velocity = target_velocity.limit_length(forward_speed)
-
-	var rate: float = acceleration if desired_velocity.length_squared() > velocity.length_squared() else deceleration
-	velocity = velocity.move_toward(desired_velocity, rate * delta)
 
 
 func set_selected(selected: bool) -> void:
