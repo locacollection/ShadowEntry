@@ -21,6 +21,8 @@ var pointer_start_screen: Vector2 = Vector2.ZERO
 var route_drag_started: bool = false
 var route_start_world: Vector2 = Vector2.ZERO
 var route_started_from_waypoint: bool = false
+var route_anchor_line: Line2D = null
+var route_anchor_index: int = -1
 
 
 func _ready() -> void:
@@ -95,6 +97,8 @@ func _begin_pointer(world_position: Vector2, pointer_id: int, screen_position: V
 
 	route_start_world = anchor["position"]
 	route_started_from_waypoint = bool(anchor["is_waypoint"])
+	route_anchor_line = anchor.get("line") as Line2D
+	route_anchor_index = int(anchor.get("index", -1))
 	is_drawing_route = true
 	active_pointer = pointer_id
 	pointer_start_screen = screen_position
@@ -107,18 +111,27 @@ func _begin_pointer(world_position: Vector2, pointer_id: int, screen_position: V
 
 func _find_route_anchor(world_position: Vector2) -> Dictionary:
 	if world_position.distance_to(pointman.global_position) <= selection_radius:
-		return {"position": pointman.global_position, "is_waypoint": false}
+		return {"position": pointman.global_position, "is_waypoint": false, "line": null, "index": -1}
+
+	var nearest_anchor: Dictionary = {}
+	var nearest_distance: float = route_anchor_radius
 
 	for route_line in route_lines:
 		if not is_instance_valid(route_line):
 			continue
-		for local_point in route_line.points:
-			var waypoint_world: Vector2 = route_line.to_global(local_point)
-			if world_position.distance_to(waypoint_world) <= route_anchor_radius:
-				return {"position": waypoint_world, "is_waypoint": true}
+		for index in range(route_line.points.size()):
+			var waypoint_world: Vector2 = route_line.to_global(route_line.points[index])
+			var distance: float = world_position.distance_to(waypoint_world)
+			if distance <= nearest_distance:
+				nearest_distance = distance
+				nearest_anchor = {
+					"position": waypoint_world,
+					"is_waypoint": true,
+					"line": route_line,
+					"index": index
+				}
 
-	return {}
-
+	return nearest_anchor
 
 func _update_drag(world_position: Vector2, screen_position: Vector2) -> void:
 	if not route_drag_started:
@@ -163,21 +176,33 @@ func _finish_pointer(world_position: Vector2, pointer_id: int) -> void:
 
 
 func _commit_route(points: PackedVector2Array) -> void:
-	var route_line: Line2D
-	if route_lines.size() == 1 and route_lines[0].points.is_empty():
-		route_line = confirmed_route
+	var route_line: Line2D = confirmed_route
+	var replacement_points: PackedVector2Array = PackedVector2Array()
+
+	if route_started_from_waypoint and is_instance_valid(route_anchor_line):
+		# Keep the original route from the operator up to the selected node.
+		route_line = route_anchor_line
+		for index in range(mini(route_anchor_index + 1, route_line.points.size())):
+			replacement_points.append(route_line.points[index])
 	else:
-		route_line = Line2D.new()
-		route_line.name = "RouteBranch"
-		route_line.width = confirmed_route.width
-		route_line.antialiased = true
-		route_line.default_color = confirmed_route.default_color
-		add_child(route_line)
+		# A route drawn from the operator replaces the previous route plan.
+		for existing_line in route_lines:
+			if is_instance_valid(existing_line) and existing_line != confirmed_route:
+				existing_line.queue_free()
+		route_lines.clear()
+		route_lines.append(confirmed_route)
+
+	# Replace everything after the selected anchor with the newly drawn route.
+	for index in range(1, points.size()):
+		replacement_points.append(to_local(points[index]))
+
+	route_line.points = replacement_points
+	if not route_lines.has(route_line):
 		route_lines.append(route_line)
 
-	route_line.points = _to_local_points(points)
+	route_anchor_line = null
+	route_anchor_index = -1
 	queue_redraw()
-
 
 func _update_preview() -> void:
 	preview_is_clear = _route_is_clear(route_points)
