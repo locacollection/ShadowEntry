@@ -566,11 +566,14 @@ func _run() -> void:
 	game._unhandled_input(_drag(3, route_touch + Vector2(40, -40)))
 	_check(game.is_drawing_route, "Route drawing still starts on selected operator")
 	game._unhandled_input(_touch(4, Vector2(800, 260), true))
-	_check(not game.is_drawing_route and game.camera_gesture and game.planned_route == path, "Second finger cancels draft without losing committed route")
+	_check(not game.is_drawing_route and game.route_cancel_lock and not game.camera_gesture and game.planned_route == path, "Second finger cancels draft without losing committed route")
+	var cancel_camera_position := cam.global_position
+	var cancel_camera_zoom := cam.zoom
 	game._unhandled_input(_touch(4, Vector2(800, 260), false))
 	game._unhandled_input(_drag(3, route_touch + Vector2(80, -40)))
 	game._unhandled_input(_touch(3, route_touch + Vector2(80, -40), false))
-	_check(game.planned_route == path, "Remaining pinch finger cannot accidentally draw")
+	_check(game.planned_route == path, "Remaining cancel finger cannot accidentally draw")
+	_check(cam.global_position == cancel_camera_position and cam.zoom == cancel_camera_zoom and not game.route_cancel_lock, "Cancelled touch sequence cannot pan or zoom")
 	game._zoom_camera_center(100.0)
 	_check(absf(cam.zoom.x - game.MAX_CAMERA_ZOOM) < 0.001, "Zoom upper limit")
 	game._zoom_camera_center(0.0001)
@@ -599,6 +602,20 @@ func _run() -> void:
 	_check(game.planned_route == branch_path and game.waypoint_facing == original_commands, "Draft preview does not mutate old plan")
 	game._cancel_route_gesture()
 	_check(game.planned_route == branch_path and game.waypoint_facing == original_commands and game.discarded_route_line.get_point_count() == 0, "Cancel restores complete old plan and clears red preview")
+	# User video: hold drawing finger, tap a second finger, then lift it.
+	var cancel_cam: Camera2D = game.map_camera
+	var original_camera_pos := cancel_cam.global_position
+	var original_camera_zoom := cancel_cam.zoom
+	game._unhandled_input(_touch(8, fork_screen, true))
+	game._unhandled_input(_drag(8, branch_screen))
+	_check(game.discarded_overlay.visible and game.discarded_overlay.markers.size() == 1 and game.discarded_overlay.points == game.discarded_route, "Discarded overlay receives typed marker and route data")
+	game._input(_touch(9, Vector2(800, 220), true))
+	_check(game.route_cancel_lock and game.discarded_route.is_empty() and not game.discarded_overlay.visible and game.planned_route == branch_path and game.waypoint_facing == original_commands, "Second tap immediately cancels branch and restores original actions")
+	game._input(_touch(9, Vector2(800, 220), false))
+	game._input(_drag(8, branch_screen + Vector2(30, -30)))
+	game._input(_touch(8, branch_screen + Vector2(30, -30), false))
+	_check(game.planned_route == branch_path and game.waypoint_facing == original_commands and not game.route_cancel_lock, "Lifting original finger after cancellation never commits draft")
+	_check(cancel_cam.global_position == original_camera_pos and cancel_cam.zoom == original_camera_zoom, "Second-finger cancel leaves camera unchanged")
 	game._begin_route_gesture(fork_screen)
 	game._update_route_gesture(branch_screen)
 	game._finish_route_gesture(branch_screen)

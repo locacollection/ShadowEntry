@@ -17,6 +17,8 @@ const MAX_CAMERA_ZOOM := 2.8
 const INITIAL_CAMERA_ZOOM := 1.1
 var map_touches: Dictionary = {}
 var camera_gesture := false
+# A second finger during a route edit cancels it and owns the entire touch sequence.
+var route_cancel_lock := false
 var target_tap_pending := false
 var target_tap_start := Vector2.ZERO
 var mouse_camera_pan := false
@@ -206,16 +208,16 @@ func _create_route_line() -> void:
 	discarded_route_line = Line2D.new()
 	discarded_route_line.name = "DiscardedRoutePreview"
 	discarded_route_line.width = 3.0
-	discarded_route_line.z_index = 2
+	discarded_route_line.z_index = 1
 	discarded_route_line.default_color = Color(0.92, 0.22, 0.18, 0.88)
 	discarded_route_line.antialiased = true
 	discarded_route_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	add_child(discarded_route_line)
-	# Keep the draft above the old branch if the paths overlap.
-	route_line.z_index = 3
+	# Old branch below the draft; command markers above both paths.
+	route_line.z_index = 2
 	discarded_overlay = WaypointOverlay.new()
 	discarded_overlay.name = "DiscardedActionPreview"
-	discarded_overlay.z_index = 2
+	discarded_overlay.z_index = 1
 	discarded_overlay.set_discarded_style(true)
 	add_child(discarded_overlay)
 	waypoint_overlay = WaypointOverlay.new()
@@ -426,10 +428,18 @@ func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
 	if map_touches.has(index) or map_touches.size() >= 2 or pointer_owner == MOUSE_POINTER or mouse_camera_pan:
 		return
 	map_touches[index] = position_on_screen
+	if route_cancel_lock:
+		return
 	if map_touches.size() == 2:
+		var cancel_edit := gesture_candidate and pointer_owner >= 0
 		_cancel_route_gesture()
 		target_tap_pending = false
-		camera_gesture = true
+		if cancel_edit:
+			route_cancel_lock = true
+			camera_gesture = false
+			_update_status("ROUTE EDIT CANCELLED")
+		else:
+			camera_gesture = true
 		return
 	if not command_mode.is_empty():
 		target_tap_pending = true
@@ -446,6 +456,9 @@ func _map_touch_dragged(index: int, position_on_screen: Vector2) -> void:
 	if not map_touches.has(index):
 		return
 	var old_position: Vector2 = map_touches[index]
+	if route_cancel_lock:
+		map_touches[index] = position_on_screen
+		return
 	if map_touches.size() == 2 and camera_gesture:
 		var other_index: int = -1
 		for key in map_touches:
@@ -474,6 +487,11 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 	if not map_touches.has(index):
 		return
 	map_touches.erase(index)
+	if route_cancel_lock:
+		if map_touches.is_empty():
+			route_cancel_lock = false
+			camera_gesture = false
+		return
 	if index == pointer_owner:
 		_handle_pointer_release(position_on_screen, canceled)
 	elif target_tap_pending and not camera_gesture and not canceled and not command_mode.is_empty():
@@ -484,8 +502,12 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 
 
 func _input(event: InputEvent) -> void:
-	# Capture only map-owned fingers after GUI has accepted their initial press.
-	if event is InputEventScreenTouch and not event.pressed and map_touches.has(event.index):
+	# Reserve the second finger during an active edit, including over HUD.
+	# After cancellation, consume further touches until all owned fingers lift.
+	if event is InputEventScreenTouch and event.pressed and (route_cancel_lock or (gesture_candidate and pointer_owner >= 0 and event.index != pointer_owner)):
+		_map_touch_pressed(event.index, event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch and not event.pressed and map_touches.has(event.index):
 		_map_touch_released(event.index, event.position, event.canceled)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag and map_touches.has(event.index):
@@ -805,7 +827,8 @@ func _refresh_route() -> void:
 		for point in discarded_route:
 			discarded_route_line.add_point(to_local(point))
 	discarded_overlay.visible = is_drawing_route and discarded_route.size() > 1
-	discarded_overlay.set_display(discarded_route, discarded_markers, {}, {}, {}, [])
+	var empty_nodes: Array[Dictionary] = []
+	discarded_overlay.set_display(discarded_route, discarded_markers, {}, {}, {}, empty_nodes)
 	_refresh_waypoint_overlay()
 
 func _on_pause_pressed() -> void:
