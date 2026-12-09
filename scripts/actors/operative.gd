@@ -6,7 +6,12 @@ const ARRIVAL_EPSILON := 0.01
 @export var turn_speed: float = 8.0
 var travel_speed := 0.0
 
-@export var move_speed: float = 145.0
+# Reference walking speed converted to our own 2D map scale.
+const WORLD_PIXELS_PER_METER := 64.0
+const REFERENCE_WALK_METERS_PER_SECOND := 2.28
+const REFERENCE_FOV_DEGREES := 90.0
+@export var move_speed: float = REFERENCE_WALK_METERS_PER_SECOND * WORLD_PIXELS_PER_METER
+@export_range(10.0, 160.0, 1.0) var facing_fov_degrees: float = REFERENCE_FOV_DEGREES
 @export var acceleration: float = 620.0
 @export var deceleration: float = 760.0
 
@@ -237,7 +242,7 @@ func _draw() -> void:
 	if selected:
 		var fan := PackedVector2Array([Vector2.ZERO])
 		var radius := 104.0
-		var half_angle := deg_to_rad(32.0)
+		var half_angle := deg_to_rad(facing_fov_degrees * 0.5)
 		for i in range(25):
 			fan.append(Vector2.from_angle(angle - half_angle + 2.0 * half_angle * float(i) / 24.0) * radius)
 		draw_colored_polygon(fan, cone_color)
