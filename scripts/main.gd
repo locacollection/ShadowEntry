@@ -64,6 +64,7 @@ var squad_groups: SquadGroups = SquadGroups.new()
 var group_edit_mode := false
 var group_route_mode := false
 var group_route_gesture := false
+var group_join: Dictionary = {}
 var group_route_button: Button
 var group_panel: PanelContainer
 var group_mode_button: Button
@@ -386,50 +387,46 @@ func set_group_route_mode(enabled: bool) -> bool:
 		if not squad_groups.members.has(operative.name):
 			select_operative(squad_groups.members[0])
 	_update_roster_hud()
-	_update_status("GROUP ROUTE • DRAG FROM A MEMBER" if enabled else "INDIVIDUAL ROUTE EDITING")
+	_update_status("GROUP ROUTE • DRAW, THEN JOIN AN EXISTING ROUTE" if enabled else "INDIVIDUAL ROUTE EDITING")
 	return true
 
 
-func _group_route_candidates(path: Array[Vector2]) -> Dictionary:
+func _find_group_join(path: Array[Vector2], pointer_world: Vector2, radius: float) -> Dictionary:
 	if path.size() < 2 or not squad_groups.members.has(operative.name):
 		return {}
+	var best := radius
 	var result: Dictionary = {}
+	var space := get_world_2d().direct_space_state
 	for member in operator_roster:
-		if not squad_groups.members.has(member.name):
+		if member == operative or not squad_groups.members.has(member.name) or member.floor_id != viewed_floor:
 			continue
-		if member.floor_id != viewed_floor:
-			return {}
-		var candidate: Array[Vector2] = [member.global_position]
-		# Every game actor joins the same drawn polyline from its own position.
-		for point in path:
-			if candidate.back().distance_to(point) > 0.1:
-				var reached := route_validator.reachable_endpoint(get_world_2d().direct_space_state, candidate.back(), point)
-				if reached.distance_to(point) > 0.1:
-					return {}
-				candidate.append(point)
-		if candidate.size() < 2:
-			return {}
-		result[member.name] = candidate
-	return result if result.size() == squad_groups.members.size() else {}
-
-
-func _commit_group_route(path: Array[Vector2]) -> bool:
-	var candidates := _group_route_candidates(path)
-	if candidates.is_empty() or not is_paused:
-		_update_status("GROUP ROUTE BLOCKED • ORIGINAL PLANS KEPT")
-		return false
-	# One history snapshot for the complete edit, no partial changes.
-	_record_plan_history()
-	for member in operator_roster:
-		if not candidates.has(member.name):
+		var other: Array[Vector2] = operator_plans[member.name].points
+		if other.size() < 2:
 			continue
-		var points: Array[Vector2] = candidates[member.name]
-		var state = operator_plans[member.name]
-		state.capture(points, {}, true)
-		member.set_planned_route(points)
-	_reload_selected_plan()
-	_update_status("GROUP ROUTE PLANNED • PRESS PLAY")
-	return true
+		var hit := RouteEditor.nearest_join(other, other[0], 1, pointer_world, best, 0.0)
+		if hit.is_empty():
+			continue
+		var target: Vector2 = hit["point"]
+		var distance := pointer_world.distance_to(target)
+		if path.back().distance_to(target) > radius * 2.0:
+			continue
+		var suffix: Array[Vector2] = [target]
+		var suffix_start := int(hit["index"]) + (1 if hit["exact"] else 0)
+		suffix.append_array(other.slice(suffix_start))
+		var candidate: Array[Vector2] = path.duplicate()
+		var valid := true
+		for point in suffix:
+			if candidate.back().distance_to(point) <= 0.1:
+				continue
+			var reached: Vector2 = route_validator.reachable_endpoint(space, candidate.back(), point)
+			if reached.distance_to(point) > 0.1:
+				valid = false
+				break
+			candidate.append(point)
+		if valid:
+			best = distance
+			result = {"member": member.name, "point": target, "points": candidate}
+	return result
 
 
 func _save_current_group() -> void:
@@ -1292,6 +1289,7 @@ func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
 
 func _cancel_route_gesture() -> void:
 	group_route_gesture = false
+	group_join.clear()
 	gesture_candidate = false
 	is_drawing_route = false
 	gesture_anchor_index = -2
@@ -1519,6 +1517,11 @@ func _refresh_edit_preview(pointer_world: Vector2) -> void:
 				if reached.distance_to(target) <= 0.1:
 					edit_join = candidate
 	edit_preview = RouteEditor.compose(planned_route, waypoint_facing, draft_route, edit_keep, gesture_prefix_size, edit_join)
+	group_join.clear()
+	if group_route_gesture and draft_route.size() > gesture_prefix_size:
+		group_join = _find_group_join(draft_route, pointer_world, radius)
+		if not group_join.is_empty():
+			edit_preview["points"] = group_join["points"]
 	discarded_route = edit_preview["red"]
 	discarded_markers = _markers_for_plan(planned_route, edit_preview["removed"])
 
@@ -1550,7 +1553,10 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 			changed = true
 	_refresh_edit_preview(world_position)
 	_refresh_route()
-	_update_status("REJOIN ROUTE • RELEASE TO SAVE" if not edit_join.is_empty() else ("EDGE FOLLOW • KEEP DRAGGING" if blocked and changed else ("OBSTACLE • MOVE ALONG EDGE" if blocked else "DRAWING ROUTE")))
+	if not group_join.is_empty():
+		_update_status("JOIN " + str(group_join["member"]) + " ROUTE • RELEASE TO SAVE")
+	else:
+		_update_status("REJOIN ROUTE • RELEASE TO SAVE" if not edit_join.is_empty() else ("EDGE FOLLOW • KEEP DRAGGING" if blocked and changed else ("OBSTACLE • MOVE ALONG EDGE" if blocked else "DRAWING ROUTE")))
 
 
 func _finish_route_gesture(screen_position: Vector2) -> void:
@@ -1576,7 +1582,14 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 	elif is_drawing_route:
 		_append_route_point(_screen_to_world(screen_position), true)
 		if group_route_gesture:
-			_commit_group_route(draft_route)
+			if draft_route.size() > gesture_prefix_size and is_paused:
+				var joined := not group_join.is_empty()
+				planned_route = edit_preview["points"]
+				waypoint_facing = edit_preview["commands"]
+				_commit_current_route()
+				_update_status("SHARED ROUTE JOINED • PRESS PLAY" if joined else "INDIVIDUAL ROUTE PLANNED • DRAW ANOTHER MEMBER TO JOIN")
+			else:
+				_update_status("NO VALID NEW SEGMENT • ROUTE UNCHANGED")
 			_cancel_route_gesture()
 			return
 		var anchor := _resolve_anchor(gesture_anchor_world, gesture_actor_anchor)
