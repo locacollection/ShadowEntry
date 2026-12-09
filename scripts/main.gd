@@ -6,6 +6,8 @@ extends Node
 @onready var floor_selector: OptionButton = $UI/HUD/TopLeftPanel/Layout/FloorSelector
 @onready var status_label: Label = $UI/HUD/TopLeftPanel/Layout/StatusLabel
 @onready var pause_button: Button = $UI/HUD/TopLeftPanel/Layout/PauseButton
+@onready var fixed_facing_button: Button = $UI/HUD/TopLeftPanel/Layout/FixedFacingButton
+@onready var pointman: CharacterBody2D = $World/GroundFloor/Pointman
 
 var selected_floor: int = 0
 
@@ -21,6 +23,8 @@ func _ready() -> void:
 
 	floor_selector.item_selected.connect(_on_floor_selected)
 	pause_button.pressed.connect(_on_pause_button_pressed)
+	fixed_facing_button.pressed.connect(_on_fixed_facing_button_pressed)
+	_update_fixed_facing_ui()
 
 	_set_active_floor(0)
 	_update_pause_ui()
@@ -31,6 +35,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var key_event: InputEventKey = event as InputEventKey
 		if key_event.pressed and not key_event.echo and key_event.keycode == KEY_SPACE:
 			_toggle_pause()
+
+
+func _on_fixed_facing_button_pressed() -> void:
+	if pointman == null:
+		return
+	var enabled: bool = not bool(pointman.get("fixed_facing_enabled"))
+	pointman.call("set_fixed_facing", enabled)
+	_update_fixed_facing_ui()
+
+
+func _update_fixed_facing_ui() -> void:
+	if pointman == null or fixed_facing_button == null:
+		return
+	var enabled: bool = bool(pointman.get("fixed_facing_enabled"))
+	fixed_facing_button.text = "FIX FACING: ON" if enabled else "FIX FACING: OFF"
 
 
 func _on_pause_button_pressed() -> void:
