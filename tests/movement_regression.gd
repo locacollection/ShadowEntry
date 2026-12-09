@@ -792,5 +792,57 @@ func _run() -> void:
 		await physics_frame
 	_check(actor.global_position.distance_to(new_moving_target) < 1.0, "Replanned actor reaches new destination")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	var original: Array[Vector2] = [start, start + Vector2(60, 0), start + Vector2(120, 0), start + Vector2(180, 0), start + Vector2(250, 0)]
+	game.planned_route = original.duplicate()
+	game._commit_current_route()
+	game.set_waypoint_facing(1, "fixed_direction", Vector2.UP)
+	game.set_waypoint_facing(2, "look_direction", Vector2.DOWN, 0.5)
+	game.set_waypoint_facing(3, "look_at_point", original[3] + Vector2(0, -70))
+	game.set_waypoint_facing(4, "fixed_direction", Vector2.DOWN)
+	var before_edit: Dictionary = game.waypoint_facing.duplicate(true)
+	var edit_start: Vector2 = root.get_canvas_transform() * original[1]
+	var detour: Vector2 = root.get_canvas_transform() * (original[2] + Vector2(0, -75))
+	var rejoin: Vector2 = root.get_canvas_transform() * original[3]
+	game._begin_route_gesture(edit_start)
+	game._update_route_gesture(detour)
+	_check(game.edit_departed and game.edit_join.is_empty() and game.discarded_route.back() == original.back(), "Departed draft previews full old suffix red")
+	game._update_route_gesture(rejoin)
+	_check(not game.edit_join.is_empty() and game.edit_join["point"].distance_to(original[3]) < 0.1, "Return to old path snaps to downstream node")
+	_check(game.discarded_route.back().distance_to(original[3]) < 0.1 and game._displayed_route().back() == original.back(), "Rejoin preview keeps old tail and marks only replaced segment red")
+	_check(game.planned_route == original and game.waypoint_facing == before_edit, "Rejoin preview never mutates committed plan")
+	game._finish_route_gesture(rejoin)
+	var final_markers: Array[Dictionary] = game.get_waypoint_markers()
+	_check(game.planned_route.back() == original.back() and not game.planned_route.has(original[2]), "Middle replacement retains original destination")
+	_check(final_markers.size() == 3 and final_markers[0]["origin"] == original[1] and final_markers[1]["origin"] == original[3] and final_markers[2]["origin"] == original[4], "Rejoin remaps prefix and tail actions, discards removed action")
+	_check(game.undo_button.disabled == false, "Undo available after committed edit")
+	game._undo_plan()
+	_check(game.planned_route == original and game.waypoint_facing == before_edit, "Undo restores complete previous route and actions")
+	var join_module = load("res://scripts/tactical/route_editor.gd")
+	var partial: Dictionary = join_module.nearest_join(original, original[1], 2, original[2] + Vector2(30, 2), 10.0)
+	var partial_draft: Array[Vector2] = [original[0], original[1], original[2] + Vector2(0, -60), original[2] + Vector2(30, 2)]
+	var joined: Dictionary = join_module.compose(original, before_edit, partial_draft, 2, 2, partial)
+	_check(not partial.is_empty() and not partial["exact"] and joined["points"].back() == original.back() and joined["commands"].size() == 3, "Interior segment rejoin preserves downstream nodes and actions")
+	var squad_second: TacticalOperative = game.operator_roster[1]
+	game.select_operative(squad_second.name)
+	var second_original: Array[Vector2] = [squad_second.global_position, squad_second.global_position + Vector2(100, 0)]
+	game.planned_route = second_original.duplicate()
+	game._commit_current_route()
+	game.set_waypoint_facing(1, "fixed_direction", Vector2.UP)
+	game.select_operative(actor.name)
+	game._reset_plans()
+	_check(game.planned_route.size() == 1 and game.waypoint_facing.is_empty() and game.get_operator_plan(squad_second.name)["points"].size() == 1, "Reset clears pending plans for all operators")
+	game._undo_plan()
+	_check(game.planned_route == original and game.waypoint_facing == before_edit and game.get_operator_plan(squad_second.name)["points"] == second_original, "Single Undo restores squad after reset")
+	game._reset_plans()
+	game._on_pause_pressed()
+	_check(game.undo_button.disabled and game.plan_history.is_empty() and not actor.route_executing and not squad_second.route_executing, "Reset followed by Play cannot execute discarded plans; no undo across live execution")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
