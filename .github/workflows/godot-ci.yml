@@ -39,6 +39,11 @@ jobs:
             echo "::error::Godot reported errors"
             exit 1
           fi
+      - name: Movement regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/movement_regression.gd 2>&1 | tee ci-logs/movement-tests.txt
       - name: Install Java 17
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/setup-java@v4
