@@ -46,6 +46,12 @@ jobs:
           set -euo pipefail
           timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/ota_manifest.gd 2>&1 | tee ci-logs/ota-tests.txt
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/ota-tests.txt; then exit 1; fi
+      - name: Movement regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/movement_regression.gd 2>&1 | tee ci-logs/movement-tests.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/movement-tests.txt; then exit 1; fi
       - name: Install Java 17
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/setup-java@v4
