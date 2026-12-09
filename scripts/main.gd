@@ -15,7 +15,7 @@ var planned_route: Array[Vector2] = []
 var route_line: Line2D
 var route_dirty := true
 var is_drawing_route := false
-var is_paused := true
+var is_paused := false
 var slice_pie_mode := false
 var fixed_facing_mode := false
 var waypoint_facing: Dictionary = {}
@@ -32,6 +32,16 @@ var pointer_owner: int = NO_POINTER
 var gesture_candidate := false
 var gesture_start_screen := Vector2.ZERO
 var gesture_anchor_index := -2
+var gesture_anchor_world := Vector2.ZERO
+var gesture_actor_anchor := false
+var gesture_prefix_size := 0
+var gesture_hold_time := 0.0
+var gesture_look := false
+var gesture_last_screen := Vector2.ZERO
+var context_menu: PanelContainer
+var context_anchor_world := Vector2.ZERO
+var context_actor_anchor := false
+const HOLD_SECONDS := 0.35
 
 
 func _ready() -> void:
@@ -39,8 +49,8 @@ func _ready() -> void:
 	_create_route_line()
 	_build_hud()
 	operative.route_progress.connect(_on_route_progress)
-	operative.set_execution_paused(true)
-	_update_status("PLANNING • DRAG FROM OPERATIVE OR WAYPOINT NODE")
+	operative.set_execution_paused(is_paused)
+	_update_status("LIVE • DRAG TO MOVE")
 
 
 func _spawn_initial_operative() -> void:
@@ -86,7 +96,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 B2"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C1"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -96,32 +106,17 @@ func _build_hud() -> void:
 	status_label.text = "TACTICAL PLANNING"
 	header_row.add_child(status_label)
 
-	var panel := PanelContainer.new()
-	panel.anchor_left = 0.0
-	panel.anchor_right = 1.0
-	panel.anchor_top = 1.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = 12.0
-	panel.offset_right = -12.0
-	panel.offset_top = -94.0
-	panel.offset_bottom = -12.0
-	root.add_child(panel)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	panel.add_child(row)
-
-	pause_button = _make_button("PLANNING PAUSED", _on_pause_pressed)
-	row.add_child(pause_button)
-
-	var execute_button := _make_button("EXECUTE ROUTE", _on_execute_pressed)
-	execute_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(execute_button)
-
-	row.add_child(_make_button("LOOK DIR", _start_facing_mode.bind("look_direction")))
-	row.add_child(_make_button("FIXED", _start_facing_mode.bind("fixed_direction")))
-	row.add_child(_make_button("LOOK AT POINT", _start_facing_mode.bind("look_at_point")))
-	row.add_child(_make_button("FOLLOW", _start_facing_mode.bind("follow_movement")))
+	pause_button = _make_button("PAUSE", _on_pause_pressed)
+	header_row.add_child(pause_button)
+	context_menu = PanelContainer.new()
+	context_menu.name = "WaypointActions"
+	root.add_child(context_menu)
+	var actions := VBoxContainer.new()
+	context_menu.add_child(actions)
+	for entry in [["LOOK DIRECTION", "look_direction"], ["FIXED FACING", "fixed_direction"], ["SLICE THE PIE", "look_at_point"], ["FOLLOW MOVEMENT", "follow_movement"]]:
+		actions.add_child(_make_button(entry[0], _choose_context_command.bind(entry[1])))
+	actions.add_child(_make_button("CANCEL", _cancel_facing_selection))
+	context_menu.hide()
 
 
 func _make_button(caption: String, callback: Callable) -> Button:
@@ -192,6 +187,8 @@ func _cancel_route_gesture() -> void:
 	gesture_candidate = false
 	is_drawing_route = false
 	gesture_anchor_index = -2
+	gesture_hold_time = 0.0
+	gesture_look = false
 	pointer_owner = NO_POINTER
 	draft_route.clear()
 	_refresh_route()
@@ -200,55 +197,111 @@ func _screen_to_world(screen_position: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * screen_position
 
 
+func _process(delta: float) -> void:
+	if gesture_candidate and not is_drawing_route and not gesture_look and pointer_owner != NO_POINTER:
+		gesture_hold_time += delta
+		if gesture_hold_time >= HOLD_SECONDS:
+			gesture_look = true
+			_update_status("DRAG TO CHOOSE LOOK DIRECTION")
+			queue_redraw()
+
+
+func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true) -> Dictionary:
+	var actor_position := operative.global_position
+	var best := radius
+	var found: Dictionary = {}
+	if allow_actor and actor_position.distance_to(world_position) <= radius:
+		best = actor_position.distance_to(world_position)
+		found = {"index": 0, "point": actor_position, "insert": false, "actor": true}
+	for i in range(1, planned_route.size()):
+		var segment_start: Vector2 = planned_route[i - 1]
+		var segment_end: Vector2 = planned_route[i]
+		var point := Geometry2D.get_closest_point_to_segment(world_position, segment_start, segment_end)
+		var distance := point.distance_to(world_position)
+		if distance >= best:
+			continue
+		var index := i
+		var insert := true
+		if point.distance_to(segment_end) <= 0.1:
+			point = segment_end
+			insert = false
+		elif point.distance_to(segment_start) <= 0.1:
+			index = i - 1
+			point = segment_start
+			insert = false
+		if index == 0:
+			if allow_actor:
+				found = {"index": 0, "point": actor_position, "insert": false, "actor": true}
+				best = distance
+			continue
+		found = {"index": index, "point": point, "insert": insert, "actor": false}
+		best = distance
+	return found
+
+
+func _resolve_anchor(world_position: Vector2, actor_anchor: bool) -> Dictionary:
+	if actor_anchor:
+		return {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
+	return _anchor_at(world_position, 0.75, false)
+
+
 func _begin_route_gesture(screen_position: Vector2) -> void:
-	if not is_paused or operative == null or gesture_candidate:
+	if operative == null or gesture_candidate:
 		return
-
+	if has_open_waypoint_menu():
+		_cancel_facing_selection()
 	var world_position := _screen_to_world(screen_position)
-	gesture_anchor_index = _find_route_anchor(world_position)
-	if gesture_anchor_index == -2:
+	var zoom_scale := get_viewport().get_canvas_transform().get_scale().x
+	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS / maxf(zoom_scale, 0.01))
+	if anchor.is_empty():
 		return
-
+	gesture_anchor_world = anchor["point"]
+	gesture_actor_anchor = anchor["actor"]
+	gesture_anchor_index = int(anchor["index"]) if not gesture_actor_anchor else -1
 	gesture_candidate = true
 	is_drawing_route = false
 	gesture_start_screen = screen_position
+	gesture_last_screen = screen_position
+	gesture_hold_time = 0.0
+	gesture_look = false
 
 
-func _find_route_anchor(world_position: Vector2) -> int:
-	var zoom_scale := get_viewport().get_canvas_transform().get_scale().x
-	var radius := ROUTE_ANCHOR_RADIUS / maxf(zoom_scale, 0.01)
-	var best := radius
-	var index := -2
-	var distance := operative.global_position.distance_to(world_position)
-	if distance <= best:
-		best = distance
-		index = -1
-	for i in range(1, planned_route.size()):
-		distance = planned_route[i].distance_to(world_position)
-		if distance < best:
-			best = distance
-			index = i
-	return index
+func _prefix_at(anchor: Dictionary) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	if anchor["actor"]:
+		result.append(operative.global_position)
+	else:
+		var index: int = anchor["index"]
+		result = planned_route.slice(0, index if anchor["insert"] else index + 1)
+		if anchor["insert"]:
+			result.append(anchor["point"])
+	return result
+
 
 func _update_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
-
+	gesture_last_screen = screen_position
+	if gesture_look:
+		queue_redraw()
+		return
 	if not is_drawing_route:
 		if gesture_start_screen.distance_to(screen_position) < DRAG_START_THRESHOLD:
 			return
 		_start_route_from_anchor()
-
-	_append_route_point(_screen_to_world(screen_position))
+	if is_drawing_route:
+		_append_route_point(_screen_to_world(screen_position))
 
 
 func _start_route_from_anchor() -> void:
+	var anchor := _resolve_anchor(gesture_anchor_world, gesture_actor_anchor)
+	if anchor.is_empty():
+		_update_status("WAYPOINT PASSED • SELECT REMAINING ROUTE")
+		_cancel_route_gesture()
+		return
 	is_drawing_route = true
-	draft_route.clear()
-	if gesture_anchor_index == -1:
-		draft_route.append(operative.global_position)
-	else:
-		draft_route = planned_route.slice(0, gesture_anchor_index + 1)
+	draft_route = _prefix_at(anchor)
+	gesture_prefix_size = draft_route.size()
 	_refresh_route()
 
 
@@ -269,20 +322,50 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
-	if is_drawing_route:
+	if gesture_look:
+		var direction := _screen_to_world(screen_position) - gesture_anchor_world
+		if gesture_start_screen.distance_to(screen_position) >= DRAG_START_THRESHOLD:
+			_apply_at_anchor(gesture_anchor_world, gesture_actor_anchor, "look_direction", direction)
+			_update_status("LOOK DIRECTION ADDED")
+		else:
+			context_anchor_world = gesture_anchor_world
+			context_actor_anchor = gesture_actor_anchor
+			command_mode = "look_direction"
+			_update_status("TAP LOOK DIRECTION")
+	elif is_drawing_route:
 		_append_route_point(_screen_to_world(screen_position), true)
-		var prefix_size := 1 if gesture_anchor_index == -1 else gesture_anchor_index + 1
-		if draft_route.size() > prefix_size:
-			for key in waypoint_facing.keys():
-				if int(key) >= prefix_size:
-					waypoint_facing.erase(key)
-			planned_route = draft_route.duplicate()
-			route_dirty = true
-			operative.set_planned_route(planned_route)
-			_update_status("ROUTE READY • PRESS EXECUTE")
+		var anchor := _resolve_anchor(gesture_anchor_world, gesture_actor_anchor)
+		if not anchor.is_empty() and draft_route.size() > gesture_prefix_size:
+			var prefix := _prefix_at(anchor)
+			var suffix: Array[Vector2] = draft_route.slice(gesture_prefix_size)
+			var reachable: Vector2 = route_validator.reachable_endpoint(get_world_2d().direct_space_state, prefix.back(), suffix[0])
+			if reachable.distance_to(suffix[0]) <= 0.1:
+				var commands: Dictionary = {}
+				var keep := int(anchor["index"]) if anchor["insert"] else int(anchor["index"]) + 1
+				for key in waypoint_facing:
+					if int(key) < keep:
+						commands[key] = waypoint_facing[key]
+				prefix.append_array(suffix)
+				planned_route = prefix
+				waypoint_facing = commands
+				_commit_current_route()
+				_update_status("ROUTE PLANNED" if is_paused else "LIVE • ROUTE UPDATED")
+			else:
+				_update_status("EDIT BLOCKED • ORIGINAL ROUTE KEPT")
 		else:
 			_update_status("NO VALID NEW SEGMENT • ROUTE UNCHANGED")
+	else:
+		_open_waypoint_menu(gesture_anchor_world, gesture_actor_anchor, screen_position)
 	_cancel_route_gesture()
+
+
+func _commit_current_route() -> void:
+	route_dirty = true
+	operative.set_planned_route(planned_route)
+	if not is_paused:
+		operative.assign_route(planned_route, waypoint_facing, operative.route_executing)
+		route_dirty = false
+	_refresh_route()
 
 
 func _refresh_route() -> void:
@@ -294,34 +377,17 @@ func _refresh_route() -> void:
 		route_line.add_point(to_local(point))
 	queue_redraw()
 
-func _on_execute_pressed() -> void:
-	_cancel_facing_selection()
-	if gesture_candidate:
-		_cancel_route_gesture()
-	if planned_route.size() < 2:
-		_update_status("DRAG FROM OPERATIVE OR A WAYPOINT NODE")
-		return
-
-	is_paused = false
-	operative.set_execution_paused(false)
-	if route_dirty or not operative.route_executing:
-		operative.assign_route(planned_route, waypoint_facing)
-		route_dirty = false
-	pause_button.text = "PAUSE"
-	_update_status("ROUTE EXECUTING • REAL-TIME")
-
-
 func _on_pause_pressed() -> void:
 	_cancel_facing_selection()
 	if gesture_candidate:
 		_cancel_route_gesture()
 	is_paused = not is_paused
-	if not is_paused and route_dirty and planned_route.size() >= 2:
+	if not is_paused and route_dirty and not planned_route.is_empty():
 		operative.assign_route(planned_route, waypoint_facing)
 		route_dirty = false
 	operative.set_execution_paused(is_paused)
 	pause_button.text = "RESUME" if is_paused else "PAUSE"
-	_update_status("TACTICAL PAUSE • DRAG FROM OPERATIVE OR NODE" if is_paused else "REAL-TIME EXECUTION")
+	_update_status("PAUSED • PLAN ROUTES" if is_paused else "LIVE • DRAG TO MOVE")
 
 
 func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
@@ -340,7 +406,7 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
 
 
 func set_waypoint_facing(index: int, mode: String, value: Vector2) -> bool:
-	if not is_paused or index < 0 or index >= planned_route.size():
+	if index < 0 or index >= planned_route.size():
 		return false
 	if mode not in ["look_direction", "fixed_direction", "look_at_point", "follow_movement"]:
 		return false
@@ -351,61 +417,90 @@ func set_waypoint_facing(index: int, mode: String, value: Vector2) -> bool:
 			return false
 		value = value.normalized()
 	waypoint_facing[index] = {"mode": mode, "value": value}
-	route_dirty = true
+	_commit_current_route()
 	queue_redraw()
 	return true
 
 
-func _start_facing_mode(mode: String) -> void:
-	if not is_paused or planned_route.size() < 2:
-		_update_status("PAUSE AND DRAW A ROUTE FIRST")
+func has_open_waypoint_menu() -> bool:
+	return is_instance_valid(context_menu) and context_menu.visible
+
+
+func _open_waypoint_menu(point: Vector2, actor_anchor: bool, screen_position: Vector2) -> void:
+	if _resolve_anchor(point, actor_anchor).is_empty():
 		return
-	if gesture_candidate:
-		_cancel_route_gesture()
-	if command_mode == mode:
+	context_anchor_world = point
+	context_actor_anchor = actor_anchor
+	context_menu.show()
+	context_menu.reset_size()
+	var menu_size := context_menu.get_combined_minimum_size()
+	var limit := get_viewport_rect().size - menu_size - Vector2(8, 8)
+	context_menu.position = Vector2(clampf(screen_position.x + 12, 8, maxf(8, limit.x)), clampf(screen_position.y - 90, 68, maxf(68, limit.y)))
+	_update_status("WAYPOINT ACTIONS")
+
+
+func _choose_context_command(mode: String) -> void:
+	context_menu.hide()
+	if mode == "follow_movement":
+		_apply_at_anchor(context_anchor_world, context_actor_anchor, mode, Vector2.ZERO)
 		_cancel_facing_selection()
-		_update_status("FACING SELECTION CANCELED")
-		return
-	command_mode = mode
-	command_anchor = -1
-	_update_status("TAP OPERATIVE OR WAYPOINT")
+	else:
+		command_mode = mode
+		_update_status("TAP TARGET POINT OR DIRECTION")
+	queue_redraw()
 
 
 func _cancel_facing_selection() -> void:
 	command_mode = ""
 	command_anchor = -1
+	if is_instance_valid(context_menu):
+		context_menu.hide()
 	queue_redraw()
 
 
+func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: Vector2) -> bool:
+	var anchor := _resolve_anchor(point, actor_anchor)
+	if anchor.is_empty():
+		_update_status("WAYPOINT ALREADY PASSED")
+		return false
+	var index: int = anchor["index"]
+	if mode in ["look_direction", "fixed_direction"] and value.length_squared() < 0.000001:
+		return false
+	if planned_route.is_empty():
+		planned_route.append(operative.global_position)
+	if anchor["insert"]:
+		planned_route.insert(index, anchor["point"])
+		var shifted := {}
+		for key in waypoint_facing:
+			shifted[int(key) + 1 if int(key) >= index else int(key)] = waypoint_facing[key]
+		waypoint_facing = shifted
+	return set_waypoint_facing(index, mode, value)
+
+
 func _handle_facing_tap(world_position: Vector2) -> void:
-	if command_anchor < 0:
-		var index := _find_route_anchor(world_position)
-		if index == -2:
-			_update_status("TAP A ROUTE WAYPOINT")
-			return
-		command_anchor = 0 if index == -1 else index
-		if command_mode == "follow_movement":
-			set_waypoint_facing(command_anchor, command_mode, Vector2.ZERO)
-			_cancel_facing_selection()
-			_update_status("FOLLOW MOVEMENT COMMAND ADDED")
-		else:
-			_update_status("TAP TARGET POINT OR DIRECTION")
-			queue_redraw()
-		return
-	var value := world_position if command_mode == "look_at_point" else world_position - planned_route[command_anchor]
-	if set_waypoint_facing(command_anchor, command_mode, value):
+	var anchor := _resolve_anchor(context_anchor_world, context_actor_anchor)
+	if anchor.is_empty():
 		_cancel_facing_selection()
-		_update_status("WAYPOINT FACING COMMAND ADDED")
+		_update_status("WAYPOINT ALREADY PASSED")
+		return
+	var origin: Vector2 = anchor["point"]
+	var value := world_position if command_mode == "look_at_point" else world_position - origin
+	if _apply_at_anchor(context_anchor_world, context_actor_anchor, command_mode, value):
+		_cancel_facing_selection()
+		_update_status("WAYPOINT COMMAND ADDED")
 	else:
 		_update_status("CHOOSE A DIFFERENT TARGET")
 
 
 func _draw() -> void:
 	var points := draft_route if is_drawing_route else planned_route
-	for i in range(1, points.size()):
-		var point := to_local(points[i])
-		draw_circle(point, 8.0, Color(0.12, 0.18, 0.17, 0.95))
-		draw_arc(point, 8.0, 0.0, TAU, 24, Color(0.35, 0.95, 0.78), 2.0)
+	if points.size() >= 2:
+		var point := to_local(points.back())
+		draw_circle(point, 5.0, Color(0.12, 0.18, 0.17, 0.95))
+		draw_arc(point, 5.0, 0.0, TAU, 24, Color(0.35, 0.95, 0.78), 2.0)
+	if gesture_look:
+		draw_line(to_local(gesture_anchor_world), to_local(_screen_to_world(gesture_last_screen)), Color(1.0, 0.83, 0.35), 2.0, true)
+		draw_arc(to_local(gesture_anchor_world), 15.0, 0.0, TAU, 32, Color(1.0, 0.83, 0.35), 2.0)
 
 
 	# Highlight commands separately from movement points.

@@ -31,6 +31,8 @@ func _run() -> void:
 	await process_frame
 	await physics_frame
 	await physics_frame
+	if not game.is_paused:
+		game._on_pause_pressed()
 	var start: Vector2 = game.operative.global_position
 	game._begin_route_gesture(root.get_canvas_transform() * start)
 	game._update_route_gesture(root.get_canvas_transform() * Vector2(150, -145))
@@ -55,6 +57,8 @@ func _run() -> void:
 	await process_frame
 	await physics_frame
 	await physics_frame
+	if not game.is_paused:
+		game._on_pause_pressed()
 	start = game.operative.global_position
 	var a: Vector2 = root.get_canvas_transform() * start
 	var b: Vector2 = root.get_canvas_transform() * (start + Vector2(90, 0))
@@ -85,6 +89,8 @@ func _run() -> void:
 	await process_frame
 	await physics_frame
 	await physics_frame
+	if not game.is_paused:
+		game._on_pause_pressed()
 	var actor: TacticalOperative = game.operative
 	start = actor.global_position
 	# Short segments exercise dense free-angle routes; their corners must not be skipped.
@@ -92,9 +98,10 @@ func _run() -> void:
 	game.planned_route = path.duplicate()
 	actor.set_planned_route(path)
 	game._refresh_route()
-	game._on_execute_pressed()
+	game._on_pause_pressed()
 	await physics_frame
 	await physics_frame
+	_check(not game.is_paused, "Route resumes before rotation test")
 	_check(actor.facing_direction.angle_to(Vector2.RIGHT) < PI * 0.49 and actor.facing_direction.angle_to(Vector2.RIGHT) > 0.001, "Facing turns gradually rather than snapping")
 	for i in range(35):
 		await physics_frame
@@ -118,6 +125,8 @@ func _run() -> void:
 	await process_frame
 	await physics_frame
 	await physics_frame
+	if not game.is_paused:
+		game._on_pause_pressed()
 	actor = game.operative
 	start = actor.global_position
 	path = [start, start + Vector2(120, 0), start + Vector2(220, 0)]
@@ -132,7 +141,7 @@ func _run() -> void:
 		accepted = game.call("set_waypoint_facing", 1, "look_at_point", start + Vector2(120, 130))
 		_check(accepted, "World-point command accepted on future waypoint")
 		_check(not game.call("set_waypoint_facing", 99, "fixed_direction", Vector2.UP), "Invalid waypoint rejected")
-		game._on_execute_pressed()
+		game._on_pause_pressed()
 		for i in range(30):
 			await physics_frame
 		_check(actor.global_position.x > start.x + 10.0 and actor.facing_direction.dot(Vector2.UP) > 0.98, "Fixed facing independent of walking direction")
@@ -148,6 +157,57 @@ func _run() -> void:
 	else:
 		_check(false, "Fixed facing independent of walking direction")
 		_check(false, "Future waypoint switches to world-point tracking")
+	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	_check(not game.is_paused, "Game starts in live mode")
+	var labels: Array[String] = []
+	for node in game.find_children("*", "Button", true, false):
+		labels.append(node.text)
+	_check(not labels.has("EXECUTE ROUTE") and not labels.has("LOOK DIR") and not labels.has("FIXED") and not labels.has("LOOK AT POINT"), "No global execute or facing buttons")
+	if not game.is_paused:
+		a = root.get_canvas_transform() * start
+		b = root.get_canvas_transform() * (start + Vector2(160, 0))
+		game._unhandled_input(_touch(0, a, true))
+		game._unhandled_input(_drag(0, b))
+		game._unhandled_input(_touch(0, b, false))
+		_check(actor.route_executing, "Released live route starts automatically")
+		for i in range(18):
+			await physics_frame
+		_check(actor.global_position.x > start.x + 5.0, "Actor moves without execute button")
+		if game.planned_route.size() >= 2:
+			var future: Vector2 = game.planned_route.back()
+			var edited := future + Vector2(0, -75)
+			a = root.get_canvas_transform() * future
+			b = root.get_canvas_transform() * edited
+			game._unhandled_input(_touch(0, a, true))
+			game._unhandled_input(_drag(0, b))
+			game._unhandled_input(_touch(0, b, false))
+			_check(actor.route_executing and game.planned_route.back().distance_to(edited) < 1.0, "Live route can be extended")
+			a = root.get_canvas_transform() * edited
+			game._unhandled_input(_touch(0, a, true))
+			game._unhandled_input(_touch(0, a, false))
+			_check(game.has_method("has_open_waypoint_menu") and game.call("has_open_waypoint_menu"), "Waypoint tap opens contextual command menu")
+		else:
+			_check(false, "Live route can be extended")
+		game._on_pause_pressed()
+		var frozen := actor.global_position
+		for i in range(10):
+			await physics_frame
+		_check(actor.global_position.distance_to(frozen) < 0.1, "Pause stops live movement")
+		game._on_pause_pressed()
+		for i in range(200):
+			if not actor.route_executing:
+				break
+			await physics_frame
+		_check(not actor.route_executing, "Resume completes remaining live route")
+	else:
+		_check(false, "Released live route starts automatically")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

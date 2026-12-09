@@ -173,11 +173,12 @@ func set_planned_route(points: Array[Vector2]) -> void:
 	queue_redraw()
 
 
-func assign_route(points: Array[Vector2], commands: Dictionary = {}) -> void:
+func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false) -> void:
 	active_route = points.duplicate()
 	active_facing_commands = commands.duplicate(true)
-	travel_speed = 0.0
-	velocity = Vector2.ZERO
+	if not preserve_speed:
+		travel_speed = 0.0
+		velocity = Vector2.ZERO
 	slice_sweep_remaining = 0.0
 	route_index = 1
 	route_executing = active_route.size() > 1
