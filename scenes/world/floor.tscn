@@ -17,7 +17,7 @@ size = Vector2(28, 210)
 [node name="GroundFloor" type="Node2D"]
 script = ExtResource("1_floor")
 
-[node name="Geometry" type="StaticBody2D" type="StaticBody2D" parent="."]
+[node name="Geometry" type="StaticBody2D" parent="."]
 
 [node name="TopWall" type="CollisionShape2D" parent="Geometry"]
 position = Vector2(0, -310)
