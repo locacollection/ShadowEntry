@@ -11,6 +11,16 @@ const MOUSE_POINTER := -1
 @onready var operatives: Node2D = $Operatives
 
 var operative: TacticalOperative
+var map_camera: Camera2D
+const MIN_CAMERA_ZOOM := 0.65
+const MAX_CAMERA_ZOOM := 2.8
+const INITIAL_CAMERA_ZOOM := 1.1
+var map_touches: Dictionary = {}
+var camera_gesture := false
+var target_tap_pending := false
+var target_tap_start := Vector2.ZERO
+var mouse_camera_pan := false
+var mouse_pan_previous := Vector2.ZERO
 var operator_roster: Array[TacticalOperative] = []
 var operator_plans: Dictionary = {}
 var operator_buttons: Dictionary = {}
@@ -76,10 +86,10 @@ func _spawn_initial_operative() -> void:
 	operative = _spawn_member("Alpha01", Vector2(-250.0, 120.0), true)
 	_spawn_member("Alpha02", Vector2(-250.0, 215.0), false)
 	# Keep a single camera independent of operator selection and movement.
-	var camera := operative.get_node("Camera2D") as Camera2D
-	camera.reparent(self, true)
-	camera.position_smoothing_enabled = false
-	camera.make_current()
+	map_camera = operative.get_node("Camera2D") as Camera2D
+	map_camera.reparent(self, true)
+	map_camera.position_smoothing_enabled = false
+	map_camera.make_current()
 
 
 func _spawn_member(member_id: String, spawn_position: Vector2, initially_selected: bool) -> TacticalOperative:
@@ -219,7 +229,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D3"
+	title.text = "SHADOW ENTRY | PLANNING D4"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -246,6 +256,21 @@ func _build_hud() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		roster_row.add_child(button)
 		operator_buttons[member.name] = button
+	var camera_panel := PanelContainer.new()
+	camera_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	camera_panel.offset_left = -212
+	camera_panel.offset_right = -12
+	camera_panel.offset_top = -66
+	camera_panel.offset_bottom = -12
+	root.add_child(camera_panel)
+	var camera_row := HBoxContainer.new()
+	camera_panel.add_child(camera_row)
+	for entry in [["−", 0.8], ["+", 1.25]]:
+		var zoom_button := _make_button(str(entry[0]), _zoom_camera_center.bind(float(entry[1])))
+		zoom_button.custom_minimum_size = Vector2(46, 46)
+		camera_row.add_child(zoom_button)
+	var reset_button := _make_button("RESET", _reset_camera)
+	camera_row.add_child(reset_button)
 	context_menu = Control.new()
 	context_menu.name = "WaypointRadialMenu"
 	context_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -328,51 +353,160 @@ func _make_button(caption: String, callback: Callable) -> Button:
 	return button
 
 
-func _input(event: InputEvent) -> void:
-	# Capture the active pointer even when it ends over a HUD control.
-	if pointer_owner == NO_POINTER:
+func _camera_pan(screen_delta: Vector2) -> void:
+	map_camera.global_position -= screen_delta / map_camera.zoom.x
+	_limit_camera_position()
+	map_camera.force_update_scroll()
+
+
+func _limit_camera_position() -> void:
+	# Demo floor plus margin; replace with floor-specific bounds when floors arrive.
+	map_camera.global_position = map_camera.global_position.clamp(Vector2(-640, -480), Vector2(640, 480))
+
+
+func _zoom_camera_at(factor: float, previous_center: Vector2, new_center: Vector2) -> void:
+	if not is_finite(factor) or factor <= 0.0:
 		return
-	if event is InputEventScreenTouch and event.index == pointer_owner and not event.pressed:
-		_handle_pointer_release(event.position, event.canceled)
+	var anchor_world := _screen_to_world(previous_center)
+	var zoom_value := clampf(map_camera.zoom.x * factor, MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM)
+	map_camera.zoom = Vector2.ONE * zoom_value
+	map_camera.force_update_scroll()
+	map_camera.global_position += anchor_world - _screen_to_world(new_center)
+	_limit_camera_position()
+	map_camera.force_update_scroll()
+
+
+func _zoom_camera_center(factor: float) -> void:
+	_cancel_route_gesture()
+	var center := get_viewport_rect().size * 0.5
+	_zoom_camera_at(factor, center, center)
+
+
+func _reset_camera() -> void:
+	_cancel_route_gesture()
+	map_camera.zoom = Vector2.ONE * INITIAL_CAMERA_ZOOM
+	map_camera.global_position = operative.global_position
+	map_camera.force_update_scroll()
+
+
+func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
+	if map_touches.has(index) or map_touches.size() >= 2 or pointer_owner == MOUSE_POINTER or mouse_camera_pan:
+		return
+	map_touches[index] = position_on_screen
+	if map_touches.size() == 2:
+		_cancel_route_gesture()
+		target_tap_pending = false
+		camera_gesture = true
+		return
+	if not command_mode.is_empty():
+		target_tap_pending = true
+		target_tap_start = position_on_screen
+		return
+	_begin_route_gesture(position_on_screen)
+	if gesture_candidate:
+		pointer_owner = index
+	else:
+		camera_gesture = true
+
+
+func _map_touch_dragged(index: int, position_on_screen: Vector2) -> void:
+	if not map_touches.has(index):
+		return
+	var old_position: Vector2 = map_touches[index]
+	if map_touches.size() == 2 and camera_gesture:
+		var other_index: int = -1
+		for key in map_touches:
+			if int(key) != index:
+				other_index = int(key)
+				break
+		var other: Vector2 = map_touches[other_index]
+		var old_center := (old_position + other) * 0.5
+		var new_center := (position_on_screen + other) * 0.5
+		var old_distance := old_position.distance_to(other)
+		var new_distance := position_on_screen.distance_to(other)
+		map_touches[index] = position_on_screen
+		_zoom_camera_at(new_distance / maxf(old_distance, 1.0), old_center, new_center)
+		return
+	map_touches[index] = position_on_screen
+	if target_tap_pending and target_tap_start.distance_to(position_on_screen) > DRAG_START_THRESHOLD:
+		target_tap_pending = false
+		camera_gesture = true
+	if camera_gesture:
+		_camera_pan(position_on_screen - old_position)
+	elif index == pointer_owner:
+		_update_route_gesture(position_on_screen)
+
+
+func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool) -> void:
+	if not map_touches.has(index):
+		return
+	map_touches.erase(index)
+	if index == pointer_owner:
+		_handle_pointer_release(position_on_screen, canceled)
+	elif target_tap_pending and not camera_gesture and not canceled and not command_mode.is_empty():
+		_handle_facing_tap(_screen_to_world(position_on_screen))
+	target_tap_pending = false
+	if map_touches.is_empty():
+		camera_gesture = false
+
+
+func _input(event: InputEvent) -> void:
+	# Capture only map-owned fingers after GUI has accepted their initial press.
+	if event is InputEventScreenTouch and not event.pressed and map_touches.has(event.index):
+		_map_touch_released(event.index, event.position, event.canceled)
 		get_viewport().set_input_as_handled()
-	elif event is InputEventScreenDrag and event.index == pointer_owner:
-		_update_route_gesture(event.position)
+	elif event is InputEventScreenDrag and map_touches.has(event.index):
+		_map_touch_dragged(event.index, event.position)
 		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and pointer_owner == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		_handle_pointer_release(event.position, false)
-		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion and pointer_owner == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION:
-		_update_route_gesture(event.position)
-		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		if pointer_owner == MOUSE_POINTER:
+			_handle_pointer_release(event.position, false)
+			get_viewport().set_input_as_handled()
+		elif mouse_camera_pan:
+			mouse_camera_pan = false
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if pointer_owner == MOUSE_POINTER:
+			_update_route_gesture(event.position)
+			get_viewport().set_input_as_handled()
+		elif mouse_camera_pan:
+			_camera_pan(event.position - mouse_pan_previous)
+			mouse_pan_previous = event.position
+			get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not command_mode.is_empty():
-		if event is InputEventScreenTouch and event.pressed:
-			_handle_facing_tap(_screen_to_world(event.position))
-		elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_handle_facing_tap(_screen_to_world(event.position))
-		return
 	if event is InputEventScreenTouch:
-		if event.pressed and pointer_owner == NO_POINTER:
-			_begin_route_gesture(event.position)
-			if gesture_candidate:
-				pointer_owner = event.index
-		elif not event.pressed and event.index == pointer_owner:
-			_handle_pointer_release(event.position, event.canceled)
+		if event.pressed:
+			_map_touch_pressed(event.index, event.position)
+		else:
+			_map_touch_released(event.index, event.position, event.canceled)
 	elif event is InputEventScreenDrag:
-		if event.index == pointer_owner:
-			_update_route_gesture(event.position)
-	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
-		if event.button_index == MOUSE_BUTTON_LEFT:
+		_map_touch_dragged(event.index, event.position)
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and map_touches.is_empty():
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and pointer_owner == NO_POINTER:
+			_zoom_camera_at(1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15, event.position, event.position)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and pointer_owner == NO_POINTER:
+				if not command_mode.is_empty():
+					_handle_facing_tap(_screen_to_world(event.position))
+					return
 				_begin_route_gesture(event.position)
 				if gesture_candidate:
 					pointer_owner = MOUSE_POINTER
-			elif not event.pressed and pointer_owner == MOUSE_POINTER:
-				_handle_pointer_release(event.position, false)
-	elif event is InputEventMouseMotion and pointer_owner == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION:
-		_update_route_gesture(event.position)
+				else:
+					mouse_camera_pan = true
+					mouse_pan_previous = event.position
+			elif not event.pressed:
+				if pointer_owner == MOUSE_POINTER:
+					_handle_pointer_release(event.position, false)
+				mouse_camera_pan = false
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if pointer_owner == MOUSE_POINTER:
+			_update_route_gesture(event.position)
+		elif mouse_camera_pan:
+			_camera_pan(event.position - mouse_pan_previous)
+			mouse_pan_previous = event.position
 
 
 func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
