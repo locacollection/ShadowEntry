@@ -27,14 +27,19 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Android can emit both screen-touch and emulated mouse events for one finger.
+	# Use only the native touch stream on mobile to prevent duplicate pointers.
+	if OS.has_feature("mobile"):
+		if event is InputEventScreenTouch:
+			_handle_screen_touch(event as InputEventScreenTouch)
+		elif event is InputEventScreenDrag:
+			_handle_screen_drag(event as InputEventScreenDrag)
+		return
+
 	if event is InputEventMouseButton:
 		_handle_mouse_button(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion:
 		_handle_mouse_motion(event as InputEventMouseMotion)
-	elif event is InputEventScreenTouch:
-		_handle_screen_touch(event as InputEventScreenTouch)
-	elif event is InputEventScreenDrag:
-		_handle_screen_drag(event as InputEventScreenDrag)
 
 
 func _handle_mouse_button(event: InputEventMouseButton) -> void:
