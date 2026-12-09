@@ -4,6 +4,9 @@ var points: Array[Vector2] = []
 var markers: Array[Dictionary] = []
 var preview: Dictionary = {}
 var selection: Dictionary = {}
+var hold_feedback: Dictionary = {}
+var node_hud: Array[Dictionary] = []
+var label_boxes: Array[Rect2] = []
 const ROUTE_COLOR := Color(0.88, 0.95, 0.88, 0.98)
 const INK := Color(0.08, 0.13, 0.12, 0.94)
 const LOOK := Color(0.99, 0.83, 0.46)
@@ -11,28 +14,27 @@ const FIXED := Color(0.47, 0.90, 0.80)
 const POINT := Color(0.83, 0.74, 1.0)
 
 
-func set_display(route: Array[Vector2], commands: Array[Dictionary], ghost: Dictionary, selected_anchor: Dictionary) -> void:
+func set_display(route: Array[Vector2], commands: Array[Dictionary], ghost: Dictionary, selected_anchor: Dictionary, hold: Dictionary, nodes: Array[Dictionary]) -> void:
 	points = route.duplicate()
 	markers = commands.duplicate(true)
 	preview = ghost.duplicate()
 	selection = selected_anchor.duplicate()
+	hold_feedback = hold.duplicate()
+	node_hud = nodes.duplicate(true)
 	queue_redraw()
 
 
 func _draw() -> void:
+	label_boxes.clear()
+	# Each sampled route vertex has a quiet marker; command points have larger badges.
+	for node in node_hud:
+		if node["endpoint"] or not str(node["mode"]).is_empty():
+			continue
+		var origin: Vector2 = node["origin"]
+		var pos := to_local(origin)
+		draw_circle(pos, 3.1, INK, true, -1, true)
+		draw_circle(pos, 1.9, ROUTE_COLOR, true, -1, true)
 	if points.size() >= 2:
-		# Small spacing marks communicate the route without showing every sampled vertex.
-		var distance_to_mark := 64.0
-		for i in range(1, points.size()):
-			var start := points[i - 1]
-			var finish := points[i]
-			var length := start.distance_to(finish)
-			while distance_to_mark < length:
-				var pos := to_local(start.lerp(finish, distance_to_mark / length))
-				draw_circle(pos, 3.0, INK, true, -1, true)
-				draw_circle(pos, 1.7, ROUTE_COLOR, true, -1, true)
-				distance_to_mark += 64.0
-			distance_to_mark -= length
 		var endpoint := to_local(points.back())
 		draw_circle(endpoint, 11.0, INK, true, -1, true)
 		draw_arc(endpoint, 9.0, 0.0, TAU, 32, ROUTE_COLOR, 2.0, true)
@@ -44,6 +46,14 @@ func _draw() -> void:
 	if not selection.is_empty():
 		var selected_point: Vector2 = selection["point"]
 		draw_arc(to_local(selected_point), 15.0, 0.0, TAU, 36, LOOK, 2.5, true)
+	if not hold_feedback.is_empty():
+		var point: Vector2 = hold_feedback["point"]
+		var center := to_local(point)
+		var amount := float(hold_feedback["progress"])
+		draw_arc(center, 18.0, 0.0, TAU, 40, INK, 5.0, true)
+		draw_arc(center, 18.0, 0.0, TAU, 40, Color(0.82, 0.85, 0.80, 0.5), 1.5, true)
+		if amount > 0.0:
+			draw_arc(center, 18.0, -PI * 0.5, -PI * 0.5 + TAU * amount, 40, LOOK, 3.0, true)
 
 
 func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
@@ -66,6 +76,9 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 			label = "FOLLOW"
 	if ghost:
 		color.a = 0.85
+		label = "LOOK • %.1fm" % float(cmd.get("distance_m", 0.0))
+	else:
+		label = "%02d  %s" % [int(cmd.get("sequence", 1)), label]
 	var offset := target - origin
 	var direction := offset.normalized()
 	if mode != "follow_movement" and offset.length() > 1.0:
@@ -85,8 +98,26 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 		draw_circle(origin, 3.0, INK, true, -1, true)
 	elif mode == "look_at_point":
 		draw_arc(origin, 4.5, 0.0, TAU, 20, INK, 1.5, true)
+	_draw_badge_label(origin, label, color)
+
+
+func _draw_badge_label(origin: Vector2, label: String, color: Color) -> void:
 	var font := ThemeDB.fallback_font
-	var label_pos := origin + Vector2(12, -13)
-	var size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
-	draw_rect(Rect2(label_pos + Vector2(-4, -14), Vector2(size.x + 8, 19)), INK)
-	draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+	var size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	var dimensions := Vector2(size.x + 12, 23)
+	var offsets: Array[Vector2] = [Vector2(13, -28), Vector2(13, 11), Vector2(-dimensions.x - 13, -28), Vector2(-dimensions.x - 13, 11), Vector2(-dimensions.x * 0.5, -52), Vector2(-dimensions.x * 0.5, 35)]
+	var chosen := Rect2(origin + offsets[0], dimensions)
+	for offset in offsets:
+		var candidate := Rect2(origin + offset, dimensions)
+		var overlaps := false
+		for occupied in label_boxes:
+			if occupied.grow(3).intersects(candidate):
+				overlaps = true
+				break
+		if not overlaps:
+			chosen = candidate
+			break
+	label_boxes.append(chosen)
+	draw_rect(chosen, INK)
+	draw_rect(chosen, Color(color.r, color.g, color.b, 0.75), false, 1.0)
+	draw_string(font, chosen.position + Vector2(6, 16), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color)
