@@ -55,6 +55,7 @@ layer = 10
 
 [node name="HUD" type="Control" parent="UI"]
 process_mode = 3
+mouse_filter = 2
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
