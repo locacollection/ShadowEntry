@@ -5,8 +5,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_apk:
+        description: Force a fresh signed Android APK
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: godot-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -16,12 +22,30 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test APK selection policy
+        run: python3 tools/ci_apk_policy.py --self-test
+      - name: Select build mode
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_APK: ${{ inputs.build_apk || false }}
+        run: python3 tools/ci_apk_policy.py
+      - name: Cache verified Godot archive
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/godot.zip
+          key: godot-linux-4.7.2-cadd3204e728a35d
       - name: Install Godot 4.7.2
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          if ! echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c --status -; then
+            rm -f godot.zip
+            curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          fi
           echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c -
           unzip -q godot.zip -d godot-bin
           chmod +x godot-bin/Godot_v4.7.2-stable_linux.x86_64
@@ -53,23 +77,24 @@ jobs:
           timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/movement_regression.gd 2>&1 | tee ci-logs/movement-tests.txt
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/movement-tests.txt; then exit 1; fi
       - name: Install Java 17
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.mode.outputs.build_apk == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - name: Setup Android SDK
+        if: steps.mode.outputs.build_apk == 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
       - name: Restore development signing key
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.mode.outputs.build_apk == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/shadow-entry-debug.keystore
           key: shadow-entry-debug-signing-v1
       - name: Prepare Android SDK and export templates
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.mode.outputs.build_apk == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -88,7 +113,7 @@ jobs:
           mkdir -p "$HOME/.config/godot"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.config/godot/editor_settings-4.7.tres"
       - name: Export and verify signed debug APK
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.mode.outputs.build_apk == 'true'
         shell: bash
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/shadow-entry-debug.keystore
@@ -107,7 +132,7 @@ jobs:
           printf 'commit=%s\nrun=%s\ngodot=4.7.2\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/shadow-entry-build/build-info.txt"
           (cd "$RUNNER_TEMP/shadow-entry-build" && sha256sum "ShadowEntry-$short_sha.apk" > SHA256SUMS.txt)
       - name: Upload Android APK
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.mode.outputs.build_apk == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ShadowEntry-Android-${{ github.sha }}
@@ -115,7 +140,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Export compatible development resource pack
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        # Test the pack export on PRs too, with all APK setup skipped.
         shell: bash
         run: |
           set -euo pipefail
