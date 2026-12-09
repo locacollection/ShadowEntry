@@ -392,5 +392,50 @@ func _run() -> void:
 		await physics_frame
 	_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Moving look reaches original destination")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	path = [start, start + Vector2(60, 0), start + Vector2(180, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	var supports_queue: bool = game.has_method("append_waypoint_action")
+	_check(supports_queue, "Waypoint action queue API exists")
+	if supports_queue:
+		game.set_waypoint_facing(1, "look_direction", Vector2.UP, 0.3)
+		_check(game.call("append_waypoint_action", 1, "look_direction", Vector2.DOWN, 0.4), "Second hold queues at same exact waypoint")
+		_check(game.call("append_waypoint_action", 1, "fixed_direction", Vector2.LEFT, 0.0), "Final moving facing command queues after holds")
+		_check(not game.call("append_waypoint_action", 1, "look_direction", Vector2.UP, 0.2), "Reject stacking after a continuous action")
+		var stack_markers: Array = game.get_waypoint_markers()
+		_check(stack_markers.size() == 1 and int(stack_markers[0].get("action_count", 0)) == 3, "HUD shows three actions on one point")
+		_check(game.planned_route == path, "Stacking does not change route geometry")
+		game._on_pause_pressed()
+		var saw_first := false
+		var saw_second := false
+		var stayed_at_point := true
+		for i in range(220):
+			await physics_frame
+			if actor.facing_mode == "look_direction" and actor.get_look_hold_remaining() > 0.0:
+				if actor.facing_value.dot(Vector2.UP) > 0.99:
+					saw_first = true
+				if actor.facing_value.dot(Vector2.DOWN) > 0.99:
+					saw_second = saw_first
+				if actor.global_position.distance_to(path[1]) > 0.2:
+					stayed_at_point = false
+			if actor.facing_mode == "fixed_direction":
+				break
+		_check(saw_first and saw_second and stayed_at_point, "Two holds execute sequentially at the same location")
+		for i in range(30):
+			await physics_frame
+		_check(actor.global_position.x > path[1].x + 10.0 and actor.facing_direction.dot(Vector2.LEFT) > 0.98, "Final facing action resumes walking")
+		for i in range(240):
+			if not actor.route_executing:
+				break
+			await physics_frame
+		_check(actor.global_position.distance_to(path.back()) < 1.0, "Action stack preserves final destination")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
