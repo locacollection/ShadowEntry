@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/camera_rig.gd" id="2_camera"]
+[ext_resource type="PackedScene" path="res://scenes/tactical_map.tscn" id="3_map"]
 
 [node name="Main" type="Node"]
 process_mode = 3
@@ -11,6 +12,8 @@ script = ExtResource("1_main")
 process_mode = 1
 
 [node name="GroundFloor" type="Node2D" parent="World"]
+
+[node name="TacticalMap" parent="World/GroundFloor" instance=ExtResource("3_map")]
 
 [node name="FirstFloor" type="Node2D" parent="World"]
 visible = false
