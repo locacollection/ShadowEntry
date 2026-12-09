@@ -64,6 +64,7 @@ var squad_groups: SquadGroups = SquadGroups.new()
 var group_edit_mode := false
 var group_route_mode := false
 var group_route_gesture := false
+var gesture_selected_other := false
 var group_join: Dictionary = {}
 var next_group_sync_id := 8
 var group_route_button: Button
@@ -181,7 +182,7 @@ func _spawn_member(member_id: String, spawn_position: Vector2, initially_selecte
 	state.inactive_line = Line2D.new()
 	state.inactive_line.name = member_id + "_InactiveRoute"
 	state.inactive_line.width = 2.0
-	state.inactive_line.default_color = Color(0.66, 0.76, 0.71, 0.48)
+	state.inactive_line.default_color = Color(0.66, 0.76, 0.71, 0.35)
 	state.inactive_line.antialiased = true
 	state.inactive_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	state.inactive_line.z_index = 1
@@ -255,7 +256,7 @@ func _refresh_inactive_plan(member: TacticalOperative) -> void:
 	state.inactive_line.clear_points()
 	for point in state.points:
 		state.inactive_line.add_point(to_local(point))
-	var commands := _markers_for_plan(state.points, state.commands)
+	var commands := _markers_for_plan(state.points, state.commands, str(member.name))
 	state.inactive_overlay.set_display(state.points, commands, {}, {}, {}, _nodes_for_plan(state.points, commands))
 
 
@@ -500,9 +501,9 @@ func _toggle_group_speed() -> void:
 func _create_route_line() -> void:
 	route_line = Line2D.new()
 	route_line.name = "PlannedRoute"
-	route_line.width = 4.0
+	route_line.width = 5.0
 	route_line.z_index = 2
-	route_line.default_color = Color(0.88, 0.95, 0.88, 0.98)
+	route_line.default_color = Color(0.36, 0.86, 0.68, 1.0)
 	route_line.antialiased = true
 	route_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	route_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
@@ -1345,6 +1346,7 @@ func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
 
 func _cancel_route_gesture() -> void:
 	group_route_gesture = false
+	gesture_selected_other = false
 	group_join.clear()
 	gesture_candidate = false
 	is_drawing_route = false
@@ -1458,28 +1460,35 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 		_cancel_facing_selection()
 	var world_position := _screen_to_world(screen_position)
 	var zoom_scale := get_viewport().get_canvas_transform().get_scale().x
-	# Tap another actor to select it; the same touch may start its path.
+	# Select the closest visible actor, keeping the current owner on a tie.
+	gesture_selected_other = false
+	var nearest_actor: TacticalOperative = operative
+	var actor_distance := 21.0 / maxf(zoom_scale, 0.01)
+	if operative.floor_id == viewed_floor:
+		actor_distance = minf(actor_distance, operative.global_position.distance_to(world_position))
 	for member in operator_roster:
-		if member != operative and member.floor_id == viewed_floor and member.global_position.distance_to(world_position) < 21.0 / maxf(zoom_scale, 0.01):
-			select_operative(member.name)
-			break
+		if member == operative or member.floor_id != viewed_floor:
+			continue
+		var distance: float = member.global_position.distance_to(world_position)
+		if distance < actor_distance:
+			actor_distance = distance
+			nearest_actor = member
+	if nearest_actor != operative:
+		select_operative(nearest_actor.name)
+		gesture_selected_other = true
 	if operative.floor_id != viewed_floor:
 		return
 	group_route_gesture = false
-	if group_route_mode:
-		if not squad_groups.members.has(operative.name):
-			return
+	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS * control_preferences.touch_tolerance / maxf(zoom_scale, 0.01), true, true)
+	# Group mode affects new actor-origin draws only. Existing selected route
+	# segments remain available for individual waypoint taps, holds and edits.
+	if group_route_mode and squad_groups.members.has(operative.name) and operative.global_position.distance_to(world_position) <= 24.0 / maxf(zoom_scale, 0.01):
 		for member in operator_roster:
 			if squad_groups.members.has(member.name) and member.floor_id != viewed_floor:
 				_update_status("GROUP ROUTE • SELECT MEMBERS ON SAME FLOOR")
 				return
-		if operative.global_position.distance_to(world_position) > 24.0 / maxf(zoom_scale, 0.01):
-			return
-		if not is_paused:
-			_on_pause_pressed()
 		group_route_gesture = true
-	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS * control_preferences.touch_tolerance / maxf(zoom_scale, 0.01), true, true)
-	if group_route_gesture:
+	if group_route_gesture or gesture_selected_other:
 		anchor = {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
 	# While moving, a touch on the visible operator must start at its actual
 	# current location, not at a nearby sampled future route vertex.
@@ -1538,6 +1547,12 @@ func _update_route_gesture(screen_position: Vector2) -> void:
 
 
 func _start_route_from_anchor() -> void:
+	if group_route_gesture and not is_paused:
+		# Pause without clearing the in-progress gesture.
+		var was_candidate := gesture_candidate
+		gesture_candidate = false
+		_on_pause_pressed()
+		gesture_candidate = was_candidate
 	var anchor := _resolve_anchor(gesture_anchor_world, gesture_actor_anchor)
 	if anchor.is_empty():
 		_update_status("WAYPOINT PASSED • SELECT REMAINING ROUTE")
@@ -1619,10 +1634,6 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
 	if gesture_look:
-		if group_route_gesture:
-			_cancel_route_gesture()
-			_update_status("GROUP ROUTE • DRAG TO DRAW, DISABLE FOR AIM")
-			return
 		var target := _screen_to_world(screen_position)
 		var value := target if gesture_aim_mode == "look_at_point" else target - gesture_anchor_world
 		var seconds := default_look_duration if gesture_aim_mode == "look_direction" else 0.0
@@ -1667,7 +1678,10 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		else:
 			_update_status("NO VALID NEW SEGMENT • ROUTE UNCHANGED")
 	else:
-		_open_waypoint_menu(gesture_anchor_world, gesture_actor_anchor, screen_position)
+		if gesture_selected_other:
+			_update_status("SELECTED " + str(operative.name))
+		else:
+			_open_waypoint_menu(gesture_anchor_world, gesture_actor_anchor, screen_position)
 	_cancel_route_gesture()
 
 
@@ -1907,6 +1921,10 @@ func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: flo
 	var action := _make_waypoint_action(mode, value, duration)
 	if action.is_empty():
 		return false
+	var existing: Dictionary = waypoint_facing.get(index, {})
+	if existing.get("mode", "") == "group_sync":
+		# The rendezvous is structural; individual actions execute after it.
+		action = _group_sync_command(int(existing["value"].x), action)
 	waypoint_facing[index] = action
 	_commit_current_route()
 	_refresh_waypoint_overlay()
@@ -1949,14 +1967,15 @@ func _open_waypoint_menu(point: Vector2, actor_anchor: bool, screen_position: Ve
 	context_menu.position = Vector2(clampf(screen_position.x - RADIAL_SIZE.x * 0.5, 8, maxf(8, limit.x)), clampf(screen_position.y - RADIAL_SIZE.y * 0.5, 68, maxf(68, limit.y)))
 	context_menu.show()
 	_refresh_waypoint_overlay()
-	_update_status("WAYPOINT ACTIONS")
+	_update_status(str(operative.name) + " • WAYPOINT ACTIONS")
 
 
 func _update_context_details(anchor: Dictionary) -> void:
 	var index: int = anchor["index"]
-	context_title.text = "OPERATOR" if anchor["actor"] else ("NEW POINT" if anchor["insert"] else "POINT %02d" % index)
+	context_title.text = str(operative.name)
+	context_title.tooltip_text = "OPERATOR" if anchor["actor"] else ("NEW POINT" if anchor["insert"] else "POINT %02d" % index)
 	var existing: Dictionary = waypoint_facing.get(index, {}) if not anchor["insert"] else {}
-	remove_action_button.disabled = existing.is_empty()
+	remove_action_button.disabled = existing.is_empty() or (existing.get("mode", "") == "group_sync" and existing.get("queued", []).is_empty())
 	queue_action_button.disabled = not _can_append_action(existing)
 	var queued: Array = existing.get("queued", [])
 	var chosen_duration := default_look_duration
@@ -2017,7 +2036,13 @@ func _on_duration_selected(index: int) -> void:
 func remove_waypoint_command(index: int) -> bool:
 	if index < 0 or index >= planned_route.size() or not waypoint_facing.has(index):
 		return false
-	waypoint_facing.erase(index)
+	var existing: Dictionary = waypoint_facing[index]
+	if existing.get("mode", "") == "group_sync":
+		if existing.get("queued", []).is_empty():
+			return false
+		waypoint_facing[index] = _group_sync_command(int(existing["value"].x), {})
+	else:
+		waypoint_facing.erase(index)
 	_commit_current_route()
 	_refresh_waypoint_overlay()
 	return true
@@ -2039,7 +2064,7 @@ func _choose_context_command(mode: String) -> void:
 		command_mode = mode
 		var chosen := duration_choice.selected
 		pending_look_duration = duration_values[chosen] if chosen >= 0 and chosen < duration_values.size() else default_look_duration
-		_update_status("TAP TARGET POINT OR DIRECTION")
+		_update_status(str(operative.name) + " • TAP TARGET POINT OR DIRECTION")
 	_refresh_waypoint_overlay()
 
 
@@ -2083,12 +2108,12 @@ func _handle_facing_tap(world_position: Vector2) -> void:
 	var value := world_position if command_mode == "look_at_point" else world_position - origin
 	if _apply_at_anchor(context_anchor_world, context_actor_anchor, command_mode, value, pending_look_duration, pending_append_action):
 		_cancel_facing_selection()
-		_update_status("WAYPOINT COMMAND ADDED")
+		_update_status(str(operative.name) + " • WAYPOINT COMMAND ADDED")
 	else:
 		_update_status("CHOOSE A DIFFERENT TARGET")
 
 
-func _markers_for_plan(route: Array[Vector2], actions: Dictionary) -> Array[Dictionary]:
+func _markers_for_plan(route: Array[Vector2], actions: Dictionary, owner: String = "") -> Array[Dictionary]:
 	var markers: Array[Dictionary] = []
 	var keys := actions.keys()
 	keys.sort()
@@ -2105,14 +2130,14 @@ func _markers_for_plan(route: Array[Vector2], actions: Dictionary) -> Array[Dict
 			target = value
 		elif mode != "follow_movement" and not ActionSchema.is_gate(mode):
 			target = origin + value.normalized() * 70.0
-		markers.append({"index": index, "display_index": index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "code": int(value.x) if ActionSchema.is_gate(mode) else -1, "action_count": 1 + cmd.get("queued", []).size()})
+		markers.append({"index": index, "display_index": index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "code": int(value.x) if ActionSchema.is_gate(mode) else -1, "action_count": 1 + cmd.get("queued", []).size(), "owner": owner})
 	return markers
 
 
 func get_waypoint_markers() -> Array[Dictionary]:
 	if is_drawing_route and not edit_preview.is_empty():
-		return _markers_for_plan(edit_preview["points"], edit_preview["commands"])
-	return _markers_for_plan(planned_route, waypoint_facing)
+		return _markers_for_plan(edit_preview["points"], edit_preview["commands"], str(operative.name))
+	return _markers_for_plan(planned_route, waypoint_facing, str(operative.name))
 
 
 func _nodes_for_plan(route: Array[Vector2], markers: Array[Dictionary]) -> Array[Dictionary]:

@@ -7,7 +7,7 @@ var selection: Dictionary = {}
 var hold_feedback: Dictionary = {}
 var node_hud: Array[Dictionary] = []
 var label_boxes: Array[Rect2] = []
-const ROUTE_COLOR := Color(0.88, 0.95, 0.88, 0.98)
+const ROUTE_COLOR := Color(0.36, 0.86, 0.68, 1.0)
 const INK := Color(0.08, 0.13, 0.12, 0.94)
 const LOOK := Color(0.99, 0.83, 0.46)
 const FIXED := Color(0.47, 0.90, 0.80)
@@ -108,7 +108,8 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 		var name := "PIE" if mode == "look_at_point" else ("FIXED" if mode == "fixed_direction" else "LOOK")
 		label = "%s • %.1fm" % [name, float(cmd.get("distance_m", 0.0))]
 	else:
-		label = "%02d  %s" % [int(cmd.get("sequence", 1)), label]
+		var owner := str(cmd.get("owner", ""))
+		label = ("%s  " % owner if not owner.is_empty() else "") + "%02d  %s" % [int(cmd.get("sequence", 1)), label]
 		var action_count := int(cmd.get("action_count", 1))
 		if action_count > 1:
 			label += "  +%d" % (action_count - 1)
