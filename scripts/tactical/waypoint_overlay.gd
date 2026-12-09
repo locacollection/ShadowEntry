@@ -97,6 +97,9 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 		"follow_movement":
 			color = ROUTE_COLOR
 			label = "FOLLOW"
+		"group_sync":
+			color = Color(0.65, 0.83, 1.0)
+			label = "GROUP JOIN"
 		"wait_code", "wait_sync":
 			color = Color(0.65, 0.83, 1.0)
 			label = ("SYNC " if mode == "wait_sync" else "WAIT ") + "ABCDEFGH".substr(clampi(int(cmd.get("code", 0)), 0, 7), 1)

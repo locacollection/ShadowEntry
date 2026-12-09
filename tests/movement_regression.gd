@@ -1112,7 +1112,12 @@ func _run() -> void:
 	var shared_b: Dictionary = game.get_operator_plan(shared_other.name)
 	_check(shared_b["points"].size() >= 3 and shared_b["points"].back().distance_to(shared_target) < 0.1, "Follower joins chosen segment and shares remaining destination")
 	_check(shared_b["points"][0] == shared_other.global_position and not shared_b["points"].has(actor.global_position), "Follower starts independently without visiting leader origin")
-	_check(shared_b["points"].has(join_point) and game.get_operator_plan(actor.name) == shared_a, "Join preserves leader route and chosen point")
+	var joined_a: Dictionary = game.get_operator_plan(actor.name)
+	var leader_index: int = joined_a["points"].find(join_point)
+	var follower_index: int = shared_b["points"].find(join_point)
+	_check(leader_index >= 0 and follower_index >= 0 and joined_a["points"].back() == shared_a["points"].back(), "Join inserts matching rendezvous into both routes")
+	var join_code := int(joined_a["commands"][leader_index]["value"].x)
+	_check(join_code >= 8 and int(shared_b["commands"][follower_index]["value"].x) == join_code, "Both plans have the same private sync gate")
 	_check(game.plan_history.size() == 2 and game.is_paused, "Separate undo entries and no auto resume")
 	game._undo_plan()
 	_check(game.get_operator_plan(actor.name) == shared_a and game.get_operator_plan(shared_other.name)["points"].size() <= 1, "Undo removes only follower route")
@@ -1125,6 +1130,32 @@ func _run() -> void:
 	_check(game.get_operator_plan(shared_other.name)["points"].back().distance_to(far_target) < 0.1 and game.get_operator_plan(actor.name) == shared_a, "Independent second route leaves first route intact")
 	game.set_group_route_mode(false)
 	_check(not game.group_route_mode and game.squad_groups.members.size() == 2, "Individual editing retains group membership")
+	# Reuse exact committed plans to test either arrival order, without changing route geometry.
+	var initial_a: Vector2 = actor.global_position
+	var initial_b: Vector2 = shared_other.global_position
+	for first in [actor, shared_other]:
+		actor.global_position = initial_a
+		shared_other.global_position = initial_b
+		actor.assign_route(joined_a["points"], joined_a["commands"])
+		shared_other.assign_route(shared_b["points"], shared_b["commands"])
+		var second: TacticalOperative = shared_other if first == actor else actor
+		first.set_execution_paused(false)
+		second.set_execution_paused(true)
+		game.is_paused = false
+		for tick in range(180):
+			await physics_frame
+			if first.waiting_code == join_code:
+				break
+		_check(first.waiting_code == join_code and first.global_position.distance_to(join_point) < 0.1, "Whichever actor arrives first stops at group join")
+		for tick in range(12):
+			await physics_frame
+		_check(first.waiting_code == join_code and first.global_position.distance_to(join_point) < 0.1, "First arrival holds while partner is en route")
+		second.set_execution_paused(false)
+		for tick in range(300):
+			await physics_frame
+			if not first.route_executing and not second.route_executing:
+				break
+		_check(first.waiting_code == -1 and second.waiting_code == -1 and first.global_position.distance_to(shared_target) < 1.0 and second.global_position.distance_to(shared_target) < 1.0, "Both automatically resume and finish shared route")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

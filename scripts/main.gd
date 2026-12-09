@@ -65,6 +65,7 @@ var group_edit_mode := false
 var group_route_mode := false
 var group_route_gesture := false
 var group_join: Dictionary = {}
+var next_group_sync_id := 8
 var group_route_button: Button
 var group_panel: PanelContainer
 var group_mode_button: Button
@@ -425,8 +426,63 @@ func _find_group_join(path: Array[Vector2], pointer_world: Vector2, radius: floa
 			candidate.append(point)
 		if valid:
 			best = distance
-			result = {"member": member.name, "point": target, "points": candidate}
+			result = {"member": member.name, "point": target, "points": candidate,
+				"leader_index": int(hit["index"]), "exact": bool(hit["exact"]),
+				"follower_index": path.size() - 1 + (1 if path.back().distance_to(target) > 0.1 else 0)}
 	return result
+
+
+func _group_sync_command(code: int, existing: Dictionary) -> Dictionary:
+	var command := {"mode": "group_sync", "value": Vector2(code, 0), "duration": 0.0}
+	if not existing.is_empty():
+		var first := existing.duplicate(true)
+		var queued: Array = first.get("queued", [])
+		first.erase("queued")
+		var actions: Array = [first]
+		actions.append_array(queued)
+		command["queued"] = actions
+	return command
+
+
+func _commit_group_join() -> void:
+	# The two plans and their matching automatic wait are one undoable edit.
+	_record_plan_history()
+	var state = operator_plans[group_join["member"]]
+	var leader_points: Array[Vector2] = state.points.duplicate()
+	var leader_actions: Dictionary = state.commands.duplicate(true)
+	var index: int = group_join["leader_index"]
+	var target: Vector2 = group_join["point"]
+	if not group_join["exact"]:
+		if target.distance_to(leader_points[index - 1]) <= 0.1:
+			index -= 1
+		else:
+			leader_points.insert(index, target)
+			var shifted: Dictionary = {}
+			for key in leader_actions:
+				var old_index := int(key)
+				shifted[old_index + (1 if old_index >= index else 0)] = leader_actions[key]
+			leader_actions = shifted
+	var existing: Dictionary = leader_actions.get(index, {})
+	var code := next_group_sync_id
+	if str(existing.get("mode", "")) == "group_sync":
+		code = int(existing["value"].x)
+	else:
+		next_group_sync_id += 1
+		leader_actions[index] = _group_sync_command(code, existing)
+	state.capture(leader_points, leader_actions, true)
+	for member in operator_roster:
+		if member.name == group_join["member"]:
+			member.set_planned_route(leader_points)
+			break
+	planned_route = edit_preview["points"]
+	waypoint_facing = edit_preview["commands"]
+	var follower_index: int = group_join["follower_index"]
+	waypoint_facing[follower_index] = _group_sync_command(code, waypoint_facing.get(follower_index, {}))
+	route_dirty = true
+	operative.set_planned_route(planned_route)
+	_store_selected_plan()
+	_refresh_route()
+	_refresh_inactive_routes()
 
 
 func _save_current_group() -> void:
@@ -1584,10 +1640,13 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		if group_route_gesture:
 			if draft_route.size() > gesture_prefix_size and is_paused:
 				var joined := not group_join.is_empty()
-				planned_route = edit_preview["points"]
-				waypoint_facing = edit_preview["commands"]
-				_commit_current_route()
-				_update_status("SHARED ROUTE JOINED • PRESS PLAY" if joined else "INDIVIDUAL ROUTE PLANNED • DRAW ANOTHER MEMBER TO JOIN")
+				if joined:
+					_commit_group_join()
+				else:
+					planned_route = edit_preview["points"]
+					waypoint_facing = edit_preview["commands"]
+					_commit_current_route()
+				_update_status("GROUP SYNC PLANNED • PRESS PLAY" if joined else "INDIVIDUAL ROUTE PLANNED • DRAW ANOTHER MEMBER TO JOIN")
 			else:
 				_update_status("NO VALID NEW SEGMENT • ROUTE UNCHANGED")
 			_cancel_route_gesture()
@@ -1823,6 +1882,23 @@ func _update_auto_gates() -> void:
 	for code in range(8):
 		if gate_state(code)["auto_ready"]:
 			release_go_code(code)
+	# Private IDs never share A-H codes or require manual release.
+	var waiting_groups: Dictionary = {}
+	for member in operator_roster:
+		if member.waiting_code >= 8:
+			waiting_groups[member.waiting_code] = true
+	for key in waiting_groups:
+		var code := int(key)
+		var state := gate_state(code)
+		# An edited/deleted partner plan cancels an orphaned rendezvous.
+		if state["waiting"] == state["assigned"]:
+			var ready: Array[TacticalOperative] = []
+			for member in operator_roster:
+				if member.waiting_code == code:
+					ready.append(member)
+			for member in ready:
+				member.release_gate(code)
+			_update_status("GROUP JOIN • RESUMING TOGETHER" if ready.size() >= 2 else "GROUP JOIN CANCELLED • PARTNER ROUTE CHANGED")
 
 
 func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
@@ -1895,6 +1971,8 @@ func _update_context_details(anchor: Dictionary) -> void:
 				context_detail.text = "FIXED FACING"
 			"look_at_point":
 				context_detail.text = "SLICE THE PIE"
+			"group_sync":
+				context_detail.text = "GROUP JOIN • AUTO WAIT"
 			"wait_code", "wait_sync":
 				context_detail.text = ("SYNC " if existing["mode"] == "wait_sync" else "WAIT ") + ActionSchema.CODES.substr(int(existing["value"].x), 1)
 			_:
