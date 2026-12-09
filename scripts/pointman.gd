@@ -21,6 +21,7 @@ var is_selected: bool = false
 var move_route: PackedVector2Array = PackedVector2Array()
 var move_route_index: int = 0
 var route_active: bool = false
+var fixed_facing_enabled: bool = false
 
 
 func _ready() -> void:
@@ -72,6 +73,8 @@ func _get_route_velocity() -> Vector2:
 			# This prevents the operative from sliding sideways while making a sharp turn.
 			var alignment_factor: float = maxf(cos(facing_error), 0.0)
 			var braking_factor: float = clampf(offset.length() / 42.0, 0.0, 1.0)
+			if fixed_facing_enabled:
+				return direction * forward_speed * braking_factor
 			var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
 			return forward * forward_speed * minf(alignment_factor, braking_factor)
 		move_route_index += 1
@@ -105,9 +108,18 @@ func _update_aim_direction() -> void:
 
 
 func _update_facing(delta: float) -> void:
+	if fixed_facing_enabled:
+		return
 	var target_angle: float = aim_direction.angle()
 	var blend: float = 1.0 - exp(-turn_rate * delta)
 	rotation = lerp_angle(rotation, target_angle, blend)
+
+
+func set_fixed_facing(enabled: bool) -> void:
+	fixed_facing_enabled = enabled
+	if enabled:
+		aim_direction = Vector2.RIGHT.rotated(rotation)
+	queue_redraw()
 
 
 func set_selected(selected: bool) -> void:
