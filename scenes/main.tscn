@@ -2,10 +2,66 @@
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 
-[node name="ShadowEntry" type="Node2D"]
+[node name="Main" type="Node"]
+process_mode = 3
 script = ExtResource("1_main")
 
-[node name="Camera2D" type="Camera2D" parent="."]
-position = Vector2(0, 0)
+[node name="World" type="Node2D" parent="."]
+process_mode = 1
+
+[node name="GroundFloor" type="Node2D" parent="World"]
+
+[node name="FirstFloor" type="Node2D" parent="World"]
+visible = false
+
+[node name="SecondFloor" type="Node2D" parent="World"]
+visible = false
+
+[node name="CameraRig" type="Node2D" parent="."]
+process_mode = 3
+
+[node name="Camera2D" type="Camera2D" parent="CameraRig"]
 position_smoothing_enabled = true
 position_smoothing_speed = 8.0
+enabled = true
+
+[node name="UI" type="CanvasLayer" parent="."]
+process_mode = 3
+layer = 10
+
+[node name="HUD" type="Control" parent="UI"]
+process_mode = 3
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="TopLeftPanel" type="PanelContainer" parent="UI/HUD"]
+layout_mode = 1
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 310.0
+offset_bottom = 205.0
+
+[node name="Layout" type="VBoxContainer" parent="UI/HUD/TopLeftPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GameTitle" type="Label" parent="UI/HUD/TopLeftPanel/Layout"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "SHADOW ENTRY"
+
+[node name="StatusLabel" type="Label" parent="UI/HUD/TopLeftPanel/Layout"]
+layout_mode = 2
+text = "TACTICAL MODE | GROUND FLOOR"
+
+[node name="FloorSelector" type="OptionButton" parent="UI/HUD/TopLeftPanel/Layout"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="PauseButton" type="Button" parent="UI/HUD/TopLeftPanel/Layout"]
+layout_mode = 2
+text = "PAUSE  [SPACE]"
