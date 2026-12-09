@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/camera_rig.gd" id="2_camera"]
 [ext_resource type="PackedScene" path="res://scenes/tactical_map.tscn" id="3_map"]
 [ext_resource type="PackedScene" path="res://scenes/pointman.tscn" id="4_pointman"]
+[ext_resource type="Script" path="res://scripts/tactical_controller.gd" id="5_tactical"]
 
 [node name="Main" type="Node"]
 process_mode = 3
@@ -24,6 +25,20 @@ visible = false
 
 [node name="SecondFloor" type="Node2D" parent="World"]
 visible = false
+
+[node name="TacticalController" type="Node2D" parent="."]
+process_mode = 3
+script = ExtResource("5_tactical")
+
+[node name="ConfirmedRoute" type="Line2D" parent="TacticalController"]
+width = 3.0
+antialiased = true
+default_color = Color(0.78, 0.66, 0.37, 0.92)
+
+[node name="PreviewRoute" type="Line2D" parent="TacticalController"]
+width = 2.5
+antialiased = true
+default_color = Color(0.78, 0.66, 0.37, 0.92)
 
 [node name="CameraRig" type="Node2D" parent="."]
 process_mode = 3
