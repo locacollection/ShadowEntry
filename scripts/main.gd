@@ -45,6 +45,8 @@ var context_menu: Control
 var context_title: Label
 var context_detail: Label
 var remove_action_button: Button
+var queue_action_button: Button
+var pending_append_action := false
 const RADIAL_SIZE := Vector2(330, 300)
 var context_anchor_world := Vector2.ZERO
 var context_actor_anchor := false
@@ -126,7 +128,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C7"
+	title.text = "SHADOW ENTRY | PLANNING D1"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -166,6 +168,10 @@ func _build_hud() -> void:
 	duration_choice.select(0)
 	duration_choice.item_selected.connect(_on_duration_selected)
 	context_menu.add_child(duration_choice)
+	queue_action_button = _radial_button("QUEUE +", _on_queue_toggled, Vector2(124, 204), Vector2(82, 34))
+	queue_action_button.custom_minimum_size = Vector2(0, 32)
+	queue_action_button.size = Vector2(82, 34)
+	queue_action_button.toggle_mode = true
 	context_menu.hide()
 
 
@@ -532,21 +538,58 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
 		_update_status("ROUTE COMPLETE")
 
 
-func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
-	if index < 0 or index >= planned_route.size():
-		return false
+func _make_waypoint_action(mode: String, value: Vector2, duration: float) -> Dictionary:
 	if mode not in ["look_direction", "fixed_direction", "look_at_point", "follow_movement"]:
-		return false
+		return {}
 	if not value.is_finite():
-		return false
+		return {}
 	if mode in ["look_direction", "fixed_direction"]:
 		if value.length_squared() < 0.000001:
-			return false
+			return {}
 		value = value.normalized()
 	var seconds := default_look_duration if duration < 0.0 else duration
 	if not is_finite(seconds):
+		return {}
+	return {"mode": mode, "value": value, "duration": clampf(seconds, 0.0, 5.0)}
+
+
+func _can_append_action(existing: Dictionary) -> bool:
+	if existing.is_empty():
 		return false
-	waypoint_facing[index] = {"mode": mode, "value": value, "duration": clampf(seconds, 0.0, 5.0)}
+	var tail: Dictionary = existing
+	var queued: Array = existing.get("queued", [])
+	if not queued.is_empty():
+		tail = queued.back()
+	# Only actions with an explicit completion can precede another action.
+	return queued.size() < 7 and tail.get("mode", "") == "look_direction" and float(tail.get("duration", 0.0)) > 0.0
+
+
+func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
+	if index < 0 or index >= planned_route.size():
+		return false
+	var action := _make_waypoint_action(mode, value, duration)
+	if action.is_empty():
+		return false
+	waypoint_facing[index] = action
+	_commit_current_route()
+	_refresh_waypoint_overlay()
+	return true
+
+
+func append_waypoint_action(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
+	if index < 0 or index >= planned_route.size():
+		return false
+	var existing: Dictionary = waypoint_facing.get(index, {})
+	if not _can_append_action(existing):
+		return false
+	var action := _make_waypoint_action(mode, value, duration)
+	if action.is_empty():
+		return false
+	var stack: Dictionary = existing.duplicate(true)
+	var queue: Array = stack.get("queued", [])
+	queue.append(action)
+	stack["queued"] = queue
+	waypoint_facing[index] = stack
 	_commit_current_route()
 	_refresh_waypoint_overlay()
 	return true
@@ -562,6 +605,8 @@ func _open_waypoint_menu(point: Vector2, actor_anchor: bool, screen_position: Ve
 		return
 	context_anchor_world = point
 	context_actor_anchor = actor_anchor
+	pending_append_action = false
+	queue_action_button.set_pressed_no_signal(false)
 	_update_context_details(anchor)
 	var limit := get_viewport_rect().size - RADIAL_SIZE - Vector2(8, 8)
 	context_menu.position = Vector2(clampf(screen_position.x - RADIAL_SIZE.x * 0.5, 8, maxf(8, limit.x)), clampf(screen_position.y - RADIAL_SIZE.y * 0.5, 68, maxf(68, limit.y)))
@@ -575,6 +620,8 @@ func _update_context_details(anchor: Dictionary) -> void:
 	context_title.text = "OPERATOR" if anchor["actor"] else ("NEW POINT" if anchor["insert"] else "POINT %02d" % index)
 	var existing: Dictionary = waypoint_facing.get(index, {}) if not anchor["insert"] else {}
 	remove_action_button.disabled = existing.is_empty()
+	queue_action_button.disabled = not _can_append_action(existing)
+	var queued: Array = existing.get("queued", [])
 	var chosen_duration := default_look_duration
 	if existing.is_empty():
 		context_detail.text = "NO ACTION"
@@ -589,11 +636,25 @@ func _update_context_details(anchor: Dictionary) -> void:
 				context_detail.text = "SLICE THE PIE"
 			_:
 				context_detail.text = "FOLLOW MOVE"
+	if not queued.is_empty():
+		context_detail.text = "%d ACTIONS" % (queued.size() + 1)
 	var nearest := 0
 	for i in range(duration_values.size()):
 		if absf(duration_values[i] - chosen_duration) < absf(duration_values[nearest] - chosen_duration):
 			nearest = i
 	duration_choice.select(nearest)
+
+
+func _on_queue_toggled() -> void:
+	pending_append_action = queue_action_button.button_pressed
+	if pending_append_action:
+		context_detail.text = "ADD NEXT ACTION"
+		duration_choice.select(0)
+		pending_look_duration = 0.0
+	else:
+		var anchor := _resolve_anchor(context_anchor_world, context_actor_anchor)
+		if not anchor.is_empty():
+			_update_context_details(anchor)
 
 
 func _on_duration_selected(index: int) -> void:
@@ -607,7 +668,7 @@ func _on_duration_selected(index: int) -> void:
 		return
 	var waypoint_index: int = anchor["index"]
 	var existing: Dictionary = waypoint_facing.get(waypoint_index, {})
-	if existing.get("mode", "") == "look_direction":
+	if not pending_append_action and existing.get("mode", "") == "look_direction" and existing.get("queued", []).is_empty():
 		set_waypoint_facing(waypoint_index, "look_direction", existing["value"], pending_look_duration)
 		_update_context_details(anchor)
 
@@ -631,7 +692,7 @@ func _remove_context_command() -> void:
 func _choose_context_command(mode: String) -> void:
 	context_menu.hide()
 	if mode == "follow_movement":
-		_apply_at_anchor(context_anchor_world, context_actor_anchor, mode, Vector2.ZERO)
+		_apply_at_anchor(context_anchor_world, context_actor_anchor, mode, Vector2.ZERO, 0.0, pending_append_action)
 		_cancel_facing_selection()
 	else:
 		command_mode = mode
@@ -644,17 +705,20 @@ func _choose_context_command(mode: String) -> void:
 func _cancel_facing_selection() -> void:
 	command_mode = ""
 	command_anchor = -1
+	pending_append_action = false
 	if is_instance_valid(context_menu):
 		context_menu.hide()
 	_refresh_waypoint_overlay()
 
 
-func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: Vector2, duration: float = -1.0) -> bool:
+func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: Vector2, duration: float = -1.0, append_action: bool = false) -> bool:
 	var anchor := _resolve_anchor(point, actor_anchor)
 	if anchor.is_empty():
 		_update_status("WAYPOINT ALREADY PASSED")
 		return false
 	var index: int = anchor["index"]
+	if append_action:
+		return not anchor["insert"] and append_waypoint_action(index, mode, value, duration)
 	if mode in ["look_direction", "fixed_direction"] and value.length_squared() < 0.000001:
 		return false
 	if planned_route.is_empty():
@@ -676,7 +740,7 @@ func _handle_facing_tap(world_position: Vector2) -> void:
 		return
 	var origin: Vector2 = anchor["point"]
 	var value := world_position if command_mode == "look_at_point" else world_position - origin
-	if _apply_at_anchor(context_anchor_world, context_actor_anchor, command_mode, value, pending_look_duration):
+	if _apply_at_anchor(context_anchor_world, context_actor_anchor, command_mode, value, pending_look_duration, pending_append_action):
 		_cancel_facing_selection()
 		_update_status("WAYPOINT COMMAND ADDED")
 	else:
@@ -705,7 +769,7 @@ func get_waypoint_markers() -> Array[Dictionary]:
 			target = value
 		elif mode != "follow_movement":
 			target = origin + value.normalized() * 70.0
-		markers.append({"index": index, "display_index": display_index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration))})
+		markers.append({"index": index, "display_index": display_index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "action_count": 1 + cmd.get("queued", []).size()})
 	return markers
 
 

@@ -80,6 +80,9 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 		label = "LOOK • %.1fm" % float(cmd.get("distance_m", 0.0))
 	else:
 		label = "%02d  %s" % [int(cmd.get("sequence", 1)), label]
+		var action_count := int(cmd.get("action_count", 1))
+		if action_count > 1:
+			label += "  +%d" % (action_count - 1)
 	var offset := target - origin
 	var direction := offset.normalized()
 	if mode != "follow_movement" and offset.length() > 1.0:

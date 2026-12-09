@@ -28,6 +28,7 @@ var slice_sweep_remaining := 0.0
 var facing_mode := "follow_movement"
 var facing_value := Vector2.RIGHT
 var active_facing_commands: Dictionary = {}
+var pending_waypoint_actions: Array[Dictionary] = []
 const DEFAULT_LOOK_HOLD := 0.0
 # Provisional moving glance time after alignment, independent of stationary hold.
 const MOVING_LOOK_DWELL := 0.75
@@ -53,10 +54,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				look_hold_remaining = maxf(0.0, look_hold_remaining - delta)
 			if look_hold_remaining <= 0.00001:
-				facing_mode = "follow_movement"
-				look_arrived = false
-				if route_executing and route_index >= active_route.size():
-					_complete_route()
+				_finish_stationary_action()
 		queue_redraw()
 		return
 	if route_executing:
@@ -176,6 +174,25 @@ func _activate_waypoint(index: int) -> void:
 		return
 	var command: Dictionary = active_facing_commands[index]
 	active_facing_commands.erase(index)
+	pending_waypoint_actions.clear()
+	for action in command.get("queued", []):
+		if action is Dictionary:
+			pending_waypoint_actions.append(action.duplicate(true))
+	_start_waypoint_action(command)
+
+
+func _finish_stationary_action() -> void:
+	if not pending_waypoint_actions.is_empty():
+		var next: Dictionary = pending_waypoint_actions.pop_front()
+		_start_waypoint_action(next)
+	else:
+		facing_mode = "follow_movement"
+		look_arrived = false
+	if not _is_stationary_look() and route_executing and route_index >= active_route.size():
+		_complete_route()
+
+
+func _start_waypoint_action(command: Dictionary) -> void:
 	facing_mode = str(command["mode"])
 	facing_value = command["value"]
 	facing_locked = false
@@ -203,7 +220,7 @@ func remaining_facing_commands() -> Dictionary:
 	for key in active_facing_commands:
 		var index: int = int(key)
 		if index >= route_index:
-			result[index - route_index + 1] = active_facing_commands[key].duplicate()
+			result[index - route_index + 1] = active_facing_commands[key].duplicate(true)
 	return result
 
 
@@ -220,6 +237,7 @@ func _complete_route() -> void:
 	velocity = Vector2.ZERO
 	active_route.clear()
 	active_facing_commands.clear()
+	pending_waypoint_actions.clear()
 	planned_route.clear()
 	route_index = 0
 	if slice_pie_enabled and not facing_locked:
