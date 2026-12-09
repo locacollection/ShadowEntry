@@ -1,0 +1,2 @@
+# Live route interaction
+User specification: one Pause/Resume control, selected actor ring, live route creation and editing, waypoint tap opens contextual actions, hold then drag chooses facing direction. Commit routes on finger release for cancellation safety; keep actor moving along prior route during an edit, rebase at commit. No copied assets. Future camera precision magnifier and full middle-section reconnection remain separate.
