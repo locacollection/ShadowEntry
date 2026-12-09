@@ -45,6 +45,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Restore development signing key
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache@v4
