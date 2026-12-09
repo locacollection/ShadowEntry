@@ -17,6 +17,8 @@ const MAX_CAMERA_ZOOM := 2.8
 const INITIAL_CAMERA_ZOOM := 1.1
 var map_touches: Dictionary = {}
 var camera_gesture := false
+# A second finger during a route edit cancels it and owns the entire touch sequence.
+var route_cancel_lock := false
 var target_tap_pending := false
 var target_tap_start := Vector2.ZERO
 var mouse_camera_pan := false
@@ -27,6 +29,10 @@ var operator_buttons: Dictionary = {}
 const OperatorPlan = preload("res://scripts/tactical/operator_plan.gd")
 var planned_route: Array[Vector2] = []
 var route_line: Line2D
+var discarded_route_line: Line2D
+var discarded_overlay: Node2D
+var discarded_route: Array[Vector2] = []
+var discarded_markers: Array[Dictionary] = []
 var waypoint_overlay: Node2D
 const WaypointOverlay = preload("res://scripts/tactical/waypoint_overlay.gd")
 var route_dirty := true
@@ -112,6 +118,12 @@ func _spawn_member(member_id: String, spawn_position: Vector2, initially_selecte
 	state.inactive_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	state.inactive_line.z_index = 1
 	add_child(state.inactive_line)
+	state.inactive_overlay = WaypointOverlay.new()
+	state.inactive_overlay.name = member_id + "_InactiveActions"
+	state.inactive_overlay.z_index = 2
+	state.inactive_overlay.set_inactive_style(true)
+	state.inactive_overlay.visible = not initially_selected
+	add_child(state.inactive_overlay)
 	operator_plans[member.name] = state
 	return member
 
@@ -161,10 +173,18 @@ func _refresh_inactive_routes() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		state.inactive_line.visible = member != operative
+		state.inactive_overlay.visible = member != operative
 		if member != operative:
-			state.inactive_line.clear_points()
-			for point in state.points:
-				state.inactive_line.add_point(to_local(point))
+			_refresh_inactive_plan(member)
+
+
+func _refresh_inactive_plan(member: TacticalOperative) -> void:
+	var state = operator_plans[member.name]
+	state.inactive_line.clear_points()
+	for point in state.points:
+		state.inactive_line.add_point(to_local(point))
+	var commands := _markers_for_plan(state.points, state.commands)
+	state.inactive_overlay.set_display(state.points, commands, {}, {}, {}, _nodes_for_plan(state.points, commands))
 
 
 func _update_roster_hud() -> void:
@@ -185,6 +205,21 @@ func _create_route_line() -> void:
 	route_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	route_line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	add_child(route_line)
+	discarded_route_line = Line2D.new()
+	discarded_route_line.name = "DiscardedRoutePreview"
+	discarded_route_line.width = 3.0
+	discarded_route_line.z_index = 1
+	discarded_route_line.default_color = Color(0.92, 0.22, 0.18, 0.88)
+	discarded_route_line.antialiased = true
+	discarded_route_line.joint_mode = Line2D.LINE_JOINT_ROUND
+	add_child(discarded_route_line)
+	# Old branch below the draft; command markers above both paths.
+	route_line.z_index = 2
+	discarded_overlay = WaypointOverlay.new()
+	discarded_overlay.name = "DiscardedActionPreview"
+	discarded_overlay.z_index = 1
+	discarded_overlay.set_discarded_style(true)
+	add_child(discarded_overlay)
 	waypoint_overlay = WaypointOverlay.new()
 	waypoint_overlay.name = "WaypointOverlay"
 	waypoint_overlay.z_index = 3
@@ -229,7 +264,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D4"
+	title.text = "SHADOW ENTRY | PLANNING D5"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -393,10 +428,18 @@ func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
 	if map_touches.has(index) or map_touches.size() >= 2 or pointer_owner == MOUSE_POINTER or mouse_camera_pan:
 		return
 	map_touches[index] = position_on_screen
+	if route_cancel_lock:
+		return
 	if map_touches.size() == 2:
+		var cancel_edit := gesture_candidate and pointer_owner >= 0
 		_cancel_route_gesture()
 		target_tap_pending = false
-		camera_gesture = true
+		if cancel_edit:
+			route_cancel_lock = true
+			camera_gesture = false
+			_update_status("ROUTE EDIT CANCELLED")
+		else:
+			camera_gesture = true
 		return
 	if not command_mode.is_empty():
 		target_tap_pending = true
@@ -413,6 +456,9 @@ func _map_touch_dragged(index: int, position_on_screen: Vector2) -> void:
 	if not map_touches.has(index):
 		return
 	var old_position: Vector2 = map_touches[index]
+	if route_cancel_lock:
+		map_touches[index] = position_on_screen
+		return
 	if map_touches.size() == 2 and camera_gesture:
 		var other_index: int = -1
 		for key in map_touches:
@@ -441,6 +487,11 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 	if not map_touches.has(index):
 		return
 	map_touches.erase(index)
+	if route_cancel_lock:
+		if map_touches.is_empty():
+			route_cancel_lock = false
+			camera_gesture = false
+		return
 	if index == pointer_owner:
 		_handle_pointer_release(position_on_screen, canceled)
 	elif target_tap_pending and not camera_gesture and not canceled and not command_mode.is_empty():
@@ -451,8 +502,12 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 
 
 func _input(event: InputEvent) -> void:
-	# Capture only map-owned fingers after GUI has accepted their initial press.
-	if event is InputEventScreenTouch and not event.pressed and map_touches.has(event.index):
+	# Reserve the second finger during an active edit, including over HUD.
+	# After cancellation, consume further touches until all owned fingers lift.
+	if event is InputEventScreenTouch and event.pressed and (route_cancel_lock or (gesture_candidate and pointer_owner >= 0 and event.index != pointer_owner)):
+		_map_touch_pressed(event.index, event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch and not event.pressed and map_touches.has(event.index):
 		_map_touch_released(event.index, event.position, event.canceled)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag and map_touches.has(event.index):
@@ -525,6 +580,8 @@ func _cancel_route_gesture() -> void:
 	gesture_look = false
 	pointer_owner = NO_POINTER
 	draft_route.clear()
+	discarded_route.clear()
+	discarded_markers.clear()
 	_refresh_route()
 
 func _screen_to_world(screen_position: Vector2) -> Vector2:
@@ -668,6 +725,17 @@ func _start_route_from_anchor() -> void:
 	is_drawing_route = true
 	draft_route = _prefix_at(anchor)
 	gesture_prefix_size = draft_route.size()
+	# Snapshot the old suffix before editing; it is only a visual preview.
+	# Neither the original route nor its actions are changed until commit.
+	discarded_route.clear()
+	discarded_markers.clear()
+	var keep := int(anchor["index"]) if anchor["insert"] else int(anchor["index"]) + 1
+	if keep < planned_route.size():
+		discarded_route.append(draft_route.back())
+		discarded_route.append_array(planned_route.slice(keep))
+		for marker in _markers_for_plan(planned_route, waypoint_facing):
+			if int(marker["index"]) >= keep:
+				discarded_markers.append(marker)
 	_refresh_route()
 
 
@@ -754,6 +822,13 @@ func _refresh_route() -> void:
 	var points := draft_route if is_drawing_route else planned_route
 	for point in points:
 		route_line.add_point(to_local(point))
+	discarded_route_line.clear_points()
+	if is_drawing_route:
+		for point in discarded_route:
+			discarded_route_line.add_point(to_local(point))
+	discarded_overlay.visible = is_drawing_route and discarded_route.size() > 1
+	var empty_nodes: Array[Dictionary] = []
+	discarded_overlay.set_display(discarded_route, discarded_markers, {}, {}, {}, empty_nodes)
 	_refresh_waypoint_overlay()
 
 func _on_pause_pressed() -> void:
@@ -785,9 +860,7 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool, member: Tactic
 		route_dirty = state.dirty
 		_refresh_route()
 	else:
-		state.inactive_line.clear_points()
-		for point in state.points:
-			state.inactive_line.add_point(to_local(point))
+		_refresh_inactive_plan(member)
 	if blocked:
 		is_paused = true
 		for squad_member in operator_roster:
@@ -1007,21 +1080,16 @@ func _handle_facing_tap(world_position: Vector2) -> void:
 		_update_status("CHOOSE A DIFFERENT TARGET")
 
 
-func get_waypoint_markers() -> Array[Dictionary]:
+func _markers_for_plan(route: Array[Vector2], actions: Dictionary) -> Array[Dictionary]:
 	var markers: Array[Dictionary] = []
-	var keys := waypoint_facing.keys()
+	var keys := actions.keys()
 	keys.sort()
 	for key in keys:
 		var index := int(key)
-		if index < 0 or index >= planned_route.size():
+		if index < 0 or index >= route.size():
 			continue
-		var origin: Vector2 = planned_route[index]
-		var display_index := index
-		if is_drawing_route:
-			display_index = draft_route.find(origin)
-			if display_index < 0 or display_index >= gesture_prefix_size:
-				continue
-		var cmd: Dictionary = waypoint_facing[key]
+		var origin: Vector2 = route[index]
+		var cmd: Dictionary = actions[key]
 		var value: Vector2 = cmd["value"]
 		var mode := str(cmd["mode"])
 		var target := origin
@@ -1029,19 +1097,38 @@ func get_waypoint_markers() -> Array[Dictionary]:
 			target = value
 		elif mode != "follow_movement":
 			target = origin + value.normalized() * 70.0
-		markers.append({"index": index, "display_index": display_index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "action_count": 1 + cmd.get("queued", []).size()})
+		markers.append({"index": index, "display_index": index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "action_count": 1 + cmd.get("queued", []).size()})
 	return markers
+
+
+func get_waypoint_markers() -> Array[Dictionary]:
+	var markers := _markers_for_plan(planned_route, waypoint_facing)
+	if not is_drawing_route:
+		return markers
+	var kept: Array[Dictionary] = []
+	for marker in markers:
+		var display_index := draft_route.find(marker["origin"])
+		if display_index < 0 or display_index >= gesture_prefix_size:
+			continue
+		marker["display_index"] = display_index
+		marker["sequence"] = kept.size() + 1
+		kept.append(marker)
+	return kept
+
+
+func _nodes_for_plan(route: Array[Vector2], markers: Array[Dictionary]) -> Array[Dictionary]:
+	var modes: Dictionary = {}
+	for marker in markers:
+		modes[int(marker["display_index"])] = marker["mode"]
+	var nodes: Array[Dictionary] = []
+	for i in range(1, route.size()):
+		nodes.append({"index": i, "origin": route[i], "mode": str(modes.get(i, "")), "endpoint": i == route.size() - 1})
+	return nodes
 
 
 func get_node_hud() -> Array[Dictionary]:
 	var points := draft_route if is_drawing_route else planned_route
-	var modes: Dictionary = {}
-	for marker in get_waypoint_markers():
-		modes[int(marker["display_index"])] = marker["mode"]
-	var nodes: Array[Dictionary] = []
-	for i in range(1, points.size()):
-		nodes.append({"index": i, "origin": points[i], "mode": str(modes.get(i, "")), "endpoint": i == points.size() - 1})
-	return nodes
+	return _nodes_for_plan(points, get_waypoint_markers())
 
 
 func _refresh_waypoint_overlay() -> void:

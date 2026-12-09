@@ -6,6 +6,7 @@ var points: Array[Vector2] = []
 var commands: Dictionary = {}
 var dirty := true
 var inactive_line: Line2D
+var inactive_overlay: Node2D
 
 
 func capture(route: Array[Vector2], actions: Dictionary, needs_assignment: bool) -> void:
