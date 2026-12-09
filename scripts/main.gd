@@ -59,6 +59,8 @@ var gesture_actor_anchor := false
 var gesture_prefix_size := 0
 var gesture_hold_time := 0.0
 var gesture_look := false
+const AIM_GESTURE_MODES: Array[String] = ["look_direction", "look_at_point", "fixed_direction"]
+var gesture_aim_mode := "look_direction"
 var gesture_last_screen := Vector2.ZERO
 var last_route_pointer_world := Vector2.ZERO
 var context_menu: Control
@@ -264,7 +266,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D5"
+	title.text = "SHADOW ENTRY | PLANNING D6"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -431,6 +433,11 @@ func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
 	if route_cancel_lock:
 		return
 	if map_touches.size() == 2:
+		if gesture_candidate and gesture_look and not is_drawing_route and pointer_owner >= 0:
+			# The primary finger retains its aim gesture. The secondary touch is
+			# a mode modifier, not a new target or a camera gesture.
+			_cycle_gesture_aim()
+			return
 		var cancel_edit := gesture_candidate and pointer_owner >= 0
 		_cancel_route_gesture()
 		target_tap_pending = false
@@ -450,6 +457,19 @@ func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
 		pointer_owner = index
 	else:
 		camera_gesture = true
+
+
+func _cycle_gesture_aim() -> void:
+	var next_index := (AIM_GESTURE_MODES.find(gesture_aim_mode) + 1) % AIM_GESTURE_MODES.size()
+	gesture_aim_mode = AIM_GESTURE_MODES[next_index]
+	match gesture_aim_mode:
+		"look_at_point":
+			_update_status("SLICE THE PIE • DRAG TARGET")
+		"fixed_direction":
+			_update_status("FIXED FACING • DRAG DIRECTION")
+		_:
+			_update_status("LOOK DIRECTION • DRAG DIRECTION")
+	_refresh_waypoint_overlay()
 
 
 func _map_touch_dragged(index: int, position_on_screen: Vector2) -> void:
@@ -493,7 +513,13 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 			camera_gesture = false
 		return
 	if index == pointer_owner:
+		var aim_release := gesture_look
 		_handle_pointer_release(position_on_screen, canceled)
+		if aim_release and not map_touches.is_empty():
+			# A modifier finger still held after committing must not pan or
+			# begin another gesture until every owned finger is released.
+			route_cancel_lock = true
+			camera_gesture = false
 	elif target_tap_pending and not camera_gesture and not canceled and not command_mode.is_empty():
 		_handle_facing_tap(_screen_to_world(position_on_screen))
 	target_tap_pending = false
@@ -578,6 +604,7 @@ func _cancel_route_gesture() -> void:
 	gesture_anchor_index = -2
 	gesture_hold_time = 0.0
 	gesture_look = false
+	gesture_aim_mode = "look_direction"
 	pointer_owner = NO_POINTER
 	draft_route.clear()
 	discarded_route.clear()
@@ -593,7 +620,7 @@ func _process(delta: float) -> void:
 		gesture_hold_time += delta
 		if gesture_hold_time >= HOLD_SECONDS:
 			gesture_look = true
-			_update_status("DRAG TO CHOOSE LOOK DIRECTION")
+			_update_status("DRAG TO AIM • SECOND TAP CYCLES MODE")
 		_refresh_waypoint_overlay()
 
 
@@ -686,6 +713,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	last_route_pointer_world = world_position
 	gesture_hold_time = 0.0
 	gesture_look = false
+	gesture_aim_mode = "look_direction"
 	_refresh_waypoint_overlay()
 
 
@@ -768,16 +796,18 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
 	if gesture_look:
-		var direction := _screen_to_world(screen_position) - gesture_anchor_world
+		var target := _screen_to_world(screen_position)
+		var value := target if gesture_aim_mode == "look_at_point" else target - gesture_anchor_world
+		var seconds := default_look_duration if gesture_aim_mode == "look_direction" else 0.0
 		if gesture_start_screen.distance_to(screen_position) >= DRAG_START_THRESHOLD:
-			if _apply_at_anchor(gesture_anchor_world, gesture_actor_anchor, "look_direction", direction):
-				_update_status("LOOK DIRECTION ADDED")
+			if _apply_at_anchor(gesture_anchor_world, gesture_actor_anchor, gesture_aim_mode, value, seconds):
+				_update_status("WAYPOINT AIM ADDED")
 		else:
 			context_anchor_world = gesture_anchor_world
 			context_actor_anchor = gesture_actor_anchor
-			command_mode = "look_direction"
-			pending_look_duration = default_look_duration
-			_update_status("TAP LOOK DIRECTION")
+			command_mode = gesture_aim_mode
+			pending_look_duration = seconds
+			_update_status("TAP AIM TARGET")
 	elif is_drawing_route:
 		_append_route_point(_screen_to_world(screen_position), true)
 		var anchor := _resolve_anchor(gesture_anchor_world, gesture_actor_anchor)
@@ -1138,7 +1168,7 @@ func _refresh_waypoint_overlay() -> void:
 	var preview: Dictionary = {}
 	if gesture_look:
 		var target := _screen_to_world(gesture_last_screen)
-		preview = {"origin": gesture_anchor_world, "target": target, "mode": "look_direction", "duration": default_look_duration, "distance_m": gesture_anchor_world.distance_to(target) / TacticalOperative.WORLD_PIXELS_PER_METER}
+		preview = {"origin": gesture_anchor_world, "target": target, "mode": gesture_aim_mode, "duration": default_look_duration if gesture_aim_mode == "look_direction" else 0.0, "distance_m": gesture_anchor_world.distance_to(target) / TacticalOperative.WORLD_PIXELS_PER_METER}
 	var selected_anchor: Dictionary = {}
 	if has_open_waypoint_menu() or not command_mode.is_empty():
 		selected_anchor = _resolve_anchor(context_anchor_world, context_actor_anchor)

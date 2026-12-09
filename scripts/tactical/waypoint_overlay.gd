@@ -99,7 +99,8 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 			label = "FOLLOW"
 	if ghost:
 		color.a = 0.85
-		label = "LOOK • %.1fm" % float(cmd.get("distance_m", 0.0))
+		var name := "PIE" if mode == "look_at_point" else ("FIXED" if mode == "fixed_direction" else "LOOK")
+		label = "%s • %.1fm" % [name, float(cmd.get("distance_m", 0.0))]
 	else:
 		label = "%02d  %s" % [int(cmd.get("sequence", 1)), label]
 		var action_count := int(cmd.get("action_count", 1))

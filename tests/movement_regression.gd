@@ -631,5 +631,67 @@ func _run() -> void:
 	game.select_operative(first_id)
 	_check(not first_overlay.visible and game.get_waypoint_markers().size() == 1, "Reselection highlights actions without duplicate inactive overlay")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	game._on_pause_pressed()
+	actor = game.operative
+	start = actor.global_position
+	var aim_path: Array[Vector2] = [start, start + Vector2(60, 0), start + Vector2(150, 0)]
+	game.planned_route = aim_path.duplicate()
+	game._refresh_route()
+	var aim_anchor: Vector2 = root.get_canvas_transform() * aim_path[1]
+	var aim_world := aim_path[1] + Vector2(15, -100)
+	var aim_screen: Vector2 = root.get_canvas_transform() * aim_world
+	var modifier_screen := Vector2(800, 250)
+	var aim_camera: Camera2D = game.map_camera
+	var aim_camera_pos := aim_camera.global_position
+	var aim_camera_zoom := aim_camera.zoom
+	game._unhandled_input(_touch(10, aim_anchor, true))
+	game._process(0.4)
+	game._input(_drag(10, aim_screen))
+	_check(game.gesture_look and game.waypoint_overlay.preview["mode"] == "look_direction", "Aim hold begins with Look Direction")
+	game._input(_touch(11, modifier_screen, true))
+	_check(game.gesture_look and game.pointer_owner == 10 and not game.route_cancel_lock and game.waypoint_overlay.preview["mode"] == "look_at_point", "Second finger converts Look to Pie without canceling")
+	game._input(_drag(11, modifier_screen + Vector2(25, 30)))
+	_check(game.waypoint_overlay.preview["target"].distance_to(aim_world) < 0.1 and aim_camera.global_position == aim_camera_pos and aim_camera.zoom == aim_camera_zoom, "Modifier touch cannot move aim target or camera")
+	game._input(_touch(11, modifier_screen, false))
+	_check(game.gesture_look and game.waypoint_overlay.preview["mode"] == "look_at_point" and game.waypoint_facing.is_empty(), "Releasing second finger retains Pie preview without saving")
+	aim_world += Vector2(35, 10)
+	aim_screen = root.get_canvas_transform() * aim_world
+	game._input(_drag(10, aim_screen))
+	_check(game.waypoint_overlay.preview["target"].distance_to(aim_world) < 0.1, "Primary finger continues precise Pie targeting")
+	game._input(_touch(10, aim_screen, false))
+	_check(game.waypoint_facing.get(1, {}).get("mode") == "look_at_point" and game.waypoint_facing.get(1, {}).get("value", Vector2.ZERO).distance_to(aim_world) < 0.1 and game.planned_route == aim_path, "Release saves Pie world target at original waypoint")
+	game._unhandled_input(_touch(12, aim_anchor, true))
+	game._process(0.4)
+	game._input(_drag(12, aim_screen))
+	game._input(_touch(13, modifier_screen, true))
+	game._input(_touch(13, modifier_screen, false))
+	game._input(_touch(13, modifier_screen, true))
+	_check(game.waypoint_overlay.preview["mode"] == "fixed_direction", "Another tap cycles Pie to Fixed Facing")
+	game._input(_touch(13, modifier_screen, false))
+	game._input(_touch(13, modifier_screen, true))
+	_check(game.waypoint_overlay.preview["mode"] == "look_direction", "Third tap cycles Fixed Facing back to Look")
+	game._input(_touch(13, modifier_screen, false))
+	game._input(_touch(13, modifier_screen, true))
+	game._input(_touch(13, modifier_screen, false))
+	game._input(_touch(13, modifier_screen, true))
+	game._input(_touch(12, aim_screen, false))
+	var fixed_action: Dictionary = game.waypoint_facing.get(1, {})
+	_check(fixed_action.get("mode") == "fixed_direction" and fixed_action.get("value", Vector2.ZERO).distance_to((aim_world - aim_path[1]).normalized()) < 0.001, "Fixed Facing stores normalized angle not world point")
+	game._input(_drag(13, modifier_screen + Vector2(60, 0)))
+	game._input(_touch(13, modifier_screen, false))
+	_check(not game.route_cancel_lock and game.map_touches.is_empty() and aim_camera.global_position == aim_camera_pos and aim_camera.zoom == aim_camera_zoom, "Primary release first cannot turn modifier into camera pan")
+	game._unhandled_input(_touch(14, aim_anchor, true))
+	game._process(0.4)
+	game._input(_drag(14, aim_screen))
+	_check(game.waypoint_overlay.preview["mode"] == "look_direction", "Fresh aim gesture resets to Look")
+	var canceled_aim := _touch(14, aim_screen, false)
+	canceled_aim.canceled = true
+	game._input(canceled_aim)
+	_check(game.waypoint_facing.get(1, {}) == fixed_action and game.waypoint_overlay.preview.is_empty(), "Cancelled aim preserves previous saved action")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
