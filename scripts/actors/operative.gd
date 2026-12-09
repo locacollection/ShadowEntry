@@ -1,6 +1,11 @@
 extends CharacterBody2D
 class_name TacticalOperative
 
+signal route_progress(remaining: Array[Vector2], blocked: bool)
+const ARRIVAL_EPSILON := 0.01
+@export var turn_speed: float = 8.0
+var travel_speed := 0.0
+
 @export var move_speed: float = 145.0
 @export var acceleration: float = 620.0
 @export var deceleration: float = 760.0
@@ -20,40 +25,86 @@ var slice_sweep_remaining := 0.0
 func _physics_process(delta: float) -> void:
 	if execution_paused:
 		velocity = Vector2.ZERO
-		move_and_slide()
 		return
-
-	if route_executing and route_index < active_route.size():
-		var target := active_route[route_index]
-		var offset := target - global_position
-		if offset.length() <= 7.0:
-			route_index += 1
-			if route_index >= active_route.size():
-				route_executing = false
-				velocity = Vector2.ZERO
-				if slice_pie_enabled and not facing_locked:
-					slice_sweep_remaining = PI * 0.5
-				return
-		else:
-			var direction := offset.normalized()
-			if not facing_locked:
-				facing_direction = direction
-			velocity = velocity.move_toward(direction * move_speed, acceleration * delta)
-			move_and_slide()
-			if get_slide_collision_count() > 0:
-				route_executing = false
-				velocity = Vector2.ZERO
-				return
+	if route_executing:
+		_follow_route(delta)
 	elif slice_sweep_remaining > 0.0 and not facing_locked:
 		var step := minf(slice_sweep_remaining, (PI * 0.5 / 0.65) * delta)
 		facing_direction = facing_direction.rotated(step).normalized()
 		slice_sweep_remaining -= step
-		velocity = Vector2.ZERO
-	else:
-		velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
-		move_and_slide()
-
 	queue_redraw()
+
+
+func _remaining_distance() -> float:
+	if route_index >= active_route.size():
+		return 0.0
+	var distance := global_position.distance_to(active_route[route_index])
+	for i in range(route_index + 1, active_route.size()):
+		distance += active_route[i - 1].distance_to(active_route[i])
+	return distance
+
+
+func _follow_route(delta: float) -> void:
+	if route_index >= active_route.size():
+		_complete_route()
+		return
+	var remaining := _remaining_distance()
+	var desired_speed := minf(move_speed, sqrt(2.0 * deceleration * remaining))
+	travel_speed = move_toward(travel_speed, desired_speed, (acceleration if desired_speed > travel_speed else deceleration) * delta)
+	var budget := travel_speed * delta
+	var direction := Vector2.ZERO
+	# Spend distance along each validated segment, not along an interpolated
+	# velocity vector that could cut through a corner. Carry unused distance
+	# through intermediate points in the same physics tick.
+	while route_index < active_route.size():
+		var offset := active_route[route_index] - global_position
+		var distance := offset.length()
+		if distance <= ARRIVAL_EPSILON:
+			route_index += 1
+			continue
+		if budget <= 0.00001:
+			break
+		direction = offset / distance
+		var step := minf(budget, distance)
+		var collision := move_and_collide(direction * step)
+		if collision != null:
+			route_executing = false
+			travel_speed = 0.0
+			velocity = Vector2.ZERO
+			route_progress.emit(_remaining_points(), true)
+			return
+		budget -= step
+		if step >= distance - ARRIVAL_EPSILON:
+			route_index += 1
+		else:
+			break
+	if direction != Vector2.ZERO and not facing_locked:
+		facing_direction = Vector2.from_angle(rotate_toward(facing_direction.angle(), direction.angle(), turn_speed * delta))
+	if route_index >= active_route.size():
+		_complete_route()
+	else:
+		velocity = direction * travel_speed
+		route_progress.emit(_remaining_points(), false)
+
+
+func _remaining_points() -> Array[Vector2]:
+	var points: Array[Vector2] = [global_position]
+	for i in range(route_index, active_route.size()):
+		points.append(active_route[i])
+	return points
+
+
+func _complete_route() -> void:
+	route_executing = false
+	travel_speed = 0.0
+	velocity = Vector2.ZERO
+	active_route.clear()
+	planned_route.clear()
+	route_index = 0
+	if slice_pie_enabled and not facing_locked:
+		slice_sweep_remaining = PI * 0.5
+	var empty: Array[Vector2] = []
+	route_progress.emit(empty, false)
 
 
 func set_planned_route(points: Array[Vector2]) -> void:
@@ -63,6 +114,9 @@ func set_planned_route(points: Array[Vector2]) -> void:
 
 func assign_route(points: Array[Vector2]) -> void:
 	active_route = points.duplicate()
+	travel_speed = 0.0
+	velocity = Vector2.ZERO
+	slice_sweep_remaining = 0.0
 	route_index = 1
 	route_executing = active_route.size() > 1
 	queue_redraw()
@@ -72,6 +126,7 @@ func set_execution_paused(paused: bool) -> void:
 	execution_paused = paused
 	if paused:
 		velocity = Vector2.ZERO
+		travel_speed = 0.0
 
 
 func set_facing_locked(enabled: bool) -> void:

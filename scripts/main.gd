@@ -13,6 +13,7 @@ const MOUSE_POINTER := -1
 var operative: TacticalOperative
 var planned_route: Array[Vector2] = []
 var route_line: Line2D
+var route_dirty := true
 var is_drawing_route := false
 var is_paused := true
 var slice_pie_mode := false
@@ -34,6 +35,7 @@ func _ready() -> void:
 	_spawn_initial_operative()
 	_create_route_line()
 	_build_hud()
+	operative.route_progress.connect(_on_route_progress)
 	operative.set_execution_paused(true)
 	_update_status("PLANNING • DRAG FROM OPERATIVE OR WAYPOINT NODE")
 
@@ -81,7 +83,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 A"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 B1"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -264,6 +266,7 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		var prefix_size := 1 if gesture_anchor_index == -1 else gesture_anchor_index + 1
 		if draft_route.size() > prefix_size:
 			planned_route = draft_route.duplicate()
+			route_dirty = true
 			operative.set_planned_route(planned_route)
 			_update_status("ROUTE READY • PRESS EXECUTE")
 		else:
@@ -289,7 +292,9 @@ func _on_execute_pressed() -> void:
 
 	is_paused = false
 	operative.set_execution_paused(false)
-	operative.assign_route(planned_route)
+	if route_dirty or not operative.route_executing:
+		operative.assign_route(planned_route)
+		route_dirty = false
 	pause_button.text = "PAUSE"
 	_update_status("ROUTE EXECUTING • REAL-TIME")
 
@@ -298,9 +303,26 @@ func _on_pause_pressed() -> void:
 	if gesture_candidate:
 		_cancel_route_gesture()
 	is_paused = not is_paused
+	if not is_paused and route_dirty and planned_route.size() >= 2:
+		operative.assign_route(planned_route)
+		route_dirty = false
 	operative.set_execution_paused(is_paused)
 	pause_button.text = "RESUME" if is_paused else "PAUSE"
 	_update_status("TACTICAL PAUSE • DRAG FROM OPERATIVE OR NODE" if is_paused else "REAL-TIME EXECUTION")
+
+
+func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
+	planned_route = remaining.duplicate()
+	_refresh_route()
+	if blocked:
+		is_paused = true
+		route_dirty = true
+		operative.set_execution_paused(true)
+		pause_button.text = "RESUME"
+		_update_status("MOVEMENT BLOCKED • EDIT ROUTE")
+	elif remaining.is_empty():
+		route_dirty = true
+		_update_status("ROUTE COMPLETE")
 
 
 func _on_slice_pressed() -> void:

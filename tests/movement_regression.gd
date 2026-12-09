@@ -80,5 +80,38 @@ func _run() -> void:
 		game._unhandled_input(cancel)
 		_check(game.planned_route == committed, "Canceled gesture restores previous route")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	await physics_frame
+	var actor: TacticalOperative = game.operative
+	start = actor.global_position
+	# Short segments exercise dense free-angle routes; their corners must not be skipped.
+	var path: Array[Vector2] = [start, start + Vector2(0, -48), start + Vector2(36, -48), start + Vector2(36, -18)]
+	game.planned_route = path.duplicate()
+	actor.set_planned_route(path)
+	game._refresh_route()
+	game._on_execute_pressed()
+	await physics_frame
+	await physics_frame
+	_check(actor.facing_direction.angle_to(Vector2.RIGHT) < PI * 0.49 and actor.facing_direction.angle_to(Vector2.RIGHT) > 0.001, "Facing turns gradually rather than snapping")
+	for i in range(35):
+		await physics_frame
+	_check(game.route_line.get_point_count() > 0 and game.to_global(game.route_line.get_point_position(0)).distance_to(actor.global_position) < 5.0, "Visible remaining route starts at current actor position")
+	game._on_pause_pressed()
+	var stopped := actor.global_position
+	for i in range(6):
+		await physics_frame
+	_check(actor.global_position.distance_to(stopped) < 0.1, "Pause preserves actor location")
+	game._on_pause_pressed()
+	for i in range(240):
+		if not actor.route_executing:
+			break
+		await physics_frame
+	await process_frame
+	_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Route finishes at precise destination")
+	_check(game.route_line.get_point_count() == 0, "Completed route disappears")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
