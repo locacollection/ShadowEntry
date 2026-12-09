@@ -693,5 +693,45 @@ func _run() -> void:
 	game._input(canceled_aim)
 	_check(game.waypoint_facing.get(1, {}) == fixed_action and game.waypoint_overlay.preview.is_empty(), "Cancelled aim preserves previous saved action")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	var quick_cam: Camera2D = game.map_camera
+	var quick_pos := Vector2(840, 240)
+	var quick_anchor: Vector2 = game._screen_to_world(quick_pos)
+	var quick_initial := quick_cam.zoom.x
+	game._unhandled_input(_touch(20, quick_pos, true))
+	game._input(_touch(20, quick_pos, false))
+	_check(absf(quick_cam.zoom.x - quick_initial) < 0.001, "Single empty map tap does not zoom")
+	game._unhandled_input(_touch(20, quick_pos, true))
+	game._input(_touch(20, quick_pos, false))
+	_check(absf(quick_cam.zoom.x - game.QUICK_ZOOM) < 0.001 and game._screen_to_world(quick_pos).distance_to(quick_anchor) < 0.1, "Double tap zooms at tapped world point")
+	for i in range(2):
+		game._unhandled_input(_touch(20, quick_pos, true))
+		game._input(_touch(20, quick_pos, false))
+	_check(absf(quick_cam.zoom.x - quick_initial) < 0.001, "Next double tap zooms out")
+	var pause_before: bool = game.is_paused
+	var quick_before_pos := quick_cam.global_position
+	var quick_before_zoom := quick_cam.zoom
+	for i in range(3):
+		game._unhandled_input(_touch(20+i, quick_pos + Vector2(40*i, 0), true))
+	_check(game.triple_tap_pending and game.is_paused == pause_before, "Three-finger tap waits for release")
+	for i in range(3):
+		game._input(_touch(20+i, quick_pos + Vector2(40*i, 0), false))
+	_check(game.is_paused != pause_before and quick_cam.global_position == quick_before_pos and quick_cam.zoom == quick_before_zoom, "Three-finger tap toggles play pause without camera movement")
+	var pause_after: bool = game.is_paused
+	for i in range(3):
+		game._unhandled_input(_touch(20+i, quick_pos + Vector2(40*i, 0), true))
+	game._input(_drag(21, quick_pos + Vector2(40, 70)))
+	for i in range(3):
+		game._input(_touch(20+i, quick_pos + Vector2(40*i, 0), false))
+	_check(game.is_paused == pause_after and not game.triple_tap_pending, "Three-finger drag cannot accidentally toggle pause")
+	for i in range(3):
+		game._unhandled_input(_touch(20+i, quick_pos + Vector2(40*i, 0), true))
+	for i in range(3):
+		game._input(_touch(20+i, quick_pos + Vector2(40*i, 0), false))
+	_check(game.is_paused == pause_before, "Second three-finger tap resumes")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
