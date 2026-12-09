@@ -50,6 +50,45 @@ func _run() -> void:
 	game._update_route_gesture(root.get_canvas_transform() * Vector2(150, 70))
 	game._finish_route_gesture(root.get_canvas_transform() * Vector2(150, 70))
 	_check(game.planned_route.size() >= 2 and game.planned_route.back().distance_to(Vector2(150, 70)) < 1.0, "Drag can recover and go around wall")
+	# Continuous touch stays beyond the wall while moving parallel to it.
+	game.planned_route.clear()
+	game._begin_route_gesture(root.get_canvas_transform() * start)
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(0, -145))
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(150, -145))
+	var wall_contact: Vector2 = game.draft_route.back()
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(150, -95))
+	var down: Vector2 = game.draft_route.back()
+	_check(down.y > wall_contact.y + 35.0 and down.x <= 52.1, "Drag parallel down while finger stays behind partition")
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(150, -195))
+	var up: Vector2 = game.draft_route.back()
+	_check(up.y < down.y - 80.0 and up.x <= 52.1, "Drag parallel up while finger stays behind partition")
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(220, -195))
+	var pressed: Vector2 = game.draft_route.back()
+	_check(absf(pressed.y - up.y) < 1.5 and pressed.x <= 52.1, "Pushing straight into wall does not invent a detour")
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(35, -195))
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(35, -10))
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(150, -10))
+	game._finish_route_gesture(root.get_canvas_transform() * Vector2(150, -10))
+	_check(game.planned_route.back().distance_to(Vector2(150, -10)) < 1.0, "Same gesture can continue around open wall end")
+	var clear_segments := true
+	for i in range(1, game.planned_route.size()):
+		var from: Vector2 = game.planned_route[i - 1]
+		var to: Vector2 = game.planned_route[i]
+		var checked: Vector2 = game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, from, to)
+		if checked.distance_to(to) > 0.1:
+			clear_segments = false
+	_check(clear_segments, "Every committed sliding segment preserves collision clearance")
+	# Two intersecting outer walls must still stop drawing at the closed corner.
+	game.planned_route.clear()
+	game._begin_route_gesture(root.get_canvas_transform() * start)
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(-400, -250))
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(-500, -250))
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(-500, -400))
+	var corner: Vector2 = game.draft_route.back()
+	_check(corner.x >= -432.1 and corner.y >= -282.1 and corner.y < -274.0, "Sliding stops at a closed corner")
+	game._update_route_gesture(root.get_canvas_transform() * Vector2(-550, -450))
+	_check(game.draft_route.back().distance_to(corner) < 2.0, "Continuing into closed corner cannot escape through wall")
+	game._cancel_route_gesture()
 	# Reset using a fresh scene to isolate gesture cases.
 	game.free()
 	game = load("res://scenes/main.tscn").instantiate()
