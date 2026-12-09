@@ -62,6 +62,9 @@ var operator_roster: Array[TacticalOperative] = []
 const SquadGroups = preload("res://scripts/tactical/squad_groups.gd")
 var squad_groups: SquadGroups = SquadGroups.new()
 var group_edit_mode := false
+var group_route_mode := false
+var group_route_gesture := false
+var group_route_button: Button
 var group_panel: PanelContainer
 var group_mode_button: Button
 var group_slot_choice: OptionButton
@@ -269,6 +272,11 @@ func _update_roster_hud() -> void:
 		group_recall_button.disabled = not squad_groups.slots.has(group_slot_choice.selected)
 		group_link_button.disabled = squad_groups.members.size() < 2
 		group_link_button.set_pressed_no_signal(squad_groups.linked_speed)
+		if is_instance_valid(group_route_button):
+			group_route_button.disabled = squad_groups.members.size() < 2
+			if squad_groups.members.size() < 2:
+				group_route_mode = false
+			group_route_button.set_pressed_no_signal(group_route_mode)
 
 
 func _roster_pressed(member_id: StringName) -> void:
@@ -315,6 +323,7 @@ func recall_group(slot: int) -> bool:
 	if not squad_groups.recall_slot(slot, available):
 		return false
 	group_edit_mode = false
+	group_route_mode = false
 	select_operative(squad_groups.members[0])
 	_update_group_speed_limits()
 	_update_roster_hud()
@@ -325,6 +334,7 @@ func recall_group(slot: int) -> bool:
 func clear_group_selection() -> void:
 	squad_groups.clear_selection()
 	group_edit_mode = false
+	group_route_mode = false
 	_update_group_speed_limits()
 	_update_roster_hud()
 
@@ -358,6 +368,68 @@ func _update_group_speed_limits() -> void:
 				slowest = minf(slowest, member.move_speed)
 	for member in operator_roster:
 		member.group_speed_limit = slowest if squad_groups.linked_speed and squad_groups.members.has(member.name) and is_finite(slowest) else -1.0
+
+
+func _toggle_group_route() -> void:
+	set_group_route_mode(group_route_button.button_pressed)
+
+
+func set_group_route_mode(enabled: bool) -> bool:
+	if enabled and squad_groups.members.size() < 2:
+		_update_roster_hud()
+		return false
+	_cancel_facing_selection()
+	_cancel_route_gesture()
+	group_route_mode = enabled
+	if enabled:
+		group_edit_mode = false
+		if not squad_groups.members.has(operative.name):
+			select_operative(squad_groups.members[0])
+	_update_roster_hud()
+	_update_status("GROUP ROUTE • DRAG FROM A MEMBER" if enabled else "INDIVIDUAL ROUTE EDITING")
+	return true
+
+
+func _group_route_candidates(path: Array[Vector2]) -> Dictionary:
+	if path.size() < 2 or not squad_groups.members.has(operative.name):
+		return {}
+	var result: Dictionary = {}
+	for member in operator_roster:
+		if not squad_groups.members.has(member.name):
+			continue
+		if member.floor_id != viewed_floor:
+			return {}
+		var candidate: Array[Vector2] = [member.global_position]
+		# Every game actor joins the same drawn polyline from its own position.
+		for point in path:
+			if candidate.back().distance_to(point) > 0.1:
+				var reached := route_validator.reachable_endpoint(get_world_2d().direct_space_state, candidate.back(), point)
+				if reached.distance_to(point) > 0.1:
+					return {}
+				candidate.append(point)
+		if candidate.size() < 2:
+			return {}
+		result[member.name] = candidate
+	return result if result.size() == squad_groups.members.size() else {}
+
+
+func _commit_group_route(path: Array[Vector2]) -> bool:
+	var candidates := _group_route_candidates(path)
+	if candidates.is_empty() or not is_paused:
+		_update_status("GROUP ROUTE BLOCKED • ORIGINAL PLANS KEPT")
+		return false
+	# One history snapshot for the complete edit, no partial changes.
+	_record_plan_history()
+	for member in operator_roster:
+		if not candidates.has(member.name):
+			continue
+		var points: Array[Vector2] = candidates[member.name]
+		var state = operator_plans[member.name]
+		state.capture(points, {}, true)
+		member.set_planned_route(points)
+	_reload_selected_plan()
+	_update_status("GROUP ROUTE PLANNED • PRESS PLAY")
+	return true
 
 
 func _save_current_group() -> void:
@@ -442,7 +514,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING F2"
+	title.text = "SHADOW ENTRY | PLANNING F2 + E2.1"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -825,12 +897,15 @@ func _build_group_panel(root: Control) -> void:
 	group_link_button = _make_button("LINK SPEED", _toggle_group_speed)
 	group_link_button.toggle_mode = true
 	slots_row.add_child(group_link_button)
+	group_route_button = _make_button("GROUP ROUTE", _toggle_group_route)
+	group_route_button.toggle_mode = true
+	column.add_child(group_route_button)
 	_update_roster_hud()
 
 
 func _apply_hud_handedness() -> void:
 	_place_bottom_panel(group_panel, not control_preferences.left_handed, 332.0)
-	group_panel.offset_top = -178.0
+	group_panel.offset_top = -228.0
 	group_panel.offset_bottom = -74.0
 	_place_bottom_panel(roster_panel, not control_preferences.left_handed, 220.0)
 	_place_bottom_panel(camera_panel, control_preferences.left_handed, 200.0)
@@ -1216,6 +1291,7 @@ func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
 
 
 func _cancel_route_gesture() -> void:
+	group_route_gesture = false
 	gesture_candidate = false
 	is_drawing_route = false
 	gesture_anchor_index = -2
@@ -1335,7 +1411,22 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 			break
 	if operative.floor_id != viewed_floor:
 		return
+	group_route_gesture = false
+	if group_route_mode:
+		if not squad_groups.members.has(operative.name):
+			return
+		for member in operator_roster:
+			if squad_groups.members.has(member.name) and member.floor_id != viewed_floor:
+				_update_status("GROUP ROUTE • SELECT MEMBERS ON SAME FLOOR")
+				return
+		if operative.global_position.distance_to(world_position) > 24.0 / maxf(zoom_scale, 0.01):
+			return
+		if not is_paused:
+			_on_pause_pressed()
+		group_route_gesture = true
 	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS * control_preferences.touch_tolerance / maxf(zoom_scale, 0.01), true, true)
+	if group_route_gesture:
+		anchor = {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
 	# While moving, a touch on the visible operator must start at its actual
 	# current location, not at a nearby sampled future route vertex.
 	if not is_paused and operative.route_executing and operative.global_position.distance_to(world_position) <= maxf(20.0, 21.0 / maxf(zoom_scale, 0.01)):
@@ -1418,7 +1509,7 @@ func _refresh_edit_preview(pointer_world: Vector2) -> void:
 	if near_old.is_empty() and pointer_world.distance_to(fork) > radius * 2.0:
 		edit_departed = true
 	edit_join.clear()
-	if edit_departed and draft_route.size() > gesture_prefix_size:
+	if not group_route_gesture and edit_departed and draft_route.size() > gesture_prefix_size:
 		var candidate := RouteEditor.nearest_join(planned_route, fork, edit_keep, pointer_world, radius)
 		if not candidate.is_empty():
 			var target: Vector2 = candidate["point"]
@@ -1466,6 +1557,10 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
 	if gesture_look:
+		if group_route_gesture:
+			_cancel_route_gesture()
+			_update_status("GROUP ROUTE • DRAG TO DRAW, DISABLE FOR AIM")
+			return
 		var target := _screen_to_world(screen_position)
 		var value := target if gesture_aim_mode == "look_at_point" else target - gesture_anchor_world
 		var seconds := default_look_duration if gesture_aim_mode == "look_direction" else 0.0
@@ -1480,6 +1575,10 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 			_update_status("TAP AIM TARGET")
 	elif is_drawing_route:
 		_append_route_point(_screen_to_world(screen_position), true)
+		if group_route_gesture:
+			_commit_group_route(draft_route)
+			_cancel_route_gesture()
+			return
 		var anchor := _resolve_anchor(gesture_anchor_world, gesture_actor_anchor)
 		if not anchor.is_empty() and draft_route.size() > gesture_prefix_size:
 			var prefix := _prefix_at(anchor)

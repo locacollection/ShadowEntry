@@ -1081,5 +1081,35 @@ func _run() -> void:
 	game.switch_floor(&"ground")
 	_check(window_prop.state == 2 and game.object_ids.has(&"ground:window"), "Floor switching preserves object states")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var shared_other: TacticalOperative = game.operator_roster[1]
+	_check(not game.set_group_route_mode(true), "Shared draw needs a group")
+	game.toggle_group_member(actor.name)
+	game.toggle_group_member(shared_other.name)
+	_check(game.set_group_route_mode(true), "Enable group route tool")
+	var shared_start: Vector2 = root.get_canvas_transform() * actor.global_position
+	var shared_target := actor.global_position + Vector2(160, 0)
+	var shared_screen: Vector2 = root.get_canvas_transform() * shared_target
+	game._begin_route_gesture(shared_start)
+	game._update_route_gesture(shared_screen)
+	_check(game.is_paused and game.group_route_gesture and game.is_drawing_route, "Group draw pauses and starts at selected actor")
+	game._finish_route_gesture(shared_screen)
+	var shared_a: Dictionary = game.get_operator_plan(actor.name)
+	var shared_b: Dictionary = game.get_operator_plan(shared_other.name)
+	_check(shared_a["points"].back().distance_to(shared_target) < 0.1 and shared_b["points"].back().distance_to(shared_target) < 0.1, "Single drag creates both routes with common destination")
+	_check(shared_b["points"][0] == shared_other.global_position and shared_b["points"][1] == actor.global_position, "Each route begins at own location and joins drawn line")
+	_check(game.plan_history.size() == 1 and game.is_paused, "One group history entry and no auto resume")
+	game._undo_plan()
+	_check(game.planned_route.size() == 1 and game.get_operator_plan(shared_other.name)["points"].size() == 1, "One undo restores both original plans")
+	var invalid_shared: Array[Vector2] = [actor.global_position, Vector2(-800, 120)]
+	var before_group: Dictionary = game.get_operator_plan(actor.name)
+	_check(not game._commit_group_route(invalid_shared) and game.get_operator_plan(actor.name) == before_group, "Invalid segment rejects entire group edit")
+	game.set_group_route_mode(false)
+	_check(not game.group_route_mode and game.squad_groups.members.size() == 2, "Individual editing retains group membership")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

@@ -5,9 +5,9 @@ var objects: Dictionary = {}
 func build(floors: Dictionary) -> void:
 	for floor_key in floors:
 		var floor_node: Node2D = floors[floor_key]
-		_add(floor_node, floor_key, "door", "Demo door", Vector2(-380, -200), false)
-		_add(floor_node, floor_key, "locked_door", "Locked door", Vector2(-380, -105), true)
-		_add(floor_node, floor_key, "window", "Demo window", Vector2(-380, -10), false)
+		_add(floor_node, floor_key, "door", "Demo door", Vector2(250, -250), false)
+		_add(floor_node, floor_key, "locked_door", "Locked door", Vector2(350, -250), true)
+		_add(floor_node, floor_key, "window", "Demo window", Vector2(150, -250), false)
 
 func _add(floor_node: Node2D, floor_key: StringName, key: String, label_text: String, local_position: Vector2, locked: bool) -> void:
 	var prop: Prop = Prop.new()
