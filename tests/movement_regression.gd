@@ -1133,29 +1133,29 @@ func _run() -> void:
 	# Reuse exact committed plans to test either arrival order, without changing route geometry.
 	var initial_a: Vector2 = actor.global_position
 	var initial_b: Vector2 = shared_other.global_position
-	for first in [actor, shared_other]:
+	for arrival_first in [actor, shared_other]:
 		actor.global_position = initial_a
 		shared_other.global_position = initial_b
 		actor.assign_route(joined_a["points"], joined_a["commands"])
 		shared_other.assign_route(shared_b["points"], shared_b["commands"])
-		var second: TacticalOperative = shared_other if first == actor else actor
-		first.set_execution_paused(false)
-		second.set_execution_paused(true)
+		var arrival_second: TacticalOperative = shared_other if arrival_first == actor else actor
+		arrival_first.set_execution_paused(false)
+		arrival_second.set_execution_paused(true)
 		game.is_paused = false
 		for tick in range(180):
 			await physics_frame
-			if first.waiting_code == join_code:
+			if arrival_first.waiting_code == join_code:
 				break
-		_check(first.waiting_code == join_code and first.global_position.distance_to(join_point) < 0.1, "Whichever actor arrives first stops at group join")
+		_check(arrival_first.waiting_code == join_code and arrival_first.global_position.distance_to(join_point) < 0.1, "Whichever actor arrives first stops at group join")
 		for tick in range(12):
 			await physics_frame
-		_check(first.waiting_code == join_code and first.global_position.distance_to(join_point) < 0.1, "First arrival holds while partner is en route")
-		second.set_execution_paused(false)
+		_check(arrival_first.waiting_code == join_code and arrival_first.global_position.distance_to(join_point) < 0.1, "First arrival holds while partner is en route")
+		arrival_second.set_execution_paused(false)
 		for tick in range(300):
 			await physics_frame
-			if not first.route_executing and not second.route_executing:
+			if not arrival_first.route_executing and not arrival_second.route_executing:
 				break
-		_check(first.waiting_code == -1 and second.waiting_code == -1 and first.global_position.distance_to(shared_target) < 1.0 and second.global_position.distance_to(shared_target) < 1.0, "Both automatically resume and finish shared route")
+		_check(arrival_first.waiting_code == -1 and arrival_second.waiting_code == -1 and arrival_first.global_position.distance_to(shared_target) < 1.0 and arrival_second.global_position.distance_to(shared_target) < 1.0, "Both automatically resume and finish shared route")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
