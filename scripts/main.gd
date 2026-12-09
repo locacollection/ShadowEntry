@@ -40,7 +40,11 @@ var gesture_prefix_size := 0
 var gesture_hold_time := 0.0
 var gesture_look := false
 var gesture_last_screen := Vector2.ZERO
-var context_menu: PanelContainer
+var context_menu: Control
+var context_title: Label
+var context_detail: Label
+var remove_action_button: Button
+const RADIAL_SIZE := Vector2(330, 300)
 var context_anchor_world := Vector2.ZERO
 var context_actor_anchor := false
 const HOLD_SECONDS := 0.35
@@ -121,7 +125,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C4"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C5"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -133,29 +137,60 @@ func _build_hud() -> void:
 
 	pause_button = _make_button("PAUSE", _on_pause_pressed)
 	header_row.add_child(pause_button)
-	context_menu = PanelContainer.new()
-	context_menu.name = "WaypointActions"
+	context_menu = Control.new()
+	context_menu.name = "WaypointRadialMenu"
+	context_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(context_menu)
-	var actions := VBoxContainer.new()
-	context_menu.add_child(actions)
-	actions.add_theme_constant_override("separation", 5)
-	var menu_title := Label.new()
-	menu_title.text = "WAYPOINT COMMANDS"
-	actions.add_child(menu_title)
-	var duration_label := Label.new()
-	duration_label.text = "LOOK HOLD DURATION"
-	actions.add_child(duration_label)
+	context_menu.size = RADIAL_SIZE
+	var backing := Panel.new()
+	backing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backing.position = Vector2(19, 4)
+	backing.size = Vector2(292, 292)
+	backing.add_theme_stylebox_override("panel", _panel_style(Color(0.045, 0.075, 0.068, 0.95), Color(0.43, 0.63, 0.53), 146))
+	context_menu.add_child(backing)
+	_radial_button("LOOK DIRECTION", _choose_context_command.bind("look_direction"), Vector2(103, 9), Vector2(124, 48))
+	_radial_button("FIXED FACING", _choose_context_command.bind("fixed_direction"), Vector2(215, 75), Vector2(113, 48))
+	_radial_button("SLICE THE PIE", _choose_context_command.bind("look_at_point"), Vector2(210, 184), Vector2(118, 48))
+	_radial_button("FOLLOW MOVE", _choose_context_command.bind("follow_movement"), Vector2(104, 243), Vector2(122, 48))
+	remove_action_button = _radial_button("REMOVE ACTION", _remove_context_command, Vector2(2, 184), Vector2(120, 48))
+	_radial_button("CLOSE", _cancel_facing_selection, Vector2(2, 75), Vector2(100, 48))
+	context_title = _radial_label("WAYPOINT", Vector2(101, 77), Vector2(128, 25), 16)
+	context_detail = _radial_label("NO ACTION", Vector2(91, 104), Vector2(148, 23), 12)
+	_radial_label("LOOK HOLD", Vector2(105, 134), Vector2(120, 23), 12)
 	duration_choice = OptionButton.new()
-	duration_choice.custom_minimum_size = Vector2(180, 40)
+	duration_choice.position = Vector2(108, 160)
+	duration_choice.size = Vector2(114, 40)
 	for seconds in duration_values:
 		duration_choice.add_item("%.2f s" % seconds)
 	duration_choice.select(3)
-	duration_choice.item_selected.connect(func(index: int): default_look_duration = duration_values[index])
-	actions.add_child(duration_choice)
-	for entry in [["LOOK DIRECTION", "look_direction"], ["FIXED FACING", "fixed_direction"], ["SLICE THE PIE", "look_at_point"], ["FOLLOW MOVEMENT", "follow_movement"]]:
-		actions.add_child(_make_button(entry[0], _choose_context_command.bind(entry[1])))
-	actions.add_child(_make_button("CANCEL", _cancel_facing_selection))
+	duration_choice.item_selected.connect(_on_duration_selected)
+	context_menu.add_child(duration_choice)
 	context_menu.hide()
+
+
+func _radial_button(caption: String, callback: Callable, pos: Vector2, dimensions: Vector2) -> Button:
+	var button := _make_button(caption, callback)
+	button.add_theme_font_size_override("font_size", 12)
+	button.add_theme_stylebox_override("normal", _panel_style(Color(0.12, 0.21, 0.18), Color(0.53, 0.73, 0.62), 22))
+	button.add_theme_stylebox_override("hover", _panel_style(Color(0.22, 0.35, 0.29), Color(0.69, 0.87, 0.72), 22))
+	button.add_theme_stylebox_override("pressed", _panel_style(Color(0.29, 0.43, 0.35), Color(0.82, 0.95, 0.83), 22))
+	button.position = pos
+	button.size = dimensions
+	context_menu.add_child(button)
+	return button
+
+
+func _radial_label(caption: String, pos: Vector2, dimensions: Vector2, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", font_size)
+	label.position = pos
+	label.size = dimensions
+	context_menu.add_child(label)
+	return label
 
 
 func _panel_style(fill_color: Color, border_color: Color, corner: int) -> StyleBoxFlat:
@@ -255,7 +290,7 @@ func _process(delta: float) -> void:
 		if gesture_hold_time >= HOLD_SECONDS:
 			gesture_look = true
 			_update_status("DRAG TO CHOOSE LOOK DIRECTION")
-			_refresh_waypoint_overlay()
+		_refresh_waypoint_overlay()
 
 
 func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true) -> Dictionary:
@@ -273,6 +308,18 @@ func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true
 			command_hit = {"index": idx, "point": planned_route[idx], "insert": false, "actor": false}
 	if not command_hit.is_empty():
 		return command_hit
+	var node_best := minf(radius, 7.5)
+	var node_hit: Dictionary = {}
+	if allow_actor and actor_position.distance_to(world_position) <= node_best:
+		node_best = actor_position.distance_to(world_position)
+		node_hit = {"index": 0, "point": actor_position, "insert": false, "actor": true}
+	for i in range(1, planned_route.size()):
+		var d := planned_route[i].distance_to(world_position)
+		if d < node_best:
+			node_best = d
+			node_hit = {"index": i, "point": planned_route[i], "insert": false, "actor": false}
+	if not node_hit.is_empty():
+		return node_hit
 	var best := radius
 	var found: Dictionary = {}
 	if allow_actor and actor_position.distance_to(world_position) <= radius:
@@ -329,6 +376,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	gesture_last_screen = screen_position
 	gesture_hold_time = 0.0
 	gesture_look = false
+	_refresh_waypoint_overlay()
 
 
 func _prefix_at(anchor: Dictionary) -> Array[Vector2]:
@@ -496,17 +544,76 @@ func has_open_waypoint_menu() -> bool:
 
 
 func _open_waypoint_menu(point: Vector2, actor_anchor: bool, screen_position: Vector2) -> void:
-	if _resolve_anchor(point, actor_anchor).is_empty():
+	var anchor := _resolve_anchor(point, actor_anchor)
+	if anchor.is_empty():
 		return
 	context_anchor_world = point
 	context_actor_anchor = actor_anchor
+	_update_context_details(anchor)
+	var limit := get_viewport_rect().size - RADIAL_SIZE - Vector2(8, 8)
+	context_menu.position = Vector2(clampf(screen_position.x - RADIAL_SIZE.x * 0.5, 8, maxf(8, limit.x)), clampf(screen_position.y - RADIAL_SIZE.y * 0.5, 68, maxf(68, limit.y)))
 	context_menu.show()
-	context_menu.reset_size()
-	var menu_size := context_menu.get_combined_minimum_size()
-	var limit := get_viewport_rect().size - menu_size - Vector2(8, 8)
-	context_menu.position = Vector2(clampf(screen_position.x + 12, 8, maxf(8, limit.x)), clampf(screen_position.y - 90, 68, maxf(68, limit.y)))
 	_refresh_waypoint_overlay()
 	_update_status("WAYPOINT ACTIONS")
+
+
+func _update_context_details(anchor: Dictionary) -> void:
+	var index: int = anchor["index"]
+	context_title.text = "OPERATOR" if anchor["actor"] else ("NEW POINT" if anchor["insert"] else "POINT %02d" % index)
+	var existing: Dictionary = waypoint_facing.get(index, {}) if not anchor["insert"] else {}
+	remove_action_button.disabled = existing.is_empty()
+	var chosen_duration := default_look_duration
+	if existing.is_empty():
+		context_detail.text = "NO ACTION"
+	else:
+		match str(existing["mode"]):
+			"look_direction":
+				chosen_duration = float(existing.get("duration", default_look_duration))
+				context_detail.text = "LOOK %.2fs" % chosen_duration
+			"fixed_direction":
+				context_detail.text = "FIXED FACING"
+			"look_at_point":
+				context_detail.text = "SLICE THE PIE"
+			_:
+				context_detail.text = "FOLLOW MOVE"
+	var nearest := 0
+	for i in range(duration_values.size()):
+		if absf(duration_values[i] - chosen_duration) < absf(duration_values[nearest] - chosen_duration):
+			nearest = i
+	duration_choice.select(nearest)
+
+
+func _on_duration_selected(index: int) -> void:
+	if index < 0 or index >= duration_values.size():
+		return
+	default_look_duration = duration_values[index]
+	pending_look_duration = default_look_duration
+	if not has_open_waypoint_menu():
+		return
+	var anchor := _resolve_anchor(context_anchor_world, context_actor_anchor)
+	if anchor.is_empty() or anchor["insert"]:
+		return
+	var waypoint_index: int = anchor["index"]
+	var existing: Dictionary = waypoint_facing.get(waypoint_index, {})
+	if existing.get("mode", "") == "look_direction":
+		set_waypoint_facing(waypoint_index, "look_direction", existing["value"], default_look_duration)
+		_update_context_details(anchor)
+
+
+func remove_waypoint_command(index: int) -> bool:
+	if index < 0 or index >= planned_route.size() or not waypoint_facing.has(index):
+		return false
+	waypoint_facing.erase(index)
+	_commit_current_route()
+	_refresh_waypoint_overlay()
+	return true
+
+
+func _remove_context_command() -> void:
+	var anchor := _resolve_anchor(context_anchor_world, context_actor_anchor)
+	if not anchor.is_empty() and not anchor["insert"] and remove_waypoint_command(int(anchor["index"])):
+		_cancel_facing_selection()
+		_update_status("ACTION REMOVED • ROUTE KEPT")
 
 
 func _choose_context_command(mode: String) -> void:
@@ -516,7 +623,8 @@ func _choose_context_command(mode: String) -> void:
 		_cancel_facing_selection()
 	else:
 		command_mode = mode
-		pending_look_duration = default_look_duration
+		var chosen := duration_choice.selected
+		pending_look_duration = duration_values[chosen] if chosen >= 0 and chosen < duration_values.size() else default_look_duration
 		_update_status("TAP TARGET POINT OR DIRECTION")
 	_refresh_waypoint_overlay()
 
@@ -565,15 +673,19 @@ func _handle_facing_tap(world_position: Vector2) -> void:
 
 func get_waypoint_markers() -> Array[Dictionary]:
 	var markers: Array[Dictionary] = []
-	var points := draft_route if is_drawing_route else planned_route
 	var keys := waypoint_facing.keys()
 	keys.sort()
 	for key in keys:
 		var index := int(key)
-		if index < 0 or index >= points.size() or (is_drawing_route and index > maxi(0, gesture_anchor_index)):
+		if index < 0 or index >= planned_route.size():
 			continue
+		var origin: Vector2 = planned_route[index]
+		var display_index := index
+		if is_drawing_route:
+			display_index = draft_route.find(origin)
+			if display_index < 0 or display_index >= gesture_prefix_size:
+				continue
 		var cmd: Dictionary = waypoint_facing[key]
-		var origin: Vector2 = points[index]
 		var value: Vector2 = cmd["value"]
 		var mode := str(cmd["mode"])
 		var target := origin
@@ -581,8 +693,19 @@ func get_waypoint_markers() -> Array[Dictionary]:
 			target = value
 		elif mode != "follow_movement":
 			target = origin + value.normalized() * 70.0
-		markers.append({"index": index, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration))})
+		markers.append({"index": index, "display_index": display_index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration))})
 	return markers
+
+
+func get_node_hud() -> Array[Dictionary]:
+	var points := draft_route if is_drawing_route else planned_route
+	var modes: Dictionary = {}
+	for marker in get_waypoint_markers():
+		modes[int(marker["display_index"])] = marker["mode"]
+	var nodes: Array[Dictionary] = []
+	for i in range(1, points.size()):
+		nodes.append({"index": i, "origin": points[i], "mode": str(modes.get(i, "")), "endpoint": i == points.size() - 1})
+	return nodes
 
 
 func _refresh_waypoint_overlay() -> void:
@@ -591,11 +714,15 @@ func _refresh_waypoint_overlay() -> void:
 	var points := draft_route if is_drawing_route else planned_route
 	var preview: Dictionary = {}
 	if gesture_look:
-		preview = {"origin": gesture_anchor_world, "target": _screen_to_world(gesture_last_screen), "mode": "look_direction", "duration": default_look_duration}
+		var target := _screen_to_world(gesture_last_screen)
+		preview = {"origin": gesture_anchor_world, "target": target, "mode": "look_direction", "duration": default_look_duration, "distance_m": gesture_anchor_world.distance_to(target) / TacticalOperative.WORLD_PIXELS_PER_METER}
 	var selected_anchor: Dictionary = {}
 	if has_open_waypoint_menu() or not command_mode.is_empty():
 		selected_anchor = _resolve_anchor(context_anchor_world, context_actor_anchor)
-	waypoint_overlay.set_display(points, get_waypoint_markers(), preview, selected_anchor)
+	var hold_feedback: Dictionary = {}
+	if gesture_candidate and not is_drawing_route:
+		hold_feedback = {"point": gesture_anchor_world, "progress": clampf(gesture_hold_time / HOLD_SECONDS, 0.0, 1.0), "ready": gesture_look}
+	waypoint_overlay.set_display(points, get_waypoint_markers(), preview, selected_anchor, hold_feedback, get_node_hud())
 
 
 func _update_status(message: String) -> void:

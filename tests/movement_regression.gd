@@ -275,6 +275,49 @@ func _run() -> void:
 		_check(game.waypoint_overlay.z_index > game.route_line.z_index and game.waypoint_overlay.markers.size() == 3, "Markers render above route and floor")
 		var hit: Dictionary = game._anchor_at(path[2] + Vector2(3, 2), 38.0)
 		_check(hit.get("index", -1) == 2 and not hit.get("insert", true), "Tap near command selects existing waypoint")
+	# C5: visible path vertices, ordered command badges, contextual editing, hold feedback.
+	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	path = [start, start + Vector2(45, 0), start + Vector2(90, 0), start + Vector2(135, 0), start + Vector2(180, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	game.set_waypoint_facing(1, "look_direction", Vector2.UP, 1.0)
+	game.set_waypoint_facing(3, "fixed_direction", Vector2.DOWN)
+	var c5_supported: bool = game.has_method("get_node_hud") and game.has_method("remove_waypoint_command")
+	_check(c5_supported, "Node HUD and contextual command editing APIs exist")
+	if c5_supported:
+		var nodes: Array = game.call("get_node_hud")
+		_check(nodes.size() == 4 and nodes[0]["mode"] == "look_direction" and nodes[1]["mode"] == "" and nodes[3]["endpoint"], "All route nodes have distinct HUD records")
+		var ordered: Array = game.get_waypoint_markers()
+		_check(ordered.size() == 2 and ordered[0]["sequence"] == 1 and ordered[1]["sequence"] == 2, "Assigned action badges are numbered in execution order")
+		a = root.get_canvas_transform() * path[1]
+		game._unhandled_input(_touch(0, a, true))
+		game._process(0.12)
+		_check(game.waypoint_overlay.hold_feedback.get("progress", 0.0) > 0.0 and game.waypoint_overlay.hold_feedback.get("progress", 1.0) < 1.0, "Hold ring reports partial progress")
+		game._process(0.4)
+		b = root.get_canvas_transform() * (path[1] + Vector2(0, -96))
+		game._unhandled_input(_drag(0, b))
+		_check(game.waypoint_overlay.preview.get("origin") == path[1] and game.waypoint_overlay.preview.get("target", Vector2.ZERO).distance_to(path[1] + Vector2(0, -96)) < 0.1, "Long press previews the intended waypoint direction")
+		var cancel := _touch(0, b, false)
+		cancel.canceled = true
+		game._unhandled_input(cancel)
+		_check(game.waypoint_overlay.hold_feedback.is_empty() and game.waypoint_overlay.preview.is_empty() and game.waypoint_facing.size() == 2, "Canceled hold clears preview without changing commands")
+		a = root.get_canvas_transform() * path[1]
+		game._unhandled_input(_touch(0, a, true))
+		game._unhandled_input(_touch(0, a, false))
+		_check(game.has_open_waypoint_menu() and game.context_menu.name == "WaypointRadialMenu", "Waypoint tap opens radial action HUD")
+		_check(game.call("remove_waypoint_command", 1) and game.planned_route == path and game.waypoint_facing.size() == 1, "Removing action preserves route geometry")
+		_check(game.get_waypoint_markers()[0]["sequence"] == 1, "Remaining commands renumber after removal")
+	else:
+		_check(false, "All route nodes have distinct HUD records")
+		_check(false, "Assigned action badges are numbered in execution order")
+		_check(false, "Hold ring reports partial progress")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
