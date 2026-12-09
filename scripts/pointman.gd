@@ -17,7 +17,7 @@ extends CharacterBody2D
 var aim_direction: Vector2 = Vector2.RIGHT
 var movement_input: Vector2 = Vector2.ZERO
 var animation_clock: float = 0.0
-var is_selected: bool = true
+var is_selected: bool = false
 
 
 func _ready() -> void:
