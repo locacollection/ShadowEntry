@@ -281,8 +281,66 @@ func set_slice_pie_enabled(enabled: bool) -> void:
 	queue_redraw()
 
 
+# Active focus belongs to the executor, never to the remaining waypoint list.
+# Keep the desired world target and the actual interpolated facing distinct.
+func get_active_focus_indicator() -> Dictionary:
+	if facing_mode not in ["look_at_point", "fixed_direction", "look_direction"]:
+		return {}
+	var direction := facing_direction.normalized()
+	var origin := global_position
+	var target := facing_value if facing_mode == "look_at_point" else origin + facing_value.normalized() * 96.0
+	return {"mode": facing_mode, "origin": origin, "target": target,
+		"actual_direction": direction, "actual_tip": origin + direction * 76.0,
+		"selected": selected, "hold_remaining": look_hold_remaining}
+
+
+func _draw_active_focus(focus: Dictionary) -> void:
+	var target_world: Vector2 = focus["target"]
+	var target := to_local(target_world)
+	var actual_tip_world: Vector2 = focus["actual_tip"]
+	var actual_tip := to_local(actual_tip_world)
+	var direction := actual_tip.normalized()
+	var mode: String = focus["mode"]
+	var color := Color(0.83, 0.74, 1.0, 1.0)
+	var caption := "PIE • ACTIVE"
+	if mode == "fixed_direction":
+		color = Color(0.47, 0.90, 0.80, 1.0)
+		caption = "FIXED • ACTIVE"
+	elif mode == "look_direction":
+		color = Color(0.99, 0.83, 0.46, 1.0)
+		caption = "HOLD • ACTIVE" if _is_stationary_look() else "LOOK • ACTIVE"
+	var ink := Color(0.08, 0.13, 0.12, 0.95)
+	if not selected:
+		color.a = 0.65
+		ink.a = 0.70
+	var target_distance := target.length()
+	# Dashed line tracks the commanded world point; its start follows the actor.
+	if target_distance > 21.0:
+		var line_start := target.normalized() * 20.0
+		draw_dashed_line(line_start, target, ink, 4.5, 8.0, true)
+		draw_dashed_line(line_start, target, color, 2.0, 8.0, true)
+	if mode == "look_at_point":
+		draw_circle(target, 8.5, ink, true, -1, true)
+		draw_arc(target, 7.0, 0.0, TAU, 24, color, 2.0, true)
+		draw_line(target - Vector2(11, 0), target + Vector2(11, 0), color, 1.5, true)
+		draw_line(target - Vector2(0, 11), target + Vector2(0, 11), color, 1.5, true)
+	# Solid short arrow shows actual current facing, including smooth rotation.
+	var heading_color := Color(0.98, 0.96, 0.86, color.a)
+	if direction.length_squared() > 0.000001:
+		draw_line(direction * 22.0, actual_tip, ink, 5.0, true)
+		draw_line(direction * 22.0, actual_tip, heading_color, 2.5, true)
+		draw_colored_polygon(PackedVector2Array([actual_tip, actual_tip - direction.rotated(0.55) * 11.0, actual_tip - direction.rotated(-0.55) * 11.0]), heading_color)
+	if selected:
+		var font := ThemeDB.fallback_font
+		var label_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var label_pos := Vector2(-label_width * 0.5 - 6.0, 27.0)
+		draw_rect(Rect2(label_pos, Vector2(label_width + 12.0, 21.0)), ink)
+		draw_string(font, label_pos + Vector2(6, 15), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+
+
 func _draw() -> void:
 	var direction := facing_direction.normalized()
+	var active_focus := get_active_focus_indicator()
 	var angle := direction.angle()
 	# A direction-only overlay, not an enemy visibility calculation.
 	var cone_color := Color(0.90, 0.78, 0.42, 0.16)
@@ -297,12 +355,15 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, radius, angle - half_angle, angle + half_angle, 24, outline, 1.0, true)
 		draw_line(Vector2.ZERO, fan[1], outline, 1.0, true)
 		draw_line(Vector2.ZERO, fan[fan.size() - 1], outline, 1.0, true)
-		draw_line(direction * 20.0, direction * 96.0, Color(0.94, 0.84, 0.55, 0.45), 1.0, true)
+		if active_focus.is_empty():
+			draw_line(direction * 20.0, direction * 96.0, Color(0.94, 0.84, 0.55, 0.45), 1.0, true)
 		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
 	draw_circle(Vector2(2, 4), 14.0, Color(0.0, 0.0, 0.0, 0.30))
 	draw_set_transform(Vector2.ZERO, angle, Vector2.ONE)
 	draw_style_body()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not active_focus.is_empty():
+		_draw_active_focus(active_focus)
 	if facing_mode == "look_direction" and look_arrived and look_hold_total > 0.0:
 		draw_arc(Vector2.ZERO, 24.0, -PI * 0.5, -PI * 0.5 + TAU * look_hold_remaining / look_hold_total, 32, Color(1.0, 0.80, 0.37), 3.0, true)
 		draw_string(ThemeDB.fallback_font, Vector2(-16, -30), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))

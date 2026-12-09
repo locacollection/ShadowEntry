@@ -478,5 +478,53 @@ func _run() -> void:
 		await physics_frame
 	_check(first.global_position.distance_to(first_path.back()) < 1.0 and second.global_position.distance_to(second_path.back()) < 1.0, "Both operators reach independent destinations")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	path = [start, start + Vector2(55, 0), start + Vector2(190, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	var focus_target := start + Vector2(90, -105)
+	game.set_waypoint_facing(1, "look_at_point", focus_target)
+	_check(actor.get_active_focus_indicator().is_empty() and game.get_waypoint_markers().size() == 1, "Future point command is planned, not active")
+	game._on_pause_pressed()
+	for i in range(120):
+		if actor.facing_mode == "look_at_point":
+			break
+		await physics_frame
+	var focus: Dictionary = actor.get_active_focus_indicator()
+	_check(game.get_waypoint_markers().is_empty() and focus.get("mode") == "look_at_point", "Consumed waypoint retains active focus indicator")
+	_check(focus.get("origin") == actor.global_position and focus.get("target") == focus_target, "Runtime focus connects operator to original world target")
+	var previous_focus_origin: Vector2 = actor.global_position
+	for i in range(18):
+		await physics_frame
+	focus = actor.get_active_focus_indicator()
+	_check(actor.global_position.distance_to(previous_focus_origin) > 20.0 and focus.get("origin") == actor.global_position and focus.get("target") == focus_target, "Active target line follows moving operator")
+	var actual_tip: Vector2 = focus.get("actual_tip", Vector2.ZERO)
+	_check((actual_tip - actor.global_position).normalized().dot(actor.facing_direction) > 0.9999, "Solid focus arrow reflects actual interpolated facing")
+	game.select_operative(game.operator_roster[1].name)
+	focus = actor.get_active_focus_indicator()
+	_check(not focus.is_empty() and not focus.get("selected", true) and focus.get("target") == focus_target, "Inactive operator keeps dim runtime focus")
+	game._on_pause_pressed()
+	var frozen_focus: Dictionary = actor.get_active_focus_indicator()
+	for i in range(12):
+		await physics_frame
+	_check(actor.get_active_focus_indicator() == frozen_focus, "Pause preserves active focus and heading")
+	game._on_pause_pressed()
+	for i in range(240):
+		if not actor.route_executing:
+			break
+		await physics_frame
+	_check(not actor.route_executing and actor.get_active_focus_indicator().get("target") == focus_target, "Persistent point focus survives route completion")
+	var actor_only: Array[Vector2] = [actor.global_position]
+	actor.assign_route(actor_only, {0: {"mode": "fixed_direction", "value": Vector2.DOWN, "duration": 0.0}})
+	_check(actor.get_active_focus_indicator().get("mode") == "fixed_direction", "New command replaces runtime focus")
+	actor.assign_route(actor_only, {0: {"mode": "follow_movement", "value": Vector2.ZERO, "duration": 0.0}})
+	_check(actor.get_active_focus_indicator().is_empty(), "Follow movement clears previous focus indicator")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
