@@ -47,6 +47,16 @@ var target_tap_start := Vector2.ZERO
 var mouse_camera_pan := false
 var mouse_pan_previous := Vector2.ZERO
 var operator_roster: Array[TacticalOperative] = []
+const SquadGroups = preload("res://scripts/tactical/squad_groups.gd")
+var squad_groups: SquadGroups = SquadGroups.new()
+var group_edit_mode := false
+var group_panel: PanelContainer
+var group_mode_button: Button
+var group_slot_choice: OptionButton
+var group_save_button: Button
+var group_recall_button: Button
+var group_link_button: Button
+var group_label: Label
 var operator_plans: Dictionary = {}
 var operator_buttons: Dictionary = {}
 const OperatorPlan = preload("res://scripts/tactical/operator_plan.gd")
@@ -226,9 +236,120 @@ func _refresh_inactive_plan(member: TacticalOperative) -> void:
 
 func _update_roster_hud() -> void:
 	for member in operator_roster:
+		member.group_selected = squad_groups.members.has(member.name)
+		member.queue_redraw()
 		if operator_buttons.has(member.name):
 			var button: Button = operator_buttons[member.name]
-			button.set_pressed_no_signal(member == operative)
+			button.set_pressed_no_signal(member.group_selected if group_edit_mode else member == operative)
+			button.text = str(member.name) + (" +" if member.group_selected else "")
+	if is_instance_valid(group_label):
+		group_label.text = "GROUP %d/4" % squad_groups.members.size()
+		group_mode_button.set_pressed_no_signal(group_edit_mode)
+		group_save_button.disabled = squad_groups.members.size() < 2
+		group_recall_button.disabled = not squad_groups.slots.has(group_slot_choice.selected)
+		group_link_button.disabled = squad_groups.members.size() < 2
+		group_link_button.set_pressed_no_signal(squad_groups.linked_speed)
+
+
+func _roster_pressed(member_id: StringName) -> void:
+	if group_edit_mode:
+		toggle_group_member(member_id)
+	else:
+		select_operative(member_id)
+
+
+func toggle_group_member(member_id: StringName) -> bool:
+	if not operator_plans.has(member_id):
+		return false
+	if not squad_groups.toggle(member_id):
+		_update_status("GROUP LIMIT • FOUR MEMBERS")
+		_update_roster_hud()
+		return false
+	_update_group_speed_limits()
+	_update_roster_hud()
+	return true
+
+
+func _toggle_group_edit() -> void:
+	_cancel_facing_selection()
+	_cancel_route_gesture()
+	group_edit_mode = not group_edit_mode
+	if group_edit_mode and squad_groups.members.is_empty():
+		squad_groups.toggle(operative.name)
+	_update_roster_hud()
+	_update_status("TAP ROSTER TO EDIT GROUP" if group_edit_mode else "INDIVIDUAL ROUTE EDITING")
+
+
+func save_group(slot: int) -> bool:
+	var saved := squad_groups.save_slot(slot)
+	_update_roster_hud()
+	if saved:
+		_update_status("GROUP %d SAVED" % (slot + 1))
+	return saved
+
+
+func recall_group(slot: int) -> bool:
+	var available: Array[StringName] = []
+	for member in operator_roster:
+		available.append(member.name)
+	if not squad_groups.recall_slot(slot, available):
+		return false
+	group_edit_mode = false
+	select_operative(squad_groups.members[0])
+	_update_group_speed_limits()
+	_update_roster_hud()
+	_update_status("GROUP %d SELECTED" % (slot + 1))
+	return true
+
+
+func clear_group_selection() -> void:
+	squad_groups.clear_selection()
+	group_edit_mode = false
+	_update_group_speed_limits()
+	_update_roster_hud()
+
+
+func cycle_operative() -> void:
+	var candidates: Array[StringName] = squad_groups.members.duplicate()
+	if candidates.is_empty():
+		for member in operator_roster:
+			candidates.append(member.name)
+	if candidates.is_empty():
+		return
+	var index := candidates.find(operative.name)
+	select_operative(candidates[(index + 1) % candidates.size()])
+
+
+func set_group_speed_link(enabled: bool) -> bool:
+	if enabled and squad_groups.members.size() < 2:
+		return false
+	squad_groups.linked_speed = enabled
+	_update_group_speed_limits()
+	_update_roster_hud()
+	return true
+
+
+func _update_group_speed_limits() -> void:
+	# Game animation/movement rate cap only. It never creates or changes routes.
+	var slowest := INF
+	if squad_groups.linked_speed:
+		for member in operator_roster:
+			if squad_groups.members.has(member.name):
+				slowest = minf(slowest, member.move_speed)
+	for member in operator_roster:
+		member.group_speed_limit = slowest if squad_groups.linked_speed and squad_groups.members.has(member.name) and is_finite(slowest) else -1.0
+
+
+func _save_current_group() -> void:
+	save_group(group_slot_choice.selected)
+
+
+func _recall_current_group() -> void:
+	recall_group(group_slot_choice.selected)
+
+
+func _toggle_group_speed() -> void:
+	set_group_speed_link(group_link_button.button_pressed)
 
 
 func _create_route_line() -> void:
@@ -301,7 +422,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING E1"
+	title.text = "SHADOW ENTRY | PLANNING E2"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -365,7 +486,7 @@ func _build_hud() -> void:
 	var roster_row := HBoxContainer.new()
 	roster_panel.add_child(roster_row)
 	for member in operator_roster:
-		var button := _make_button(str(member.name), select_operative.bind(member.name))
+		var button := _make_button(str(member.name), _roster_pressed.bind(member.name))
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		roster_row.add_child(button)
@@ -386,6 +507,7 @@ func _build_hud() -> void:
 	var reset_button := _make_button("RESET", _reset_camera)
 	camera_row.add_child(reset_button)
 	_build_controls_panel(root)
+	_build_group_panel(root)
 	_apply_hud_handedness()
 	context_menu = Control.new()
 	context_menu.name = "WaypointRadialMenu"
@@ -515,13 +637,51 @@ func _place_bottom_panel(panel: PanelContainer, on_left: bool, panel_width: floa
 	panel.offset_bottom = -12.0
 
 
+func _build_group_panel(root: Control) -> void:
+	group_panel = PanelContainer.new()
+	group_panel.name = "SquadGroups"
+	root.add_child(group_panel)
+	var column := VBoxContainer.new()
+	group_panel.add_child(column)
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	group_label = Label.new()
+	group_label.text = "GROUP 0/4"
+	row.add_child(group_label)
+	group_mode_button = _make_button("MULTI", _toggle_group_edit)
+	group_mode_button.toggle_mode = true
+	row.add_child(group_mode_button)
+	row.add_child(_make_button("NEXT", cycle_operative))
+	row.add_child(_make_button("CLEAR", clear_group_selection))
+	var slots_row := HBoxContainer.new()
+	column.add_child(slots_row)
+	group_slot_choice = OptionButton.new()
+	for slot in range(SquadGroups.SLOT_COUNT):
+		group_slot_choice.add_item("G%d" % (slot + 1))
+	group_slot_choice.select(0)
+	group_slot_choice.item_selected.connect(func(_index: int): _update_roster_hud())
+	slots_row.add_child(group_slot_choice)
+	group_save_button = _make_button("SAVE", _save_current_group)
+	slots_row.add_child(group_save_button)
+	group_recall_button = _make_button("LOAD", _recall_current_group)
+	slots_row.add_child(group_recall_button)
+	group_link_button = _make_button("LINK SPEED", _toggle_group_speed)
+	group_link_button.toggle_mode = true
+	slots_row.add_child(group_link_button)
+	_update_roster_hud()
+
+
 func _apply_hud_handedness() -> void:
+	_place_bottom_panel(group_panel, not control_preferences.left_handed, 332.0)
+	group_panel.offset_top = -178.0
+	group_panel.offset_bottom = -74.0
 	_place_bottom_panel(roster_panel, not control_preferences.left_handed, 220.0)
 	_place_bottom_panel(camera_panel, control_preferences.left_handed, 200.0)
 	planning_row.move_child(pause_button, 0 if control_preferences.left_handed else -1)
 
 
 func _physics_process(delta: float) -> void:
+	_update_group_speed_limits()
 	_update_auto_gates()
 	_refresh_gate_hud()
 	if is_paused:

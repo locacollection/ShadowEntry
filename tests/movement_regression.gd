@@ -945,5 +945,47 @@ func _run() -> void:
 		await physics_frame
 	_check(actor.waiting_code == -1 and sync_other.waiting_code == -1 and actor.global_position.distance_to(sync_first_path.back()) < 1.0 and sync_other.global_position.distance_to(sync_other_path.back()) < 1.0, "Auto sync releases both after all arrive")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var group_other: TacticalOperative = game.operator_roster[1]
+	_check(not game.set_group_speed_link(true) and not game.save_group(0), "Group needs at least two members")
+	game._toggle_group_edit()
+	_check(game.squad_groups.members.has(actor.name), "Multi selection starts with current actor")
+	game._roster_pressed(group_other.name)
+	_check(game.squad_groups.members.size() == 2 and actor.group_selected and group_other.group_selected and game.operative == actor, "Roster multi select preserves primary editor")
+	_check(game.save_group(0) and game.squad_groups.slots[0].size() == 2, "Save reusable group")
+	game.clear_group_selection()
+	_check(game.squad_groups.members.is_empty() and not actor.group_selected and not group_other.group_selected, "Clear selection retains saved group")
+	_check(game.recall_group(0) and game.squad_groups.members.size() == 2 and not game.group_edit_mode, "Recall saved group")
+	game.cycle_operative()
+	_check(game.operative == group_other and game.squad_groups.members.size() == 2, "Cycle primary operator within group")
+	game.cycle_operative()
+	_check(game.operative == actor, "Cycle wraps to first member")
+	game._on_pause_pressed()
+	var group_a_path: Array[Vector2] = [actor.global_position, actor.global_position + Vector2(210, 0)]
+	var group_b_path: Array[Vector2] = [group_other.global_position, group_other.global_position + Vector2(210, 0)]
+	game.planned_route = group_a_path.duplicate()
+	game._commit_current_route()
+	game.select_operative(group_other.name)
+	game.planned_route = group_b_path.duplicate()
+	game._commit_current_route()
+	actor.move_speed = 150.0
+	group_other.move_speed = 80.0
+	_check(game.set_group_speed_link(true) and actor.effective_move_speed() == 80.0 and group_other.effective_move_speed() == 80.0, "Link caps game movement to lowest group speed")
+	_check(game.get_operator_plan(actor.name)["points"] == group_a_path and game.get_operator_plan(group_other.name)["points"] == group_b_path, "Link never rewrites independent routes")
+	game._on_pause_pressed()
+	for i in range(40):
+		await physics_frame
+	_check(actor.travel_speed <= 80.01 and group_other.travel_speed <= 80.01 and actor.global_position.distance_to(group_a_path[0]) > 20.0, "Linked speed applies during simulated motion")
+	game.clear_group_selection()
+	_check(actor.effective_move_speed() == 150.0 and group_other.effective_move_speed() == 80.0 and not game.squad_groups.linked_speed, "Unlink restores original speeds")
+	var model = load("res://scripts/tactical/squad_groups.gd").new()
+	for i in range(4):
+		model.toggle(StringName("Test%d" % i))
+	_check(not model.toggle(&"Test4") and model.members.size() == 4, "Selection model enforces four-member maximum")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

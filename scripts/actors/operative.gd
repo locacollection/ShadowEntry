@@ -18,6 +18,8 @@ const REFERENCE_FOV_DEGREES := 90.0
 var facing_direction: Vector2 = Vector2.RIGHT
 var facing_locked := false
 var selected := true
+var group_selected := false
+var group_speed_limit := -1.0
 var execution_paused := false
 var slice_pie_enabled := false
 var planned_route: Array[Vector2] = []
@@ -89,12 +91,16 @@ func _remaining_distance() -> float:
 	return distance
 
 
+func effective_move_speed() -> float:
+	return minf(move_speed, group_speed_limit) if group_speed_limit >= 0.0 else move_speed
+
+
 func _follow_route(delta: float) -> void:
 	if route_index >= active_route.size():
 		_complete_route()
 		return
 	var remaining := _remaining_distance()
-	var desired_speed := minf(move_speed, sqrt(2.0 * deceleration * remaining))
+	var desired_speed := minf(effective_move_speed(), sqrt(2.0 * deceleration * remaining))
 	travel_speed = move_toward(travel_speed, desired_speed, (acceleration if desired_speed > travel_speed else deceleration) * delta)
 	var budget := travel_speed * delta
 	var direction := Vector2.ZERO
@@ -409,6 +415,8 @@ func _draw() -> void:
 		if active_focus.is_empty():
 			draw_line(direction * 20.0, direction * 96.0, Color(0.94, 0.84, 0.55, 0.45), 1.0, true)
 		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
+	if group_selected:
+		draw_arc(Vector2.ZERO, 23.0, 0.0, TAU, 40, Color(0.59, 0.76, 1.0, 0.85), 1.8, true)
 	draw_circle(Vector2(2, 4), 14.0, Color(0.0, 0.0, 0.0, 0.30))
 	draw_set_transform(Vector2.ZERO, angle, Vector2.ONE)
 	draw_style_body()
