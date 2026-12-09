@@ -987,5 +987,60 @@ func _run() -> void:
 		model.toggle(StringName("Test%d" % i))
 	_check(not model.toggle(&"Test4") and model.members.size() == 4, "Selection model enforces four-member maximum")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var floor_other: TacticalOperative = game.operator_roster[1]
+	_check(game.floor_registry.floors.size() == 2 and actor.floor_id == &"ground", "Two independent registered game floors")
+	var upper_origin: Vector2 = game.floor_registry.origin(&"upper")
+	var ground_origin: Vector2 = game.floor_registry.origin(&"ground")
+	var camera_local: Vector2 = game.map_camera.global_position - ground_origin
+	_check(game.switch_floor(&"upper") and game.map_camera.global_position.distance_to(upper_origin + camera_local) < 0.1 and not actor.visible and not game.route_line.visible, "Floor selector changes view without moving actors")
+	var position_before := actor.global_position
+	game._begin_route_gesture(Vector2(640, 360))
+	_check(not game.gesture_candidate and actor.global_position == position_before, "Cannot edit off-floor actor by touching empty floor")
+	game.select_operative(actor.name)
+	_check(game.viewed_floor == &"ground" and actor.visible and game.route_line.visible, "Roster selection returns to actor floor")
+	var stair: Vector2 = ground_origin + game.floor_registry.STAIRS_LOCAL
+	actor.global_position = stair + Vector2(0, 80)
+	game._on_pause_pressed()
+	var walk_through: Array[Vector2] = [actor.global_position, stair, stair + Vector2(50, 0)]
+	game.planned_route = walk_through.duplicate()
+	game._commit_current_route()
+	game._on_pause_pressed()
+	for i in range(180):
+		if not actor.route_executing:
+			break
+		await physics_frame
+	_check(actor.floor_id == &"ground" and actor.global_position.distance_to(walk_through.back()) < 1.0, "Intermediate stair point does not change floor")
+	game._on_pause_pressed()
+	var stair_path: Array[Vector2] = [actor.global_position, stair]
+	game.planned_route = stair_path.duplicate()
+	game._commit_current_route()
+	_check(actor.floor_id == &"ground", "Planning stair endpoint does not transfer before Play")
+	game._on_pause_pressed()
+	for i in range(180):
+		if actor.floor_id == &"upper":
+			break
+		await physics_frame
+	_check(actor.floor_id == &"upper" and actor.global_position.distance_to(upper_origin + game.floor_registry.LANDING_LOCAL) < 0.1, "Completed stairs route transfers to destination landing")
+	_check(game.viewed_floor == &"upper" and floor_other.floor_id == &"ground" and not floor_other.visible, "Selected transfer follows floor while other actor stays")
+	_check(game.get_operator_plan(actor.name)["floor_id"] == &"upper" and game.planned_route.is_empty(), "Transferred plan owns correct floor and clears completed route")
+	game.select_operative(floor_other.name)
+	_check(game.viewed_floor == &"ground" and floor_other.visible and not actor.visible, "Select other floor actor switches view")
+	game.select_operative(actor.name)
+	game._on_pause_pressed()
+	var return_path: Array[Vector2] = [actor.global_position, upper_origin + game.floor_registry.STAIRS_LOCAL]
+	game.planned_route = return_path.duplicate()
+	game._commit_current_route()
+	game._on_pause_pressed()
+	for i in range(180):
+		if actor.floor_id == &"ground":
+			break
+		await physics_frame
+	_check(actor.floor_id == &"ground" and game.viewed_floor == &"ground" and actor.global_position.distance_to(ground_origin + game.floor_registry.LANDING_LOCAL) < 0.1, "Return stair transfers back without bouncing")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

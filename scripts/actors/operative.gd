@@ -18,6 +18,7 @@ const REFERENCE_FOV_DEGREES := 90.0
 var facing_direction: Vector2 = Vector2.RIGHT
 var facing_locked := false
 var selected := true
+var floor_id: StringName = &"ground"
 var group_selected := false
 var group_speed_limit := -1.0
 var execution_paused := false
