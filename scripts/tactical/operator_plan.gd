@@ -1,0 +1,14 @@
+extends RefCounted
+# A mission-local plan is owned by one stable operator ID. The selected HUD
+# is just an editor; switching selection does not change any actor's executor.
+var operator_id: StringName
+var points: Array[Vector2] = []
+var commands: Dictionary = {}
+var dirty := true
+var inactive_line: Line2D
+
+
+func capture(route: Array[Vector2], actions: Dictionary, needs_assignment: bool) -> void:
+	points = route.duplicate()
+	commands = actions.duplicate(true)
+	dirty = needs_assignment
