@@ -21,6 +21,10 @@ var selected := true
 var floor_id: StringName = &"ground"
 var group_selected := false
 var group_speed_limit := -1.0
+# Screen-space game body clearance: collision diameter is 24 world units.
+const GROUP_BODY_SPACING := 34.0
+var group_route_ids: Array[int] = []
+var group_route_destination := Vector2.ZERO
 var execution_paused := false
 var slice_pie_enabled := false
 var planned_route: Array[Vector2] = []
@@ -96,6 +100,82 @@ func effective_move_speed() -> float:
 	return minf(move_speed, group_speed_limit) if group_speed_limit >= 0.0 else move_speed
 
 
+func _collect_group_ids(action: Dictionary) -> void:
+	if action.get("mode", "") == "group_sync":
+		var code := int(action["value"].x)
+		if not group_route_ids.has(code):
+			group_route_ids.append(code)
+	for queued in action.get("queued", []):
+		if queued is Dictionary:
+			_collect_group_ids(queued)
+
+
+func _spacing_limit(direction: Vector2, distance: float) -> Dictionary:
+	var limit := distance
+	var blocker: TacticalOperative = null
+	if group_route_ids.is_empty():
+		return {"distance": limit, "peer": blocker}
+	for node in get_parent().get_children():
+		if node == self or not node is TacticalOperative:
+			continue
+		var peer := node as TacticalOperative
+		if peer.floor_id != floor_id:
+			continue
+		var linked := false
+		for code in group_route_ids:
+			if peer.group_route_ids.has(code) and (peer.waiting_code == code or (not has_pending_gate(code) and not peer.has_pending_gate(code))):
+				linked = true
+				break
+		if not linked:
+			continue
+		# Continuous body clearance along this actual movement segment.
+		var offset := peer.global_position - global_position
+		var along := offset.dot(direction)
+		if along <= 0.00001:
+			continue
+		var lateral_sq := maxf(0.0, offset.length_squared() - along * along)
+		var radius_sq := GROUP_BODY_SPACING * GROUP_BODY_SPACING
+		if lateral_sq >= radius_sq:
+			continue
+		var entry := maxf(0.0, along - sqrt(radius_sq - lateral_sq))
+		if entry < limit:
+			limit = entry
+			blocker = peer
+	return {"distance": limit, "peer": blocker}
+
+
+func _try_spaced_arrival(peer: TacticalOperative) -> bool:
+	if peer == null:
+		return false
+	# Count a connected character waiting immediately behind the occupied
+	# join as arrived, but retain the remaining geometric path for movement.
+	if peer.waiting_code >= 8 and group_route_ids.has(peer.waiting_code):
+		var walked := 0.0
+		var previous := global_position
+		for i in range(route_index, active_route.size()):
+			walked += previous.distance_to(active_route[i])
+			previous = active_route[i]
+			if walked > GROUP_BODY_SPACING * 2.0:
+				break
+			var action: Dictionary = active_facing_commands.get(i, {})
+			if action.get("mode", "") == "group_sync" and int(action["value"].x) == peer.waiting_code:
+				_activate_waypoint(i)
+				return true
+			if not action.is_empty():
+				break
+	# A completed peer occupies the common endpoint. Stop behind it,
+	# preserving any remaining personal endpoint command.
+	if not peer.route_executing and peer.waiting_code < 0 and peer.group_route_destination.distance_to(group_route_destination) < 0.1 and _remaining_distance() <= GROUP_BODY_SPACING * float(get_parent().get_child_count()):
+		for i in range(route_index, active_route.size() - 1):
+			if active_facing_commands.has(i):
+				return false
+		var last := active_route.size() - 1
+		_activate_waypoint(last)
+		route_index = active_route.size()
+		return true
+	return false
+
+
 func _follow_route(delta: float) -> void:
 	if route_index >= active_route.size():
 		_complete_route()
@@ -120,8 +200,11 @@ func _follow_route(delta: float) -> void:
 		if budget <= 0.00001:
 			break
 		direction = offset / distance
-		var step := minf(budget, distance)
-		var collision := move_and_collide(direction * step)
+		var requested := minf(budget, distance)
+		var spacing := _spacing_limit(direction, requested)
+		var step: float = spacing["distance"]
+		var spacing_blocked := spacing["peer"] != null
+		var collision := move_and_collide(direction * step) if step > 0.00001 else null
 		if collision != null:
 			route_executing = false
 			travel_speed = 0.0
@@ -129,6 +212,12 @@ func _follow_route(delta: float) -> void:
 			route_progress.emit(_remaining_points(), true)
 			return
 		budget -= step
+		if spacing_blocked:
+			# Yielding is normal group movement, not a wall collision.
+			travel_speed = 0.0
+			velocity = Vector2.ZERO
+			_try_spaced_arrival(spacing["peer"])
+			break
 		if step >= distance - ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)
 			route_index += 1
@@ -310,6 +399,14 @@ func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_sp
 		waiting_code = -1
 		waiting_auto = false
 		pending_waypoint_actions.clear()
+	var keep_group := route_executing and not points.is_empty() and points.back().distance_to(group_route_destination) < 0.1
+	if not keep_group:
+		group_route_ids.clear()
+	if not points.is_empty():
+		group_route_destination = points.back()
+	for action in commands.values():
+		if action is Dictionary:
+			_collect_group_ids(action)
 	active_route = points.duplicate()
 	active_facing_commands = commands.duplicate(true)
 	if not preserve_speed:
