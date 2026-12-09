@@ -11,6 +11,10 @@ const MOUSE_POINTER := -1
 @onready var operatives: Node2D = $Operatives
 
 var operative: TacticalOperative
+var operator_roster: Array[TacticalOperative] = []
+var operator_plans: Dictionary = {}
+var operator_buttons: Dictionary = {}
+const OperatorPlan = preload("res://scripts/tactical/operator_plan.gd")
 var planned_route: Array[Vector2] = []
 var route_line: Line2D
 var waypoint_overlay: Node2D
@@ -61,16 +65,103 @@ func _ready() -> void:
 	_spawn_initial_operative()
 	_create_route_line()
 	_build_hud()
-	operative.route_progress.connect(_on_route_progress)
-	operative.set_execution_paused(is_paused)
+	for member in operator_roster:
+		member.route_progress.connect(_on_route_progress.bind(member))
+		member.set_execution_paused(is_paused)
+	_update_roster_hud()
 	_update_status("LIVE • DRAG TO MOVE")
 
 
 func _spawn_initial_operative() -> void:
-	operative = OPERATIVE_SCENE.instantiate() as TacticalOperative
-	operative.name = "Alpha01"
-	operative.position = Vector2(-250.0, 120.0)
-	operatives.add_child(operative)
+	operative = _spawn_member("Alpha01", Vector2(-250.0, 120.0), true)
+	_spawn_member("Alpha02", Vector2(-250.0, 215.0), false)
+	# Keep a single camera independent of operator selection and movement.
+	var camera := operative.get_node("Camera2D") as Camera2D
+	camera.reparent(self, true)
+	camera.position_smoothing_enabled = false
+	camera.make_current()
+
+
+func _spawn_member(member_id: String, spawn_position: Vector2, initially_selected: bool) -> TacticalOperative:
+	var member := OPERATIVE_SCENE.instantiate() as TacticalOperative
+	member.name = member_id
+	member.position = spawn_position
+	member.selected = initially_selected
+	var camera := member.get_node("Camera2D") as Camera2D
+	camera.enabled = initially_selected
+	operatives.add_child(member)
+	member.z_index = 4
+	operator_roster.append(member)
+	var state = OperatorPlan.new()
+	state.operator_id = StringName(member_id)
+	state.inactive_line = Line2D.new()
+	state.inactive_line.name = member_id + "_InactiveRoute"
+	state.inactive_line.width = 2.0
+	state.inactive_line.default_color = Color(0.66, 0.76, 0.71, 0.48)
+	state.inactive_line.antialiased = true
+	state.inactive_line.joint_mode = Line2D.LINE_JOINT_ROUND
+	state.inactive_line.z_index = 1
+	add_child(state.inactive_line)
+	operator_plans[member.name] = state
+	return member
+
+
+func _store_selected_plan() -> void:
+	if not is_instance_valid(operative) or not operator_plans.has(operative.name):
+		return
+	var state = operator_plans[operative.name]
+	state.capture(planned_route, waypoint_facing, route_dirty)
+
+
+func get_operator_plan(member_id: StringName) -> Dictionary:
+	if not operator_plans.has(member_id):
+		return {}
+	if operative.name == member_id:
+		_store_selected_plan()
+	var state = operator_plans[member_id]
+	return {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty}
+
+
+func select_operative(member_id: StringName) -> bool:
+	if not operator_plans.has(member_id):
+		return false
+	if operative.name == member_id:
+		return true
+	_cancel_facing_selection()
+	if gesture_candidate:
+		_cancel_route_gesture()
+	_store_selected_plan()
+	for member in operator_roster:
+		member.selected = member.name == member_id
+		member.queue_redraw()
+		if member.selected:
+			operative = member
+	var state = operator_plans[member_id]
+	planned_route = state.points.duplicate()
+	waypoint_facing = state.commands.duplicate(true)
+	route_dirty = state.dirty
+	_refresh_route()
+	_refresh_inactive_routes()
+	_update_roster_hud()
+	_update_status("SELECTED " + str(operative.name))
+	return true
+
+
+func _refresh_inactive_routes() -> void:
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		state.inactive_line.visible = member != operative
+		if member != operative:
+			state.inactive_line.clear_points()
+			for point in state.points:
+				state.inactive_line.add_point(to_local(point))
+
+
+func _update_roster_hud() -> void:
+	for member in operator_roster:
+		if operator_buttons.has(member.name):
+			var button: Button = operator_buttons[member.name]
+			button.set_pressed_no_signal(member == operative)
 
 
 func _create_route_line() -> void:
@@ -128,7 +219,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D1"
+	title.text = "SHADOW ENTRY | PLANNING D2"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -140,6 +231,21 @@ func _build_hud() -> void:
 
 	pause_button = _make_button("PAUSE", _on_pause_pressed)
 	header_row.add_child(pause_button)
+	var roster_panel := PanelContainer.new()
+	roster_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	roster_panel.offset_left = 12
+	roster_panel.offset_right = 232
+	roster_panel.offset_top = -66
+	roster_panel.offset_bottom = -12
+	root.add_child(roster_panel)
+	var roster_row := HBoxContainer.new()
+	roster_panel.add_child(roster_row)
+	for member in operator_roster:
+		var button := _make_button(str(member.name), select_operative.bind(member.name))
+		button.toggle_mode = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		roster_row.add_child(button)
+		operator_buttons[member.name] = button
 	context_menu = Control.new()
 	context_menu.name = "WaypointRadialMenu"
 	context_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -371,6 +477,11 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 		_cancel_facing_selection()
 	var world_position := _screen_to_world(screen_position)
 	var zoom_scale := get_viewport().get_canvas_transform().get_scale().x
+	# Tap another actor to select it; the same touch may start its path.
+	for member in operator_roster:
+		if member != operative and member.global_position.distance_to(world_position) < 21.0 / maxf(zoom_scale, 0.01):
+			select_operative(member.name)
+			break
 	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS / maxf(zoom_scale, 0.01))
 	if anchor.is_empty():
 		return
@@ -498,6 +609,7 @@ func _commit_current_route() -> void:
 	if not is_paused:
 		operative.assign_route(planned_route, waypoint_facing, operative.route_executing)
 		route_dirty = false
+	_store_selected_plan()
 	_refresh_route()
 
 
@@ -514,27 +626,41 @@ func _on_pause_pressed() -> void:
 	_cancel_facing_selection()
 	if gesture_candidate:
 		_cancel_route_gesture()
+	_store_selected_plan()
 	is_paused = not is_paused
-	if not is_paused and route_dirty and not planned_route.is_empty():
-		operative.assign_route(planned_route, waypoint_facing)
-		route_dirty = false
-	operative.set_execution_paused(is_paused)
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		if not is_paused and state.dirty and not state.points.is_empty():
+			member.assign_route(state.points, state.commands)
+			state.dirty = false
+		member.set_execution_paused(is_paused)
+	var selected_state = operator_plans[operative.name]
+	route_dirty = selected_state.dirty
 	pause_button.text = "RESUME" if is_paused else "PAUSE"
 	_update_status("PAUSED • PLAN ROUTES" if is_paused else "LIVE • DRAG TO MOVE")
 
 
-func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
-	planned_route = remaining.duplicate()
-	waypoint_facing = operative.remaining_facing_commands()
-	_refresh_route()
+func _on_route_progress(remaining: Array[Vector2], blocked: bool, member: TacticalOperative) -> void:
+	if not operator_plans.has(member.name):
+		return
+	var state = operator_plans[member.name]
+	state.capture(remaining, member.remaining_facing_commands(), blocked or remaining.is_empty())
+	if member == operative:
+		planned_route = state.points.duplicate()
+		waypoint_facing = state.commands.duplicate(true)
+		route_dirty = state.dirty
+		_refresh_route()
+	else:
+		state.inactive_line.clear_points()
+		for point in state.points:
+			state.inactive_line.add_point(to_local(point))
 	if blocked:
 		is_paused = true
-		route_dirty = true
-		operative.set_execution_paused(true)
+		for squad_member in operator_roster:
+			squad_member.set_execution_paused(true)
 		pause_button.text = "RESUME"
-		_update_status("MOVEMENT BLOCKED • EDIT ROUTE")
-	elif remaining.is_empty():
-		route_dirty = true
+		_update_status(str(member.name) + " BLOCKED • EDIT ROUTE")
+	elif remaining.is_empty() and member == operative:
 		_update_status("ROUTE COMPLETE")
 
 

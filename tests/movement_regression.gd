@@ -437,5 +437,46 @@ func _run() -> void:
 			await physics_frame
 		_check(actor.global_position.distance_to(path.back()) < 1.0, "Action stack preserves final destination")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	_check(game.operator_roster.size() == 2, "Two independently registered operators")
+	var first: TacticalOperative = game.operative
+	var second: TacticalOperative = game.operator_roster[1]
+	var first_start := first.global_position
+	var second_start := second.global_position
+	game._on_pause_pressed()
+	var first_path: Array[Vector2] = [first_start, first_start + Vector2(65, 0), first_start + Vector2(155, 0)]
+	game.planned_route = first_path.duplicate()
+	game._refresh_route()
+	game.set_waypoint_facing(1, "fixed_direction", Vector2.UP)
+	_check(game.select_operative(second.name) and game.planned_route.is_empty(), "Selecting another operator opens independent route")
+	var second_path: Array[Vector2] = [second_start, second_start + Vector2(150, 0)]
+	game.planned_route = second_path.duplicate()
+	game._refresh_route()
+	game.set_waypoint_facing(0, "fixed_direction", Vector2.DOWN)
+	_check(game.select_operative(first.name) and game.planned_route == first_path and game.waypoint_facing[1]["value"] == Vector2.UP, "Selection restores original path and action")
+	var other_plan: Dictionary = game.get_operator_plan(second.name)
+	_check(other_plan["points"] == second_path and other_plan["commands"][0]["value"] == Vector2.DOWN, "Other operator retains its own commands")
+	_check(game.operator_plans[second.name].inactive_line.visible and game.operator_plans[second.name].inactive_line.get_point_count() == 2, "Inactive operator retains dim route")
+	game._on_pause_pressed()
+	for i in range(30):
+		await physics_frame
+	_check(first.global_position.x > first_start.x + 20.0 and second.global_position.x > second_start.x + 20.0, "Both operators execute independently after resume")
+	_check(game.select_operative(second.name) and first.route_executing and second.route_executing, "Live selection does not interrupt either route")
+	game._on_pause_pressed()
+	var paused_first := first.global_position
+	var paused_second := second.global_position
+	for i in range(10):
+		await physics_frame
+	_check(first.global_position.distance_to(paused_first) < 0.1 and second.global_position.distance_to(paused_second) < 0.1, "Global pause freezes both operators")
+	game._on_pause_pressed()
+	for i in range(240):
+		if not first.route_executing and not second.route_executing:
+			break
+		await physics_frame
+	_check(first.global_position.distance_to(first_path.back()) < 1.0 and second.global_position.distance_to(second_path.back()) < 1.0, "Both operators reach independent destinations")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
