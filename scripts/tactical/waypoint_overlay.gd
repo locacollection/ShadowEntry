@@ -12,6 +12,27 @@ const INK := Color(0.08, 0.13, 0.12, 0.94)
 const LOOK := Color(0.99, 0.83, 0.46)
 const FIXED := Color(0.47, 0.90, 0.80)
 const POINT := Color(0.83, 0.74, 1.0)
+const DISCARDED := Color(0.96, 0.30, 0.25, 0.88)
+var inactive_style := false
+var discarded_style := false
+
+
+func set_inactive_style(enabled: bool) -> void:
+	inactive_style = enabled
+	queue_redraw()
+
+
+func set_discarded_style(enabled: bool) -> void:
+	discarded_style = enabled
+	queue_redraw()
+
+
+func _route_color() -> Color:
+	if discarded_style:
+		return DISCARDED
+	if inactive_style:
+		return Color(0.70, 0.79, 0.73, 0.74)
+	return ROUTE_COLOR
 
 
 func set_display(route: Array[Vector2], commands: Array[Dictionary], ghost: Dictionary, selected_anchor: Dictionary, hold: Dictionary, nodes: Array[Dictionary]) -> void:
@@ -28,7 +49,7 @@ func _draw() -> void:
 	label_boxes.clear()
 	# Each sampled route vertex has a quiet marker; command points have larger badges.
 	for node in node_hud:
-		if node["endpoint"] or not str(node["mode"]).is_empty():
+		if inactive_style or node["endpoint"] or not str(node["mode"]).is_empty():
 			continue
 		var origin: Vector2 = node["origin"]
 		var pos := to_local(origin)
@@ -36,9 +57,10 @@ func _draw() -> void:
 		draw_circle(pos, 1.9, ROUTE_COLOR, true, -1, true)
 	if points.size() >= 2:
 		var endpoint := to_local(points.back())
-		draw_circle(endpoint, 11.0, INK, true, -1, true)
-		draw_arc(endpoint, 9.0, 0.0, TAU, 32, ROUTE_COLOR, 2.0, true)
-		draw_circle(endpoint, 5.0, ROUTE_COLOR, true, -1, true)
+		var radius := 7.0 if inactive_style else 9.0
+		draw_circle(endpoint, radius + 2.0, INK, true, -1, true)
+		draw_arc(endpoint, radius, 0.0, TAU, 32, _route_color(), 2.0, true)
+		draw_circle(endpoint, radius * 0.55, _route_color(), true, -1, true)
 	for cmd in markers:
 		_draw_marker(cmd, false)
 	if not preview.is_empty():
@@ -83,11 +105,16 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 		var action_count := int(cmd.get("action_count", 1))
 		if action_count > 1:
 			label += "  +%d" % (action_count - 1)
+	if discarded_style:
+		color = DISCARDED
+	elif inactive_style:
+		color = color.lerp(Color(0.70, 0.79, 0.73), 0.32)
+		color.a = 0.86
 	var offset := target - origin
 	var direction := offset.normalized()
 	if mode != "follow_movement" and offset.length() > 1.0:
 		draw_dashed_line(origin, target, INK, 5.0, 8.0, true)
-		draw_dashed_line(origin, target, color, 2.5, 8.0, true)
+		draw_dashed_line(origin, target, color, 1.6 if inactive_style else 2.5, 8.0, true)
 		if mode == "look_at_point":
 			draw_circle(target, 7.0, INK, true, -1, true)
 			draw_arc(target, 6.0, 0.0, TAU, 24, color, 2.0, true)

@@ -576,5 +576,43 @@ func _run() -> void:
 	game._zoom_camera_center(0.0001)
 	_check(absf(cam.zoom.x - game.MIN_CAMERA_ZOOM) < 0.001, "Zoom lower limit")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	game._on_pause_pressed()
+	actor = game.operative
+	start = actor.global_position
+	var branch_path: Array[Vector2] = [start, start + Vector2(60, 0), start + Vector2(120, 0), start + Vector2(180, 0)]
+	game.planned_route = branch_path.duplicate()
+	game.set_waypoint_facing(1, "fixed_direction", Vector2.UP)
+	game.set_waypoint_facing(2, "look_at_point", start + Vector2(120, -100))
+	var original_commands: Dictionary = game.waypoint_facing.duplicate(true)
+	var fork_screen: Vector2 = root.get_canvas_transform() * branch_path[1]
+	var branch_end := branch_path[1] + Vector2(0, -75)
+	var branch_screen: Vector2 = root.get_canvas_transform() * branch_end
+	game._begin_route_gesture(fork_screen)
+	game._update_route_gesture(branch_screen)
+	_check(game.is_drawing_route and game.discarded_route == branch_path.slice(1), "Old suffix shown as discarded preview from fork")
+	_check(game.discarded_route_line.get_point_count() == 3 and game.discarded_route_line.default_color.r > 0.8 and game.discarded_overlay.visible, "Old branch rendered red with endpoint")
+	_check(game.discarded_markers.size() == 1 and game.discarded_markers[0]["index"] == 2, "Discarded suffix action marked for deletion")
+	_check(game.planned_route == branch_path and game.waypoint_facing == original_commands, "Draft preview does not mutate old plan")
+	game._cancel_route_gesture()
+	_check(game.planned_route == branch_path and game.waypoint_facing == original_commands and game.discarded_route_line.get_point_count() == 0, "Cancel restores complete old plan and clears red preview")
+	game._begin_route_gesture(fork_screen)
+	game._update_route_gesture(branch_screen)
+	game._finish_route_gesture(branch_screen)
+	_check(game.planned_route.back().distance_to(branch_end) < 0.2 and not game.planned_route.has(branch_path.back()), "Release replaces old suffix with new route")
+	_check(game.waypoint_facing.size() == 1 and game.waypoint_facing[1]["mode"] == "fixed_direction" and game.discarded_route_line.get_point_count() == 0, "Commit preserves prefix action and deletes discarded action")
+	var first_id: StringName = actor.name
+	var other_actor: TacticalOperative = game.operator_roster[1]
+	game.select_operative(other_actor.name)
+	var first_overlay = game.operator_plans[first_id].inactive_overlay
+	_check(first_overlay.visible and first_overlay.inactive_style and first_overlay.markers.size() == 1, "Unselected operator retains dim future action markers")
+	_check(first_overlay.points.back().distance_to(branch_end) < 0.2 and first_overlay.node_hud.back()["endpoint"], "Unselected operator retains endpoint")
+	_check(first_overlay.markers[0]["mode"] == "fixed_direction" and first_overlay.markers[0]["target"] == branch_path[1] + Vector2.UP * 70.0, "Unselected action retains exact type and facing target")
+	game.select_operative(first_id)
+	_check(not first_overlay.visible and game.get_waypoint_markers().size() == 1, "Reselection highlights actions without duplicate inactive overlay")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
