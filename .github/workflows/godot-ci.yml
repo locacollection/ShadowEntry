@@ -1,0 +1,49 @@
+name: Godot CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: godot-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.7.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c -
+          unzip -q godot.zip -d godot-bin
+          chmod +x godot-bin/Godot_v4.7.2-stable_linux.x86_64
+          ln -s "$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+      - name: Import project and smoke-test startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          godot --version | tee ci-logs/version.txt
+          timeout 180s godot --headless --path "$GITHUB_WORKSPACE" --import 2>&1 | tee ci-logs/import.txt
+          timeout 120s godot --headless --path "$GITHUB_WORKSPACE" --quit-after 120 2>&1 | tee ci-logs/startup.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/import.txt ci-logs/startup.txt; then
+            echo "::error::Godot reported errors"
+            exit 1
+          fi
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-ci-logs
+          path: ci-logs/
+          if-no-files-found: warn
+          retention-days: 7
