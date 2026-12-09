@@ -44,6 +44,16 @@ var discarded_route_line: Line2D
 var discarded_overlay: Node2D
 var discarded_route: Array[Vector2] = []
 var discarded_markers: Array[Dictionary] = []
+const RouteEditor = preload("res://scripts/tactical/route_editor.gd")
+const REJOIN_RADIUS := 14.0
+var edit_keep := 0
+var edit_departed := false
+var edit_join: Dictionary = {}
+var edit_preview: Dictionary = {}
+const HISTORY_LIMIT := 24
+var plan_history: Array[Dictionary] = []
+var undo_button: Button
+var reset_plans_button: Button
 var waypoint_overlay: Node2D
 const WaypointOverlay = preload("res://scripts/tactical/waypoint_overlay.gd")
 var route_dirty := true
@@ -277,7 +287,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D8"
+	title.text = "SHADOW ENTRY | PLANNING D9"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -289,6 +299,11 @@ func _build_hud() -> void:
 
 	pause_button = _make_button("PAUSE", _on_pause_pressed)
 	header_row.add_child(pause_button)
+	undo_button = _make_button("UNDO", _undo_plan)
+	header_row.add_child(undo_button)
+	reset_plans_button = _make_button("RESET PLANS", _reset_plans)
+	header_row.add_child(reset_plans_button)
+	_refresh_history_controls()
 	var roster_panel := PanelContainer.new()
 	roster_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	roster_panel.offset_left = 12
@@ -675,6 +690,10 @@ func _cancel_route_gesture() -> void:
 	draft_route.clear()
 	discarded_route.clear()
 	discarded_markers.clear()
+	edit_preview.clear()
+	edit_join.clear()
+	edit_departed = false
+	edit_keep = 0
 	_refresh_route()
 
 func _screen_to_world(screen_position: Vector2) -> Vector2:
@@ -832,18 +851,41 @@ func _start_route_from_anchor() -> void:
 	is_drawing_route = true
 	draft_route = _prefix_at(anchor)
 	gesture_prefix_size = draft_route.size()
-	# Snapshot the old suffix before editing; it is only a visual preview.
-	# Neither the original route nor its actions are changed until commit.
-	discarded_route.clear()
-	discarded_markers.clear()
-	var keep := int(anchor["index"]) if anchor["insert"] else int(anchor["index"]) + 1
-	if keep < planned_route.size():
-		discarded_route.append(draft_route.back())
-		discarded_route.append_array(planned_route.slice(keep))
-		for marker in _markers_for_plan(planned_route, waypoint_facing):
-			if int(marker["index"]) >= keep:
-				discarded_markers.append(marker)
+	edit_keep = int(anchor["index"]) if anchor["insert"] else int(anchor["index"]) + 1
+	edit_departed = false
+	edit_join.clear()
+	_refresh_edit_preview(draft_route.back())
 	_refresh_route()
+
+
+func _refresh_edit_preview(pointer_world: Vector2) -> void:
+	if draft_route.is_empty():
+		return
+	var fork: Vector2 = draft_route[gesture_prefix_size - 1]
+	var zoom_scale := maxf(get_viewport().get_canvas_transform().get_scale().x, 0.01)
+	var radius := REJOIN_RADIUS / zoom_scale
+	var near_old := RouteEditor.nearest_join(planned_route, fork, edit_keep, pointer_world, radius, 0.0)
+	if near_old.is_empty() and pointer_world.distance_to(fork) > radius * 2.0:
+		edit_departed = true
+	edit_join.clear()
+	if edit_departed and draft_route.size() > gesture_prefix_size:
+		var candidate := RouteEditor.nearest_join(planned_route, fork, edit_keep, pointer_world, radius)
+		if not candidate.is_empty():
+			var target: Vector2 = candidate["point"]
+			var tip: Vector2 = draft_route.back()
+			if tip.distance_to(target) <= radius * 2.0:
+				var reached: Vector2 = route_validator.reachable_endpoint(get_world_2d().direct_space_state, tip, target)
+				if reached.distance_to(target) <= 0.1:
+					edit_join = candidate
+	edit_preview = RouteEditor.compose(planned_route, waypoint_facing, draft_route, edit_keep, gesture_prefix_size, edit_join)
+	discarded_route = edit_preview["red"]
+	discarded_markers = _markers_for_plan(planned_route, edit_preview["removed"])
+
+
+func _displayed_route() -> Array[Vector2]:
+	if is_drawing_route and not edit_preview.is_empty():
+		return edit_preview["points"]
+	return draft_route if is_drawing_route else planned_route
 
 
 func _append_route_point(world_position: Vector2, force_point: bool = false) -> void:
@@ -864,11 +906,10 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 		var distance := previous.distance_to(point)
 		if distance >= WAYPOINT_SPACING or ((force_point or blocked or trace.size() > 1) and distance >= 0.1):
 			draft_route.append(point)
-			route_line.add_point(to_local(point))
 			changed = true
-	if changed:
-		_refresh_waypoint_overlay()
-	_update_status("EDGE FOLLOW • KEEP DRAGGING" if blocked and changed else ("OBSTACLE • MOVE ALONG EDGE" if blocked else "DRAWING ROUTE"))
+	_refresh_edit_preview(world_position)
+	_refresh_route()
+	_update_status("REJOIN ROUTE • RELEASE TO SAVE" if not edit_join.is_empty() else ("EDGE FOLLOW • KEEP DRAGGING" if blocked and changed else ("OBSTACLE • MOVE ALONG EDGE" if blocked else "DRAWING ROUTE")))
 
 
 func _finish_route_gesture(screen_position: Vector2) -> void:
@@ -895,14 +936,9 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 			var suffix: Array[Vector2] = draft_route.slice(gesture_prefix_size)
 			var reachable: Vector2 = route_validator.reachable_endpoint(get_world_2d().direct_space_state, prefix.back(), suffix[0])
 			if reachable.distance_to(suffix[0]) <= 0.1:
-				var commands: Dictionary = {}
-				var keep := int(anchor["index"]) if anchor["insert"] else int(anchor["index"]) + 1
-				for key in waypoint_facing:
-					if int(key) < keep:
-						commands[key] = waypoint_facing[key]
-				prefix.append_array(suffix)
-				planned_route = prefix
-				waypoint_facing = commands
+				var composed := RouteEditor.compose(planned_route, waypoint_facing, draft_route, edit_keep, gesture_prefix_size, edit_join)
+				planned_route = composed["points"]
+				waypoint_facing = composed["commands"]
 				_commit_current_route()
 				_update_status("ROUTE PLANNED" if is_paused else "LIVE • ROUTE UPDATED")
 			else:
@@ -915,6 +951,8 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 
 
 func _commit_current_route() -> void:
+	if is_paused:
+		_record_plan_history()
 	route_dirty = true
 	operative.set_planned_route(planned_route)
 	if not is_paused:
@@ -928,7 +966,7 @@ func _refresh_route() -> void:
 	if not is_instance_valid(route_line):
 		return
 	route_line.clear_points()
-	var points := draft_route if is_drawing_route else planned_route
+	var points := _displayed_route()
 	for point in points:
 		route_line.add_point(to_local(point))
 	discarded_route_line.clear_points()
@@ -946,6 +984,9 @@ func _on_pause_pressed() -> void:
 		_cancel_route_gesture()
 	_store_selected_plan()
 	is_paused = not is_paused
+	if not is_paused:
+		plan_history.clear()
+	_refresh_history_controls()
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		if not is_paused and state.dirty and not state.points.is_empty():
@@ -975,9 +1016,76 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool, member: Tactic
 		for squad_member in operator_roster:
 			squad_member.set_execution_paused(true)
 		pause_button.text = "RESUME"
+		_refresh_history_controls()
 		_update_status(str(member.name) + " BLOCKED • EDIT ROUTE")
 	elif remaining.is_empty() and member == operative:
 		_update_status("ROUTE COMPLETE")
+
+
+func _refresh_history_controls() -> void:
+	if is_instance_valid(undo_button):
+		undo_button.disabled = not is_paused or plan_history.is_empty()
+	if is_instance_valid(reset_plans_button):
+		reset_plans_button.disabled = not is_paused
+
+
+func _record_plan_history() -> void:
+	# Stored plans are the last committed versions, not the edited UI arrays.
+	var snapshot: Dictionary = {}
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		snapshot[member.name] = {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty}
+	plan_history.append(snapshot)
+	if plan_history.size() > HISTORY_LIMIT:
+		plan_history.pop_front()
+	_refresh_history_controls()
+
+
+func _undo_plan() -> void:
+	if not is_paused or plan_history.is_empty():
+		return
+	_cancel_facing_selection()
+	_cancel_route_gesture()
+	var snapshot: Dictionary = plan_history.pop_back()
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		var old: Dictionary = snapshot[member.name]
+		if state.points == old["points"] and state.commands == old["commands"]:
+			continue
+		var restored: Array[Vector2] = old["points"].duplicate()
+		# A cleared plan must stop the old executor on the next Play.
+		if restored.is_empty():
+			restored.append(member.global_position)
+		state.capture(restored, old["commands"], true)
+		member.set_planned_route(restored)
+	_reload_selected_plan()
+	_refresh_history_controls()
+	_update_status("PLAN EDIT UNDONE")
+
+
+func _reset_plans() -> void:
+	if not is_paused:
+		return
+	_cancel_facing_selection()
+	_cancel_route_gesture()
+	_record_plan_history()
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		var stopped: Array[Vector2] = [member.global_position]
+		state.capture(stopped, {}, true)
+		member.set_planned_route(stopped)
+	_reload_selected_plan()
+	_refresh_history_controls()
+	_update_status("ALL PENDING PLANS CLEARED • UNDO AVAILABLE")
+
+
+func _reload_selected_plan() -> void:
+	var state = operator_plans[operative.name]
+	planned_route = state.points.duplicate()
+	waypoint_facing = state.commands.duplicate(true)
+	route_dirty = state.dirty
+	_refresh_route()
+	_refresh_inactive_routes()
 
 
 func _make_waypoint_action(mode: String, value: Vector2, duration: float) -> Dictionary:
@@ -1211,18 +1319,9 @@ func _markers_for_plan(route: Array[Vector2], actions: Dictionary) -> Array[Dict
 
 
 func get_waypoint_markers() -> Array[Dictionary]:
-	var markers := _markers_for_plan(planned_route, waypoint_facing)
-	if not is_drawing_route:
-		return markers
-	var kept: Array[Dictionary] = []
-	for marker in markers:
-		var display_index := draft_route.find(marker["origin"])
-		if display_index < 0 or display_index >= gesture_prefix_size:
-			continue
-		marker["display_index"] = display_index
-		marker["sequence"] = kept.size() + 1
-		kept.append(marker)
-	return kept
+	if is_drawing_route and not edit_preview.is_empty():
+		return _markers_for_plan(edit_preview["points"], edit_preview["commands"])
+	return _markers_for_plan(planned_route, waypoint_facing)
 
 
 func _nodes_for_plan(route: Array[Vector2], markers: Array[Dictionary]) -> Array[Dictionary]:
@@ -1236,14 +1335,14 @@ func _nodes_for_plan(route: Array[Vector2], markers: Array[Dictionary]) -> Array
 
 
 func get_node_hud() -> Array[Dictionary]:
-	var points := draft_route if is_drawing_route else planned_route
+	var points := _displayed_route()
 	return _nodes_for_plan(points, get_waypoint_markers())
 
 
 func _refresh_waypoint_overlay() -> void:
 	if not is_instance_valid(waypoint_overlay):
 		return
-	var points := draft_route if is_drawing_route else planned_route
+	var points := _displayed_route()
 	var preview: Dictionary = {}
 	if gesture_look:
 		var target := _screen_to_world(gesture_last_screen)
