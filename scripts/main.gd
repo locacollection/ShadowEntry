@@ -14,6 +14,14 @@ const FloorRegistry = preload("res://scripts/world/floor_registry.gd")
 var floor_registry: FloorRegistry = FloorRegistry.new()
 var viewed_floor: StringName = &"ground"
 var floor_buttons: Dictionary = {}
+const MapObjectRegistry = preload("res://scripts/world/map_object_registry.gd")
+const MapProp = preload("res://scripts/world/interactive_map_object.gd")
+var map_objects: MapObjectRegistry = MapObjectRegistry.new()
+var object_panel: PanelContainer
+var object_choice: OptionButton
+var object_status: Label
+var object_action_buttons: Array[Button] = []
+var object_ids: Array[StringName] = []
 var operative: TacticalOperative
 var map_camera: Camera2D
 const ControlPreferences = preload("res://scripts/tactical/control_preferences.gd")
@@ -130,6 +138,7 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		control_preferences.load_saved()
 	floor_registry.build($World)
+	map_objects.build(floor_registry.floors)
 	floor_registry.show_floor(viewed_floor)
 	_spawn_initial_operative()
 	_create_route_line()
@@ -433,7 +442,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING F1"
+	title.text = "SHADOW ENTRY | PLANNING F2"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -452,6 +461,7 @@ func _build_hud() -> void:
 		floor_button.set_pressed_no_signal(id == viewed_floor)
 		header_row.add_child(floor_button)
 		floor_buttons[id] = floor_button
+	header_row.add_child(_make_button("OBJECTS", _toggle_object_panel))
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
 	var gate_panel := PanelContainer.new()
 	gate_panel.anchor_left = 0.5
@@ -525,6 +535,7 @@ func _build_hud() -> void:
 	var reset_button := _make_button("RESET", _reset_camera)
 	camera_row.add_child(reset_button)
 	_build_controls_panel(root)
+	_build_object_panel(root)
 	_build_group_panel(root)
 	_apply_hud_handedness()
 	context_menu = Control.new()
@@ -613,7 +624,135 @@ func _build_controls_panel(root: Control) -> void:
 	controls_panel.hide()
 
 
+func _build_object_panel(root: Control) -> void:
+	object_panel = PanelContainer.new()
+	object_panel.name = "MapObjectControls"
+	object_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	object_panel.offset_left = -324
+	object_panel.offset_right = -12
+	object_panel.offset_top = 116
+	object_panel.offset_bottom = 320
+	root.add_child(object_panel)
+	var column := VBoxContainer.new()
+	object_panel.add_child(column)
+	var heading := Label.new()
+	heading.text = "MAP OBJECTS"
+	column.add_child(heading)
+	object_choice = OptionButton.new()
+	object_choice.item_selected.connect(func(_index: int): _refresh_object_panel())
+	column.add_child(object_choice)
+	object_status = Label.new()
+	object_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	object_status.custom_minimum_size.x = 280
+	column.add_child(object_status)
+	var buttons := HBoxContainer.new()
+	column.add_child(buttons)
+	for next in range(3):
+		var label_text := ["CLOSE", "PARTIAL", "OPEN"][next] as String
+		var button := _make_button(label_text, _request_selected_object_state.bind(next))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buttons.add_child(button)
+		object_action_buttons.append(button)
+	column.add_child(_make_button("DONE", _toggle_object_panel))
+	object_panel.hide()
+	_rebuild_object_choices()
+
+
+func _toggle_object_panel() -> void:
+	_cancel_facing_selection()
+	if gesture_candidate:
+		_cancel_route_gesture()
+	controls_panel.hide()
+	object_panel.visible = not object_panel.visible
+	_refresh_object_panel()
+
+
+func _rebuild_object_choices() -> void:
+	if not is_instance_valid(object_choice):
+		return
+	object_ids = map_objects.objects_on_floor(viewed_floor)
+	object_choice.clear()
+	for id in object_ids:
+		var prop: MapProp = map_objects.get_object(id)
+		object_choice.add_item(prop.object_label)
+	if not object_ids.is_empty():
+		object_choice.select(0)
+	_refresh_object_panel()
+
+
+func _selected_map_object() -> MapProp:
+	if not is_instance_valid(object_choice):
+		return null
+	var index := object_choice.selected
+	if index < 0 or index >= object_ids.size():
+		return null
+	return map_objects.get_object(object_ids[index])
+
+
+func _object_action_reason(prop: MapProp, next: int) -> String:
+	if not is_instance_valid(prop):
+		return "NO OBJECT"
+	if prop.floor_id != viewed_floor or operative.floor_id != prop.floor_id:
+		return "SELECT OPERATOR ON THIS FLOOR"
+	if is_paused:
+		return "RESUME GAME TO INTERACT"
+	if operative.global_position.distance_to(prop.global_position) > 84.0:
+		return "OBJECT OUT OF GAME INTERACTION RANGE"
+	if prop.locked:
+		return "OBJECT LOCKED"
+	if not prop.can_set_state(next):
+		return "STATE UNAVAILABLE"
+	if prop.blocks_at(next) and not prop.blocks_at(prop.state) and map_objects.occupied(prop, operator_roster):
+		return "OBJECT AREA OCCUPIED"
+	return ""
+
+
+func request_object_state(id: StringName, next: int) -> bool:
+	var prop: MapProp = map_objects.get_object(id)
+	var reason := _object_action_reason(prop, next)
+	if not reason.is_empty():
+		_update_status(reason)
+		return false
+	if not prop.set_prop_state(next):
+		return false
+	_update_status(prop.object_label + " • " + prop.state_text())
+	_refresh_object_panel()
+	return true
+
+
+func _request_selected_object_state(next: int) -> void:
+	var prop := _selected_map_object()
+	if is_instance_valid(prop):
+		request_object_state(prop.object_id, next)
+
+
+func _refresh_object_panel() -> void:
+	if not is_instance_valid(object_status):
+		return
+	var prop := _selected_map_object()
+	if not is_instance_valid(prop):
+		object_status.text = "NO OBJECT ON THIS FLOOR"
+		for button in object_action_buttons:
+			button.disabled = true
+		return
+	var info := prop.object_label + " • " + prop.state_text()
+	if prop.kind == "window":
+		info += "\nWindow remains non-traversable"
+	if operative.floor_id != prop.floor_id:
+		info += "\nSelect an operator on this floor"
+	elif is_paused:
+		info += "\nResume to interact"
+	elif operative.global_position.distance_to(prop.global_position) > 84.0:
+		info += "\nOut of range"
+	if object_status.text != info:
+		object_status.text = info
+	for i in range(object_action_buttons.size()):
+		object_action_buttons[i].disabled = not _object_action_reason(prop, i).is_empty()
+
+
 func _toggle_controls_panel() -> void:
+	if is_instance_valid(object_panel):
+		object_panel.hide()
 	if gesture_candidate:
 		_cancel_route_gesture()
 	_cancel_facing_selection()
@@ -702,6 +841,8 @@ func _physics_process(delta: float) -> void:
 	_update_group_speed_limits()
 	_update_auto_gates()
 	_refresh_gate_hud()
+	if is_instance_valid(object_panel) and object_panel.visible:
+		_refresh_object_panel()
 	if is_paused:
 		return
 	mission_elapsed += delta
@@ -787,6 +928,7 @@ func switch_floor(id: StringName) -> bool:
 	for key in floor_buttons:
 		var button: Button = floor_buttons[key]
 		button.set_pressed_no_signal(key == viewed_floor)
+	_rebuild_object_choices()
 	_update_status("FLOOR 1" if id == &"upper" else "GROUND FLOOR")
 	return true
 
