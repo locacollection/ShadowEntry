@@ -12,10 +12,8 @@ const MOUSE_POINTER := -1
 
 var operative: TacticalOperative
 var map_camera: Camera2D
-const PrecisionMagnifier = preload("res://scripts/tactical/precision_magnifier.gd")
 const ControlPreferences = preload("res://scripts/tactical/control_preferences.gd")
-var control_preferences = ControlPreferences.new()
-var precision_lens: Control
+var control_preferences: ControlPreferences = ControlPreferences.new()
 var controls_panel: PanelContainer
 var roster_panel: PanelContainer
 var camera_panel: PanelContainer
@@ -314,7 +312,10 @@ func _build_hud() -> void:
 
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
 	var planning_panel := PanelContainer.new()
-	planning_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_CENTER)
+	planning_panel.anchor_left = 0.5
+	planning_panel.anchor_right = 0.5
+	planning_panel.anchor_top = 1.0
+	planning_panel.anchor_bottom = 1.0
 	planning_panel.offset_left = -196
 	planning_panel.offset_right = 196
 	planning_panel.offset_top = -66
@@ -367,10 +368,6 @@ func _build_hud() -> void:
 	camera_row.add_child(reset_button)
 	_build_controls_panel(root)
 	_apply_hud_handedness()
-	precision_lens = PrecisionMagnifier.new()
-	precision_lens.z_index = 8
-	root.add_child(precision_lens)
-	precision_lens.configure(get_world_2d())
 	context_menu = Control.new()
 	context_menu.name = "WaypointRadialMenu"
 	context_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -421,11 +418,6 @@ func _build_controls_panel(root: Control) -> void:
 	var heading := Label.new()
 	heading.text = "CONTROL SETTINGS"
 	column.add_child(heading)
-	var lens_toggle := CheckButton.new()
-	lens_toggle.text = "Precision magnifier"
-	lens_toggle.button_pressed = control_preferences.magnifier_enabled
-	lens_toggle.toggled.connect(_set_magnifier)
-	column.add_child(lens_toggle)
 	var hand_toggle := CheckButton.new()
 	hand_toggle.text = "Left-handed HUD"
 	hand_toggle.button_pressed = control_preferences.left_handed
@@ -465,12 +457,6 @@ func _save_control_preferences() -> void:
 		_update_status("COULD NOT SAVE CONTROLS")
 
 
-func _set_magnifier(enabled: bool) -> void:
-	control_preferences.magnifier_enabled = enabled
-	_refresh_precision_lens()
-	_save_control_preferences()
-
-
 func _set_left_handed(enabled: bool) -> void:
 	control_preferences.left_handed = enabled
 	_apply_hud_handedness()
@@ -505,25 +491,6 @@ func _apply_hud_handedness() -> void:
 	_place_bottom_panel(roster_panel, not control_preferences.left_handed, 220.0)
 	_place_bottom_panel(camera_panel, control_preferences.left_handed, 200.0)
 	planning_row.move_child(pause_button, 0 if control_preferences.left_handed else -1)
-
-
-func _refresh_precision_lens() -> void:
-	if not is_instance_valid(precision_lens):
-		return
-	if not control_preferences.magnifier_enabled or not gesture_candidate or pointer_owner < 0 or not (is_drawing_route or gesture_look):
-		precision_lens.hide_lens()
-		return
-	var target := _screen_to_world(gesture_last_screen)
-	var description := "2x AIM"
-	if is_drawing_route and not draft_route.is_empty():
-		target = draft_route.back()
-		description = "2x ROUTE"
-		if not edit_join.is_empty():
-			target = edit_join["point"]
-			description = "2x REJOIN"
-		elif target.distance_to(_screen_to_world(gesture_last_screen)) > 1.0:
-			description = "2x EDGE"
-	precision_lens.show_at(gesture_last_screen, target, map_camera.zoom.x, get_viewport_rect().size, control_preferences.left_handed, description)
 
 
 func _physics_process(delta: float) -> void:
@@ -767,7 +734,7 @@ func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool
 func _register_map_tap(position_on_screen: Vector2) -> void:
 	var now := Time.get_ticks_msec()
 	if now - previous_map_tap_ms <= QUICK_TAP_MS and previous_map_tap_position.distance_to(position_on_screen) <= 40.0:
-		var target_zoom := INITIAL_CAMERA_ZOOM if map_camera.zoom.x > (INITIAL_CAMERA_ZOOM + control_preferences.quick_zoom) * 0.5 else control_preferences.quick_zoom
+		var target_zoom: float = INITIAL_CAMERA_ZOOM if map_camera.zoom.x > (INITIAL_CAMERA_ZOOM + control_preferences.quick_zoom) * 0.5 else control_preferences.quick_zoom
 		_zoom_camera_at(target_zoom / map_camera.zoom.x, position_on_screen, position_on_screen)
 		previous_map_tap_ms = -10000
 	else:
@@ -878,11 +845,11 @@ func _process(delta: float) -> void:
 
 func _anchor_at(world_position: Vector2, radius: float, allow_actor: bool = true, screen_hit: bool = false) -> Dictionary:
 	var actor_position := operative.global_position
-	var scale_factor := control_preferences.touch_tolerance / maxf(map_camera.zoom.x, 0.01) if screen_hit else 1.0
+	var scale_factor: float = control_preferences.touch_tolerance / maxf(map_camera.zoom.x, 0.01) if screen_hit else 1.0
 	# An exact vertex tap should not be stolen by a nearby action badge.
 	# Internal world-coordinate re-resolution retains the old exact tolerance.
 	if screen_hit:
-		var exact_best := 3.0 * scale_factor
+		var exact_best: float = 3.0 * scale_factor
 		var exact: Dictionary = {}
 		for i in range(1, planned_route.size()):
 			var d := planned_route[i].distance_to(world_position)
@@ -1042,7 +1009,7 @@ func _refresh_edit_preview(pointer_world: Vector2) -> void:
 		return
 	var fork: Vector2 = draft_route[gesture_prefix_size - 1]
 	var zoom_scale := maxf(get_viewport().get_canvas_transform().get_scale().x, 0.01)
-	var radius := REJOIN_RADIUS * control_preferences.touch_tolerance / zoom_scale
+	var radius: float = REJOIN_RADIUS * control_preferences.touch_tolerance / zoom_scale
 	var near_old := RouteEditor.nearest_join(planned_route, fork, edit_keep, pointer_world, radius, 0.0)
 	if near_old.is_empty() and pointer_world.distance_to(fork) > radius * 2.0:
 		edit_departed = true
@@ -1533,7 +1500,6 @@ func _refresh_waypoint_overlay() -> void:
 	if gesture_candidate and not is_drawing_route:
 		hold_feedback = {"point": gesture_anchor_world, "progress": clampf(gesture_hold_time / HOLD_SECONDS, 0.0, 1.0), "ready": gesture_look}
 	waypoint_overlay.set_display(points, get_waypoint_markers(), preview, selected_anchor, hold_feedback, get_node_hud())
-	_refresh_precision_lens()
 
 
 func _update_status(message: String) -> void:
