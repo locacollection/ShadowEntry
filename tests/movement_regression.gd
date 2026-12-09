@@ -227,14 +227,15 @@ func _run() -> void:
 			game._unhandled_input(_touch(0, a, true))
 			game._unhandled_input(_drag(0, b))
 			game._unhandled_input(_touch(0, b, false))
-			_check(actor.route_executing and game.planned_route.back().distance_to(edited) < 1.0, "Live route can be extended")
+			_check(game.is_paused and actor.execution_paused and game.planned_route.back().distance_to(edited) < 1.0, "Moving route extension auto-pauses and saves plan")
 			a = root.get_canvas_transform() * edited
 			game._unhandled_input(_touch(0, a, true))
 			game._unhandled_input(_touch(0, a, false))
 			_check(game.has_method("has_open_waypoint_menu") and game.call("has_open_waypoint_menu"), "Waypoint tap opens contextual command menu")
 		else:
-			_check(false, "Live route can be extended")
-		game._on_pause_pressed()
+			_check(false, "Moving route extension auto-pauses and saves plan")
+		if not game.is_paused:
+			game._on_pause_pressed()
 		var frozen := actor.global_position
 		for i in range(10):
 			await physics_frame
@@ -732,6 +733,64 @@ func _run() -> void:
 	for i in range(3):
 		game._input(_touch(20+i, quick_pos + Vector2(40*i, 0), false))
 	_check(game.is_paused == pause_before, "Second three-finger tap resumes")
+	game.free()
+	# D8: moving operator replan, matching the user's two recordings.
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	var moving_old: Array[Vector2] = [start, start + Vector2(100, 0), start + Vector2(205, 0)]
+	game.planned_route = moving_old.duplicate()
+	game._commit_current_route()
+	var moving_other: TacticalOperative = game.operator_roster[1]
+	var moving_other_start := moving_other.global_position
+	var moving_other_route: Array[Vector2] = [moving_other_start, moving_other_start + Vector2(205, 0)]
+	game.select_operative(moving_other.name)
+	game.planned_route = moving_other_route.duplicate()
+	game._commit_current_route()
+	game.select_operative(actor.name)
+	for i in range(20):
+		await physics_frame
+	_check(not game.is_paused and actor.global_position.x > start.x + 10.0 and moving_other.global_position.x > moving_other_start.x + 10.0, "Both operators moving before replan")
+	var moving_anchor := actor.global_position
+	var other_frozen := moving_other.global_position
+	var saved_moving_route: Array[Vector2] = game.planned_route.duplicate()
+	var saved_moving_actions: Dictionary = game.waypoint_facing.duplicate(true)
+	var touch_actor: Vector2 = root.get_canvas_transform() * moving_anchor
+	game._unhandled_input(_touch(30, touch_actor, true))
+	_check(game.is_paused and actor.execution_paused and moving_other.execution_paused and game.pause_button.text == "RESUME", "Touch moving operator immediately pauses entire mission")
+	_check(game.gesture_actor_anchor and game.gesture_anchor_world.distance_to(moving_anchor) < 0.01, "New edit anchors at exact moving operator position")
+	var new_moving_target := moving_anchor + Vector2(0, -90)
+	var new_moving_screen: Vector2 = root.get_canvas_transform() * new_moving_target
+	game._input(_drag(30, new_moving_screen))
+	_check(game.is_drawing_route and game.draft_route.front().distance_to(moving_anchor) < 0.01 and game.discarded_route_line.get_point_count() >= 2, "Draft begins at frozen position with red old route")
+	for i in range(12):
+		await physics_frame
+	_check(actor.global_position.distance_to(moving_anchor) < 0.01 and moving_other.global_position.distance_to(other_frozen) < 0.01, "Operators remain frozen during route drawing")
+	game._input(_touch(31, Vector2(850, 200), true))
+	game._input(_touch(31, Vector2(850, 200), false))
+	game._input(_touch(30, new_moving_screen, false))
+	_check(game.is_paused and game.planned_route == saved_moving_route and game.waypoint_facing == saved_moving_actions, "Cancel preserves old remaining route while keeping mission paused")
+	game._unhandled_input(_touch(30, touch_actor, true))
+	game._input(_drag(30, new_moving_screen))
+	game._input(_touch(30, new_moving_screen, false))
+	_check(game.is_paused and game.route_dirty and game.planned_route.front().distance_to(moving_anchor) < 0.01 and game.planned_route.back().distance_to(new_moving_target) < 0.1, "Release saves new route without auto-resume")
+	_check(game.discarded_route_line.get_point_count() == 0 and not game.discarded_overlay.visible, "Release clears red old route preview")
+	for i in range(12):
+		await physics_frame
+	_check(actor.global_position.distance_to(moving_anchor) < 0.01, "Committed plan waits for explicit Play")
+	game._on_pause_pressed()
+	for i in range(22):
+		await physics_frame
+	_check(not game.is_paused and actor.global_position.y < moving_anchor.y - 10.0 and absf(actor.global_position.x - moving_anchor.x) < 0.2, "Play follows new route from frozen location")
+	_check(moving_other.global_position.x > other_frozen.x + 10.0, "Play also resumes unchanged other operator plan")
+	for i in range(180):
+		if not actor.route_executing:
+			break
+		await physics_frame
+	_check(actor.global_position.distance_to(new_moving_target) < 1.0, "Replanned actor reaches new destination")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

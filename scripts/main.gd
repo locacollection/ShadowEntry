@@ -277,7 +277,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D7"
+	title.text = "SHADOW ENTRY | PLANNING D8"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -767,8 +767,21 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 			select_operative(member.name)
 			break
 	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS / maxf(zoom_scale, 0.01))
+	# While moving, a touch on the visible operator must start at its actual
+	# current location, not at a nearby sampled future route vertex.
+	if not is_paused and operative.route_executing and operative.global_position.distance_to(world_position) <= maxf(20.0, 21.0 / maxf(zoom_scale, 0.01)):
+		anchor = {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
 	if anchor.is_empty():
 		return
+	# Pause before establishing the gesture. The existing pause path freezes
+	# all operators without discarding their executor state or queued actions.
+	# Keep the game paused after commit/cancel; only an explicit Play resumes.
+	if not is_paused and operative.route_executing:
+		_on_pause_pressed()
+		anchor = _resolve_anchor(anchor["point"], anchor["actor"])
+		if anchor.is_empty():
+			return
+		_update_status("PAUSED • EDIT ROUTE")
 	gesture_anchor_world = anchor["point"]
 	gesture_actor_anchor = anchor["actor"]
 	gesture_anchor_index = int(anchor["index"]) if not gesture_actor_anchor else -1
