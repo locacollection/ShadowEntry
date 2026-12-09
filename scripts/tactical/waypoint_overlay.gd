@@ -63,7 +63,8 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 	var target := to_local(target_world)
 	var mode: String = cmd["mode"]
 	var color := LOOK
-	var label := "LOOK %.2fs" % float(cmd.get("duration", 0.75))
+	var seconds := float(cmd.get("duration", 0.0))
+	var label := "LOOK • MOVE" if seconds <= 0.0 else "HOLD %.2fs" % seconds
 	match mode:
 		"fixed_direction":
 			color = FIXED
