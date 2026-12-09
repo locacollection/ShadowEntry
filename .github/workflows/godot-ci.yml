@@ -13,7 +13,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.7.2
@@ -39,6 +39,64 @@ jobs:
             echo "::error::Godot reported errors"
             exit 1
           fi
+      - name: Install Java 17
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore development signing key
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/shadow-entry-debug.keystore
+          key: shadow-entry-debug-signing-v1
+      - name: Prepare Android SDK and export templates
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platform-tools" "build-tools;35.0.1" "platforms;android-35"
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 -o templates.tpz https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz
+          echo 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  templates.tpz' | sha256sum -c -
+          unzip -q templates.tpz -d templates-unpacked
+          template_dir="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$template_dir"
+          cp templates-unpacked/templates/android_debug.apk "$template_dir/"
+          cp templates-unpacked/templates/android_release.apk "$template_dir/"
+          if [ ! -f "$RUNNER_TEMP/shadow-entry-debug.keystore" ]; then
+            keytool -genkeypair -keystore "$RUNNER_TEMP/shadow-entry-debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Shadow Entry Development,O=Development,C=US"
+          fi
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.config/godot/editor_settings-4.7.tres"
+      - name: Export and verify signed debug APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/shadow-entry-debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:7}"
+          mkdir -p "$RUNNER_TEMP/shadow-entry-build"
+          apk="$RUNNER_TEMP/shadow-entry-build/ShadowEntry-$short_sha.apk"
+          sed -i "s/^version\/code=.*/version\/code=$GITHUB_RUN_NUMBER/; s/^version\/name=.*/version\/name=\"0.1-dev-$short_sha\"/" export_presets.cfg
+          timeout 300s godot --headless --path "$GITHUB_WORKSPACE" --export-debug Android "$apk" 2>&1 | tee ci-logs/android-export.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/android-export.txt; then exit 1; fi
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --print-certs "$apk" | tee ci-logs/apk-signature.txt
+          printf 'commit=%s\nrun=%s\ngodot=4.7.2\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/shadow-entry-build/build-info.txt"
+          (cd "$RUNNER_TEMP/shadow-entry-build" && sha256sum "ShadowEntry-$short_sha.apk" > SHA256SUMS.txt)
+      - name: Upload Android APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowEntry-Android-${{ github.sha }}
+          path: ${{ runner.temp }}/shadow-entry-build/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4
