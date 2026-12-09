@@ -18,6 +18,9 @@ var is_drawing_route := false
 var is_paused := true
 var slice_pie_mode := false
 var fixed_facing_mode := false
+var waypoint_facing: Dictionary = {}
+var command_mode := ""
+var command_anchor := -1
 var status_label: Label
 var pause_button: Button
 var slice_button: Button
@@ -83,7 +86,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 B1"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 B2"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -115,11 +118,10 @@ func _build_hud() -> void:
 	execute_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(execute_button)
 
-	slice_button = _make_button("SLICE THE PIE: OFF", _on_slice_pressed)
-	row.add_child(slice_button)
-
-	facing_button = _make_button("FIXED FACING: OFF", _on_facing_pressed)
-	row.add_child(facing_button)
+	row.add_child(_make_button("LOOK DIR", _start_facing_mode.bind("look_direction")))
+	row.add_child(_make_button("FIXED", _start_facing_mode.bind("fixed_direction")))
+	row.add_child(_make_button("LOOK AT POINT", _start_facing_mode.bind("look_at_point")))
+	row.add_child(_make_button("FOLLOW", _start_facing_mode.bind("follow_movement")))
 
 
 func _make_button(caption: String, callback: Callable) -> Button:
@@ -150,6 +152,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not command_mode.is_empty():
+		if event is InputEventScreenTouch and event.pressed:
+			_handle_facing_tap(_screen_to_world(event.position))
+		elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_handle_facing_tap(_screen_to_world(event.position))
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and pointer_owner == NO_POINTER:
 			_begin_route_gesture(event.position)
@@ -265,6 +273,9 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		_append_route_point(_screen_to_world(screen_position), true)
 		var prefix_size := 1 if gesture_anchor_index == -1 else gesture_anchor_index + 1
 		if draft_route.size() > prefix_size:
+			for key in waypoint_facing.keys():
+				if int(key) >= prefix_size:
+					waypoint_facing.erase(key)
 			planned_route = draft_route.duplicate()
 			route_dirty = true
 			operative.set_planned_route(planned_route)
@@ -284,6 +295,7 @@ func _refresh_route() -> void:
 	queue_redraw()
 
 func _on_execute_pressed() -> void:
+	_cancel_facing_selection()
 	if gesture_candidate:
 		_cancel_route_gesture()
 	if planned_route.size() < 2:
@@ -293,18 +305,19 @@ func _on_execute_pressed() -> void:
 	is_paused = false
 	operative.set_execution_paused(false)
 	if route_dirty or not operative.route_executing:
-		operative.assign_route(planned_route)
+		operative.assign_route(planned_route, waypoint_facing)
 		route_dirty = false
 	pause_button.text = "PAUSE"
 	_update_status("ROUTE EXECUTING • REAL-TIME")
 
 
 func _on_pause_pressed() -> void:
+	_cancel_facing_selection()
 	if gesture_candidate:
 		_cancel_route_gesture()
 	is_paused = not is_paused
 	if not is_paused and route_dirty and planned_route.size() >= 2:
-		operative.assign_route(planned_route)
+		operative.assign_route(planned_route, waypoint_facing)
 		route_dirty = false
 	operative.set_execution_paused(is_paused)
 	pause_button.text = "RESUME" if is_paused else "PAUSE"
@@ -313,6 +326,7 @@ func _on_pause_pressed() -> void:
 
 func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
 	planned_route = remaining.duplicate()
+	waypoint_facing = operative.remaining_facing_commands()
 	_refresh_route()
 	if blocked:
 		is_paused = true
@@ -325,18 +339,65 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool) -> void:
 		_update_status("ROUTE COMPLETE")
 
 
-func _on_slice_pressed() -> void:
-	slice_pie_mode = not slice_pie_mode
-	operative.set_slice_pie_enabled(slice_pie_mode)
-	slice_button.text = "SLICE THE PIE: ON" if slice_pie_mode else "SLICE THE PIE: OFF"
-	_update_status("SLICE THE PIE ENABLED" if slice_pie_mode else "SLICE THE PIE DISABLED")
+func set_waypoint_facing(index: int, mode: String, value: Vector2) -> bool:
+	if not is_paused or index < 0 or index >= planned_route.size():
+		return false
+	if mode not in ["look_direction", "fixed_direction", "look_at_point", "follow_movement"]:
+		return false
+	if not value.is_finite():
+		return false
+	if mode in ["look_direction", "fixed_direction"]:
+		if value.length_squared() < 0.000001:
+			return false
+		value = value.normalized()
+	waypoint_facing[index] = {"mode": mode, "value": value}
+	route_dirty = true
+	queue_redraw()
+	return true
 
 
-func _on_facing_pressed() -> void:
-	fixed_facing_mode = not fixed_facing_mode
-	operative.set_facing_locked(fixed_facing_mode)
-	facing_button.text = "FIXED FACING: ON" if fixed_facing_mode else "FIXED FACING: OFF"
-	_update_status("FACING DIRECTION LOCKED" if fixed_facing_mode else "FACING FOLLOWS MOVEMENT")
+func _start_facing_mode(mode: String) -> void:
+	if not is_paused or planned_route.size() < 2:
+		_update_status("PAUSE AND DRAW A ROUTE FIRST")
+		return
+	if gesture_candidate:
+		_cancel_route_gesture()
+	if command_mode == mode:
+		_cancel_facing_selection()
+		_update_status("FACING SELECTION CANCELED")
+		return
+	command_mode = mode
+	command_anchor = -1
+	_update_status("TAP OPERATIVE OR WAYPOINT")
+
+
+func _cancel_facing_selection() -> void:
+	command_mode = ""
+	command_anchor = -1
+	queue_redraw()
+
+
+func _handle_facing_tap(world_position: Vector2) -> void:
+	if command_anchor < 0:
+		var index := _find_route_anchor(world_position)
+		if index == -2:
+			_update_status("TAP A ROUTE WAYPOINT")
+			return
+		command_anchor = 0 if index == -1 else index
+		if command_mode == "follow_movement":
+			set_waypoint_facing(command_anchor, command_mode, Vector2.ZERO)
+			_cancel_facing_selection()
+			_update_status("FOLLOW MOVEMENT COMMAND ADDED")
+		else:
+			_update_status("TAP TARGET POINT OR DIRECTION")
+			queue_redraw()
+		return
+	var value := world_position if command_mode == "look_at_point" else world_position - planned_route[command_anchor]
+	if set_waypoint_facing(command_anchor, command_mode, value):
+		_cancel_facing_selection()
+		_update_status("WAYPOINT FACING COMMAND ADDED")
+	else:
+		_update_status("CHOOSE A DIFFERENT TARGET")
 
 
 func _draw() -> void:
@@ -345,6 +406,24 @@ func _draw() -> void:
 		var point := to_local(points[i])
 		draw_circle(point, 8.0, Color(0.12, 0.18, 0.17, 0.95))
 		draw_arc(point, 8.0, 0.0, TAU, 24, Color(0.35, 0.95, 0.78), 2.0)
+
+
+	# Highlight commands separately from movement points.
+	for key in waypoint_facing:
+		var index := int(key)
+		if index < 0 or index >= points.size() or (is_drawing_route and index > maxi(0, gesture_anchor_index)):
+			continue
+		var cmd: Dictionary = waypoint_facing[key]
+		var origin := to_local(points[index])
+		var value: Vector2 = cmd["value"]
+		var mode := str(cmd["mode"])
+		var color := Color(0.95, 0.76, 0.3)
+		draw_circle(origin, 5.0, color)
+		if mode != "follow_movement":
+			var target := to_local(value) if mode == "look_at_point" else origin + value * 35.0
+			draw_line(origin, target, color, 2.0, true)
+	if command_anchor >= 0 and command_anchor < points.size():
+		draw_arc(to_local(points[command_anchor]), 15.0, 0.0, TAU, 32, Color(1.0, 0.83, 0.35), 2.0)
 
 
 func _update_status(message: String) -> void:
