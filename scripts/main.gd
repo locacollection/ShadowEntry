@@ -40,6 +40,7 @@ var gesture_prefix_size := 0
 var gesture_hold_time := 0.0
 var gesture_look := false
 var gesture_last_screen := Vector2.ZERO
+var last_route_pointer_world := Vector2.ZERO
 var context_menu: Control
 var context_title: Label
 var context_detail: Label
@@ -125,7 +126,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C5"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 C6"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -374,6 +375,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	is_drawing_route = false
 	gesture_start_screen = screen_position
 	gesture_last_screen = screen_position
+	last_route_pointer_world = world_position
 	gesture_hold_time = 0.0
 	gesture_look = false
 	_refresh_waypoint_overlay()
@@ -422,14 +424,25 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 	if not is_drawing_route or draft_route.is_empty():
 		return
 	var start: Vector2 = draft_route.back()
-	var endpoint: Vector2 = route_validator.reachable_endpoint(get_world_2d().direct_space_state, start, world_position)
-	var distance := start.distance_to(endpoint)
+	var pointer_delta := world_position - last_route_pointer_world
+	last_route_pointer_world = world_position
+	var space := get_world_2d().direct_space_state
+	var trace: Array[Vector2] = route_validator.trace_drag(space, start, world_position, pointer_delta)
+	var endpoint: Vector2 = trace.back() if not trace.is_empty() else start
 	var blocked := endpoint.distance_to(world_position) > 0.1
-	if distance >= WAYPOINT_SPACING or ((force_point or blocked) and distance >= 1.0):
-		draft_route.append(endpoint)
-		route_line.add_point(to_local(endpoint))
+	# Preserve the intermediate contact point: joining directly to the sliding
+	# endpoint could otherwise cut a corner. Every returned segment was swept.
+	var changed := false
+	for point in trace:
+		var previous: Vector2 = draft_route.back()
+		var distance := previous.distance_to(point)
+		if distance >= WAYPOINT_SPACING or ((force_point or blocked or trace.size() > 1) and distance >= 0.1):
+			draft_route.append(point)
+			route_line.add_point(to_local(point))
+			changed = true
+	if changed:
 		_refresh_waypoint_overlay()
-	_update_status("WALL BLOCKED • DRAG AROUND" if blocked else "DRAWING ROUTE")
+	_update_status("EDGE FOLLOW • KEEP DRAGGING" if blocked and changed else ("OBSTACLE • MOVE ALONG EDGE" if blocked else "DRAWING ROUTE"))
 
 
 func _finish_route_gesture(screen_position: Vector2) -> void:
