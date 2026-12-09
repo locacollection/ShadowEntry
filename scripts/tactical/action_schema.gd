@@ -4,7 +4,7 @@ const CODES := "ABCDEFGH"
 const MODES := ["look_direction", "fixed_direction", "look_at_point", "follow_movement", "wait_code", "wait_sync"]
 
 static func is_gate(mode: String) -> bool:
-	return mode == "wait_code" or mode == "wait_sync"
+	return mode == "wait_code" or mode == "wait_sync" or mode == "group_sync"
 
 static func make_action(mode: String, value: Vector2, duration: float) -> Dictionary:
 	if mode not in MODES or not value.is_finite() or not is_finite(duration):

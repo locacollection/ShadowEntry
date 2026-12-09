@@ -212,7 +212,7 @@ func _start_waypoint_action(command: Dictionary) -> void:
 	var mode := str(command["mode"])
 	if ActionSchema.is_gate(mode):
 		waiting_code = int(command["value"].x)
-		waiting_auto = mode == "wait_sync"
+		waiting_auto = mode == "wait_sync" or mode == "group_sync"
 		travel_speed = 0.0
 		velocity = Vector2.ZERO
 		# A wait is separate from aim state; do not erase persistent focus.
@@ -425,7 +425,7 @@ func _draw() -> void:
 	if not active_focus.is_empty():
 		_draw_active_focus(active_focus)
 	if waiting_code >= 0:
-		var label := ("SYNC " if waiting_auto else "WAIT ") + ActionSchema.CODES.substr(waiting_code, 1)
+		var label := "JOIN WAIT" if waiting_code >= 8 else (("SYNC " if waiting_auto else "WAIT ") + ActionSchema.CODES.substr(waiting_code, 1))
 		draw_circle(Vector2(0, -35), 16.0, Color(0.08, 0.13, 0.12, 0.94))
 		draw_string(ThemeDB.fallback_font, Vector2(-23, -32), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 0.83, 1.0))
 	if facing_mode == "look_direction" and look_arrived and look_hold_total > 0.0:

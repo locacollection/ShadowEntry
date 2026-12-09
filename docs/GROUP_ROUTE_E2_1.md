@@ -3,3 +3,7 @@ Re-inspected user-uploaded DK2 menu.txt and howtoplay.xml path editing instructi
 
 ## Manual join revision (2026-12-10)
 User explicitly rejects automatically routing followers via the first member's start. Group mode now draws only the selected member's route. Drag another member from its own position onto a visible group member route; a nearby reachable segment previews the remaining shared geometry, and release commits that member only. Release elsewhere saves an independent route. Same-floor candidates and every added segment are validated; commands are not copied. Each edit gets its own undo; no automatic route search or resume. Shared geometry is copied at commit (later edits are independent); this is an inferred design choice rather than verified reference behavior. Updated regression cases; CI and Android validation required.
+
+
+## Automatic rendezvous (2026-12-10)
+User requirement: whichever connected game actor arrives first must wait at the explicit join until all participants arrive, then automatically resume. Each join inserts a private group_sync waypoint into both plans, retaining existing leader commands and geometry. Private IDs start at 8, separate from A-H. Same-point subsequent joins reuse the existing ID. A plan edit that removes the partner gate cancels the orphaned wait. Undo restores both plans atomically. Existing independent movement rates remain unchanged; no formation or automatic route search. Headless regression tests exercise both arrival orders; Android validation pending.
