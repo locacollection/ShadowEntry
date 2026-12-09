@@ -7,3 +7,7 @@ User explicitly rejects automatically routing followers via the first member's s
 
 ## Automatic rendezvous (2026-12-10)
 User requirement: whichever connected game actor arrives first must wait at the explicit join until all participants arrive, then automatically resume. Each join inserts a private group_sync waypoint into both plans, retaining existing leader commands and geometry. Private IDs start at 8, separate from A-H. Same-point subsequent joins reuse the existing ID. A plan edit that removes the partner gate cancels the orphaned wait. Undo restores both plans atomically. Existing independent movement rates remain unchanged; no formation or automatic route search. Headless regression tests exercise both arrival orders; Android validation pending.
+
+
+## Selected route and action ownership (2026-12-10)
+User requirement: tap one character, highlight its whole remaining route including shared geometry, and assign actions only to that character, even while group route mode is enabled. Selected route uses brighter green and wider stroke, inactive paths are dim, waypoint badges and radial title identify owner. Actor selection tap does not open waypoint menu; a drag can still start a group route. Shared segment hit tests use selected plan only. Personal actions at a structural group_sync node are queued after the wait; removing them preserves the wait. Actor-overlap ties retain current selection; roster offers explicit alternate selection. Existing route edits remain independent. Regression checks added; device visual verification pending.
