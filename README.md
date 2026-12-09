@@ -12,9 +12,10 @@ The first clean foundation includes:
 - Mouse pan and wheel zoom for desktop testing.
 - A floor selector for ground, first, and second floors.
 - Pause/resume for tactical planning.
-- Slice the Pie and Fixed Facing Direction command toggles.
+- A functional Fixed Facing Direction movement command.
+- Slice the Pie command is planned and not yet implemented.
 
-The current map and operator are prototype placeholders. Movement execution, pathfinding, line-of-sight, combat, detailed building assets, and functional tactical command behaviour will be implemented in later milestones.
+The current map and operator are prototype placeholders. Advanced pathfinding, line-of-sight, combat, detailed building assets, and Slice the Pie command behaviour remain future milestones.
 
 ## Controls
 
