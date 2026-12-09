@@ -52,13 +52,18 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 			previous_touch_center = _get_touch_center()
 			previous_pinch_distance = _get_pinch_distance()
 	else:
+		var was_multi_touch: bool = active_touches.size() >= 2
 		active_touches.erase(event.index)
 		if active_touches.size() == 2:
 			previous_touch_center = _get_touch_center()
 			previous_pinch_distance = _get_pinch_distance()
 		else:
 			previous_pinch_distance = 0.0
-		get_viewport().set_input_as_handled()
+
+		# A single-finger release belongs to the tactical controller.
+		# Only consume releases that end a two-finger camera gesture.
+		if was_multi_touch:
+			get_viewport().set_input_as_handled()
 
 
 func _handle_screen_drag(event: InputEventScreenDrag) -> void:
