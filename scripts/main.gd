@@ -10,6 +10,10 @@ const MOUSE_POINTER := -1
 
 @onready var operatives: Node2D = $Operatives
 
+const FloorRegistry = preload("res://scripts/world/floor_registry.gd")
+var floor_registry: FloorRegistry = FloorRegistry.new()
+var viewed_floor: StringName = &"ground"
+var floor_buttons: Dictionary = {}
 var operative: TacticalOperative
 var map_camera: Camera2D
 const ControlPreferences = preload("res://scripts/tactical/control_preferences.gd")
@@ -125,6 +129,8 @@ var pending_look_duration := 0.0
 func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		control_preferences.load_saved()
+	floor_registry.build($World)
+	floor_registry.show_floor(viewed_floor)
 	_spawn_initial_operative()
 	_create_route_line()
 	_build_hud()
@@ -157,6 +163,7 @@ func _spawn_member(member_id: String, spawn_position: Vector2, initially_selecte
 	operator_roster.append(member)
 	var state = OperatorPlan.new()
 	state.operator_id = StringName(member_id)
+	state.floor_id = member.floor_id
 	state.inactive_line = Line2D.new()
 	state.inactive_line.name = member_id + "_InactiveRoute"
 	state.inactive_line.width = 2.0
@@ -179,6 +186,7 @@ func _store_selected_plan() -> void:
 	if not is_instance_valid(operative) or not operator_plans.has(operative.name):
 		return
 	var state = operator_plans[operative.name]
+	state.floor_id = operative.floor_id
 	state.capture(planned_route, waypoint_facing, route_dirty)
 
 
@@ -188,13 +196,14 @@ func get_operator_plan(member_id: StringName) -> Dictionary:
 	if operative.name == member_id:
 		_store_selected_plan()
 	var state = operator_plans[member_id]
-	return {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty}
+	return {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty, "floor_id": state.floor_id}
 
 
 func select_operative(member_id: StringName) -> bool:
 	if not operator_plans.has(member_id):
 		return false
 	if operative.name == member_id:
+		switch_floor(operative.floor_id)
 		return true
 	_cancel_facing_selection()
 	if gesture_candidate:
@@ -209,6 +218,7 @@ func select_operative(member_id: StringName) -> bool:
 	planned_route = state.points.duplicate()
 	waypoint_facing = state.commands.duplicate(true)
 	route_dirty = state.dirty
+	switch_floor(operative.floor_id)
 	_refresh_route()
 	_refresh_inactive_routes()
 	_update_roster_hud()
@@ -219,8 +229,9 @@ func select_operative(member_id: StringName) -> bool:
 func _refresh_inactive_routes() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
-		state.inactive_line.visible = member != operative
-		state.inactive_overlay.visible = member != operative
+		member.visible = member.floor_id == viewed_floor
+		state.inactive_line.visible = member != operative and member.floor_id == viewed_floor
+		state.inactive_overlay.visible = member != operative and member.floor_id == viewed_floor
 		if member != operative:
 			_refresh_inactive_plan(member)
 
@@ -241,7 +252,7 @@ func _update_roster_hud() -> void:
 		if operator_buttons.has(member.name):
 			var button: Button = operator_buttons[member.name]
 			button.set_pressed_no_signal(member.group_selected if group_edit_mode else member == operative)
-			button.text = str(member.name) + (" +" if member.group_selected else "")
+			button.text = str(member.name) + (" [1]" if member.floor_id == &"upper" else "") + (" +" if member.group_selected else "")
 	if is_instance_valid(group_label):
 		group_label.text = "GROUP %d/4" % squad_groups.members.size()
 		group_mode_button.set_pressed_no_signal(group_edit_mode)
@@ -422,7 +433,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING E2"
+	title.text = "SHADOW ENTRY | PLANNING F1"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -434,6 +445,13 @@ func _build_hud() -> void:
 	status_label.text = "TACTICAL PLANNING"
 	header_row.add_child(status_label)
 
+	for id in [&"ground", &"upper"]:
+		var floor_button := _make_button("G" if id == &"ground" else "1F", switch_floor.bind(id))
+		floor_button.toggle_mode = true
+		floor_button.custom_minimum_size.x = 48
+		floor_button.set_pressed_no_signal(id == viewed_floor)
+		header_row.add_child(floor_button)
+		floor_buttons[id] = floor_button
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
 	var gate_panel := PanelContainer.new()
 	gate_panel.anchor_left = 0.5
@@ -747,8 +765,60 @@ func _camera_pan(screen_delta: Vector2) -> void:
 
 
 func _limit_camera_position() -> void:
-	# Demo floor plus margin; replace with floor-specific bounds when floors arrive.
-	map_camera.global_position = map_camera.global_position.clamp(Vector2(-640, -480), Vector2(640, 480))
+	var center := floor_registry.origin(viewed_floor)
+	map_camera.global_position = map_camera.global_position.clamp(center - Vector2(640, 480), center + Vector2(640, 480))
+
+
+func switch_floor(id: StringName) -> bool:
+	if not floor_registry.floors.has(id):
+		return false
+	if id == viewed_floor:
+		return true
+	_cancel_facing_selection()
+	_cancel_route_gesture()
+	var shift := floor_registry.origin(id) - floor_registry.origin(viewed_floor)
+	viewed_floor = id
+	floor_registry.show_floor(id)
+	map_camera.global_position += shift
+	_limit_camera_position()
+	map_camera.force_update_scroll()
+	_refresh_route()
+	_refresh_inactive_routes()
+	for key in floor_buttons:
+		var button: Button = floor_buttons[key]
+		button.set_pressed_no_signal(key == viewed_floor)
+	_update_status("FLOOR 1" if id == &"upper" else "GROUND FLOOR")
+	return true
+
+
+func _try_floor_transfer(member: TacticalOperative) -> bool:
+	# Only a completed route at the marked game stairs changes floor.
+	# Passing over the marker during a longer route never transfers.
+	if is_paused or not floor_registry.is_stair_endpoint(member.floor_id, member.global_position):
+		return false
+	var previous := member.floor_id
+	var destination := floor_registry.other_floor(previous)
+	var landing := floor_registry.origin(destination) + FloorRegistry.LANDING_LOCAL
+	# Reject an obstructed landing instead of spawning inside geometry.
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = route_validator.shape
+	query.collision_mask = route_validator.mask
+	query.transform = Transform2D(0.0, landing)
+	if not get_world_2d().direct_space_state.intersect_shape(query, 1).is_empty():
+		_update_status("STAIRS • LANDING BLOCKED")
+		return false
+	member.floor_id = destination
+	member.global_position = landing
+	member.reset_physics_interpolation()
+	if member.facing_mode == "look_at_point":
+		member.facing_mode = "follow_movement"
+	member.queue_redraw()
+	if member == operative and viewed_floor == previous:
+		switch_floor(destination)
+	_refresh_inactive_routes()
+	_update_roster_hud()
+	_update_status(str(member.name) + " • FLOOR " + ("1" if destination == &"upper" else "G"))
+	return true
 
 
 func _zoom_camera_at(factor: float, previous_center: Vector2, new_center: Vector2) -> void:
@@ -772,7 +842,7 @@ func _zoom_camera_center(factor: float) -> void:
 func _reset_camera() -> void:
 	_cancel_route_gesture()
 	map_camera.zoom = Vector2.ONE * INITIAL_CAMERA_ZOOM
-	map_camera.global_position = operative.global_position
+	map_camera.global_position = operative.global_position if operative.floor_id == viewed_floor else floor_registry.origin(viewed_floor)
 	map_camera.force_update_scroll()
 
 
@@ -1118,9 +1188,11 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	var zoom_scale := get_viewport().get_canvas_transform().get_scale().x
 	# Tap another actor to select it; the same touch may start its path.
 	for member in operator_roster:
-		if member != operative and member.global_position.distance_to(world_position) < 21.0 / maxf(zoom_scale, 0.01):
+		if member != operative and member.floor_id == viewed_floor and member.global_position.distance_to(world_position) < 21.0 / maxf(zoom_scale, 0.01):
 			select_operative(member.name)
 			break
+	if operative.floor_id != viewed_floor:
+		return
 	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS * control_preferences.touch_tolerance / maxf(zoom_scale, 0.01), true, true)
 	# While moving, a touch on the visible operator must start at its actual
 	# current location, not at a nearby sampled future route vertex.
@@ -1303,13 +1375,16 @@ func _refresh_route() -> void:
 		return
 	route_line.clear_points()
 	var points := _displayed_route()
+	route_line.visible = operative.floor_id == viewed_floor
+	waypoint_overlay.visible = operative.floor_id == viewed_floor
 	for point in points:
 		route_line.add_point(to_local(point))
 	discarded_route_line.clear_points()
 	if is_drawing_route:
 		for point in discarded_route:
 			discarded_route_line.add_point(to_local(point))
-	discarded_overlay.visible = is_drawing_route and discarded_route.size() > 1
+	discarded_route_line.visible = operative.floor_id == viewed_floor
+	discarded_overlay.visible = operative.floor_id == viewed_floor and is_drawing_route and discarded_route.size() > 1
 	var empty_nodes: Array[Dictionary] = []
 	discarded_overlay.set_display(discarded_route, discarded_markers, {}, {}, {}, empty_nodes)
 	_refresh_waypoint_overlay()
@@ -1339,6 +1414,11 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool, member: Tactic
 	if not operator_plans.has(member.name):
 		return
 	var state = operator_plans[member.name]
+	# The executor emits an empty route only after completing the final action.
+	var transferred := false
+	if remaining.is_empty() and not blocked:
+		transferred = _try_floor_transfer(member)
+	state.floor_id = member.floor_id
 	state.capture(remaining, member.remaining_facing_commands(), blocked or remaining.is_empty())
 	if member == operative:
 		planned_route = state.points.duplicate()
@@ -1354,7 +1434,7 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool, member: Tactic
 		pause_button.text = "RESUME"
 		_refresh_history_controls()
 		_update_status(str(member.name) + " BLOCKED • EDIT ROUTE")
-	elif remaining.is_empty() and member == operative:
+	elif remaining.is_empty() and member == operative and not transferred:
 		_update_status("ROUTE COMPLETE")
 
 

@@ -2,6 +2,7 @@ extends RefCounted
 # A mission-local plan is owned by one stable operator ID. The selected HUD
 # is just an editor; switching selection does not change any actor's executor.
 var operator_id: StringName
+var floor_id: StringName = &"ground"
 var points: Array[Vector2] = []
 var commands: Dictionary = {}
 var dirty := true
