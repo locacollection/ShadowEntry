@@ -21,6 +21,8 @@ var message: Label
 var token_input: LineEdit
 var progress: ProgressBar
 var download_request: HTTPRequest
+var restart_button: Button
+var restart_requested := false
 
 func _init() -> void:
 	var info := _read_json(BASE_INFO)
@@ -61,6 +63,7 @@ func _ready() -> void:
 			_show("Update loaded. Verify gameplay on device.")
 		else:
 			_show("Could not confirm update. Previous build retained on restart.")
+		_refresh_restart_button()
 	token = _load_saved_token()
 	token_input.text = token
 	if not token.is_empty():
@@ -184,6 +187,13 @@ func _build_ui() -> void:
 	check.text = "Check and download update"
 	check.pressed.connect(_manual_check)
 	box.add_child(check)
+	restart_button = Button.new()
+	restart_button.text = "Force Restart"
+	restart_button.tooltip_text = "Relaunch the game and activate any staged update. Unsaved mission plans will be lost."
+	restart_button.custom_minimum_size.y = 46
+	restart_button.pressed.connect(_force_restart)
+	box.add_child(restart_button)
+	_refresh_restart_button()
 	var forget := Button.new()
 	forget.text = "Forget access token"
 	forget.pressed.connect(_forget)
@@ -207,6 +217,52 @@ func _build_ui() -> void:
 	box.add_child(close)
 	panel.hide()
 
+func _restart_allowed() -> bool:
+	return not busy and not restart_requested and trial.is_empty()
+
+
+func _refresh_restart_button() -> void:
+	if is_instance_valid(restart_button):
+		restart_button.disabled = not _restart_allowed()
+
+
+func _restart_failed() -> void:
+	restart_requested = false
+	_refresh_restart_button()
+	_show("Automatic restart unavailable. Close and reopen the game manually; downloaded update is retained.")
+
+
+func _force_restart() -> void:
+	if not _restart_allowed():
+		return
+	# Android does not implement OS.set_restart_on_exit. Use the exported
+	# GodotActivity host callback, which performs full process rebirth.
+	# Never delete active/pending metadata or reload only the main scene.
+	if not OS.has_feature("android") or OS.has_feature("editor") or not Engine.has_singleton("AndroidRuntime"):
+		_restart_failed()
+		return
+	var runtime = Engine.get_singleton("AndroidRuntime")
+	var activity = runtime.getActivity()
+	if activity == null:
+		_restart_failed()
+		return
+	var instance = activity.getGodot()
+	if instance == null:
+		_restart_failed()
+		return
+	restart_requested = true
+	_refresh_restart_button()
+	_show("Restarting game...")
+	# GodotActivity posts this callback onto the Android UI thread and
+	# verifies the current Godot instance before requesting process rebirth.
+	activity.onGodotRestartRequested(instance)
+	# If the host declines to restart, restore the controls rather than
+	# leaving the menu permanently locked. Successful rebirth ends this process.
+	await get_tree().create_timer(4.0, true).timeout
+	if restart_requested:
+		_restart_failed()
+
+
 func _version_text() -> String:
 	return "DEV #%d  %s" % [current_run, current_commit.left(7)]
 
@@ -215,7 +271,7 @@ func _show(value: String) -> void:
 		message.text = value
 
 func _forget() -> void:
-	if busy:
+	if busy or restart_requested:
 		return
 	if not _forget_saved_token():
 		_show("Could not remove saved token. Try again.")
@@ -225,7 +281,7 @@ func _forget() -> void:
 	_show("Token forgotten.")
 
 func _reset() -> void:
-	if busy:
+	if busy or restart_requested:
 		return
 	_remove("active.json")
 	_remove("pending.json")
@@ -233,7 +289,7 @@ func _reset() -> void:
 	_show("Base version selected. Close and reopen the game.")
 
 func _save_entered_token() -> bool:
-	if busy:
+	if busy or restart_requested:
 		return false
 	var entered := token_input.text.strip_edges()
 	if entered.is_empty():
@@ -249,7 +305,7 @@ func _save_entered_token() -> bool:
 
 
 func _manual_check() -> void:
-	if busy:
+	if busy or restart_requested:
 		return
 	if not _save_entered_token():
 		return
@@ -298,12 +354,14 @@ func _json_response(result: Array) -> Dictionary:
 
 func _finish(value: String) -> void:
 	busy = false
+	_refresh_restart_button()
 	_show(value)
 
 func _check(install: bool) -> void:
-	if busy or token.is_empty():
+	if busy or restart_requested or token.is_empty():
 		return
 	busy = true
+	_refresh_restart_button()
 	_show("Checking private GitHub channel...")
 	var listing := _json_response(await _request(API + "/actions/artifacts?name=" + ARTIFACT + "&per_page=20", true))
 	if not listing.has("artifacts"):
@@ -398,4 +456,4 @@ func _check(install: bool) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 		_finish("Pack validation or staging failed.")
 		return
-	_finish("Update #%d verified. Close and reopen the game to activate." % best_run)
+	_finish("Update #%d verified. Tap Force Restart to activate." % best_run)
