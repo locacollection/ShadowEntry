@@ -68,10 +68,12 @@ func _get_route_velocity() -> Vector2:
 			var direction: Vector2 = offset.normalized()
 			aim_direction = direction
 			var facing_error: float = absf(wrapf(direction.angle() - rotation, -PI, PI))
-			var turn_factor: float = clampf(1.0 - facing_error / PI, 0.18, 1.0)
-			var braking_factor: float = clampf(offset.length() / 42.0, 0.2, 1.0)
+			# Turn toward the next waypoint before committing to forward movement.
+			# This prevents the operative from sliding sideways while making a sharp turn.
+			var alignment_factor: float = maxf(cos(facing_error), 0.0)
+			var braking_factor: float = clampf(offset.length() / 42.0, 0.0, 1.0)
 			var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
-			return forward * forward_speed * minf(turn_factor, braking_factor)
+			return forward * forward_speed * minf(alignment_factor, braking_factor)
 		move_route_index += 1
 
 	clear_move_route()
