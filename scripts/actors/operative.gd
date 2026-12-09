@@ -29,6 +29,9 @@ var facing_mode := "follow_movement"
 var facing_value := Vector2.RIGHT
 var active_facing_commands: Dictionary = {}
 var pending_waypoint_actions: Array[Dictionary] = []
+const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
+var waiting_code := -1
+var waiting_auto := false
 const DEFAULT_LOOK_HOLD := 0.0
 # Provisional moving glance time after alignment, independent of stationary hold.
 const MOVING_LOOK_DWELL := 0.75
@@ -42,6 +45,12 @@ var look_arrived := false
 func _physics_process(delta: float) -> void:
 	if execution_paused:
 		velocity = Vector2.ZERO
+		return
+	if waiting_code >= 0:
+		velocity = Vector2.ZERO
+		travel_speed = 0.0
+		_update_facing(Vector2.ZERO, delta)
+		queue_redraw()
 		return
 	if _is_stationary_look():
 		velocity = Vector2.ZERO
@@ -98,7 +107,7 @@ func _follow_route(delta: float) -> void:
 		if distance <= ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)
 			route_index += 1
-			if _is_stationary_look():
+			if _is_stationary_look() or waiting_code >= 0:
 				break
 			continue
 		if budget <= 0.00001:
@@ -116,12 +125,12 @@ func _follow_route(delta: float) -> void:
 		if step >= distance - ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)
 			route_index += 1
-			if _is_stationary_look():
+			if _is_stationary_look() or waiting_code >= 0:
 				break
 		else:
 			break
 	_update_facing(direction, delta)
-	if _is_stationary_look():
+	if _is_stationary_look() or waiting_code >= 0:
 		travel_speed = 0.0
 		velocity = Vector2.ZERO
 		route_progress.emit(_remaining_points(), false)
@@ -188,12 +197,24 @@ func _finish_stationary_action() -> void:
 	else:
 		facing_mode = "follow_movement"
 		look_arrived = false
-	if not _is_stationary_look() and route_executing and route_index >= active_route.size():
+	if waiting_code < 0 and not _is_stationary_look() and route_executing and route_index >= active_route.size():
 		_complete_route()
 
 
 func _start_waypoint_action(command: Dictionary) -> void:
-	facing_mode = str(command["mode"])
+	var mode := str(command["mode"])
+	if ActionSchema.is_gate(mode):
+		waiting_code = int(command["value"].x)
+		waiting_auto = mode == "wait_sync"
+		travel_speed = 0.0
+		velocity = Vector2.ZERO
+		# A wait is separate from aim state; do not erase persistent focus.
+		if _is_stationary_look():
+			facing_mode = "follow_movement"
+			look_hold_total = 0.0
+			look_hold_remaining = 0.0
+		return
+	facing_mode = mode
 	facing_value = command["value"]
 	facing_locked = false
 	slice_pie_enabled = false
@@ -209,6 +230,32 @@ func _start_waypoint_action(command: Dictionary) -> void:
 			travel_speed = 0.0
 		else:
 			moving_look_remaining = MOVING_LOOK_DWELL
+
+
+func has_pending_gate(code: int) -> bool:
+	if waiting_code == code:
+		return true
+	for action in active_facing_commands.values():
+		if ActionSchema.contains_gate(action, code):
+			return true
+	for action in pending_waypoint_actions:
+		if ActionSchema.contains_gate(action, code):
+			return true
+	return false
+
+
+func release_gate(code: int) -> bool:
+	if execution_paused or waiting_code != code:
+		return false
+	waiting_code = -1
+	waiting_auto = false
+	if not pending_waypoint_actions.is_empty():
+		var next: Dictionary = pending_waypoint_actions.pop_front()
+		_start_waypoint_action(next)
+	if waiting_code < 0 and not _is_stationary_look() and route_executing and route_index >= active_route.size():
+		_complete_route()
+	queue_redraw()
+	return true
 
 
 func get_look_hold_remaining() -> float:
@@ -252,6 +299,10 @@ func set_planned_route(points: Array[Vector2]) -> void:
 
 
 func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false) -> void:
+	if waiting_code >= 0:
+		waiting_code = -1
+		waiting_auto = false
+		pending_waypoint_actions.clear()
 	active_route = points.duplicate()
 	active_facing_commands = commands.duplicate(true)
 	if not preserve_speed:
@@ -364,6 +415,10 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if not active_focus.is_empty():
 		_draw_active_focus(active_focus)
+	if waiting_code >= 0:
+		var label := ("SYNC " if waiting_auto else "WAIT ") + ActionSchema.CODES.substr(waiting_code, 1)
+		draw_circle(Vector2(0, -35), 16.0, Color(0.08, 0.13, 0.12, 0.94))
+		draw_string(ThemeDB.fallback_font, Vector2(-23, -32), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 0.83, 1.0))
 	if facing_mode == "look_direction" and look_arrived and look_hold_total > 0.0:
 		draw_arc(Vector2.ZERO, 24.0, -PI * 0.5, -PI * 0.5 + TAU * look_hold_remaining / look_hold_total, 32, Color(1.0, 0.80, 0.37), 3.0, true)
 		draw_string(ThemeDB.fallback_font, Vector2(-16, -30), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))

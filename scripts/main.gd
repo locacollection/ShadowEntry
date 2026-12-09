@@ -19,6 +19,9 @@ var roster_panel: PanelContainer
 var camera_panel: PanelContainer
 var planning_row: HBoxContainer
 var mission_timer: Label
+const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
+var gate_buttons: Array[Button] = []
+var gate_choice: OptionButton
 var mission_elapsed := 0.0
 var displayed_mission_second := -1
 const MIN_CAMERA_ZOOM := 0.65
@@ -298,7 +301,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING D10"
+	title.text = "SHADOW ENTRY | PLANNING E1"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -311,6 +314,22 @@ func _build_hud() -> void:
 	header_row.add_child(status_label)
 
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
+	var gate_panel := PanelContainer.new()
+	gate_panel.anchor_left = 0.5
+	gate_panel.anchor_right = 0.5
+	gate_panel.offset_left = -248
+	gate_panel.offset_right = 248
+	gate_panel.offset_top = 70
+	gate_panel.offset_bottom = 112
+	root.add_child(gate_panel)
+	var gate_row := HBoxContainer.new()
+	gate_panel.add_child(gate_row)
+	for code in range(8):
+		var gate_button := _make_button(ActionSchema.CODES.substr(code, 1), release_go_code.bind(code))
+		gate_button.custom_minimum_size = Vector2(54, 40)
+		gate_button.disabled = true
+		gate_row.add_child(gate_button)
+		gate_buttons.append(gate_button)
 	var planning_panel := PanelContainer.new()
 	planning_panel.anchor_left = 0.5
 	planning_panel.anchor_right = 0.5
@@ -379,6 +398,15 @@ func _build_hud() -> void:
 	backing.size = Vector2(292, 292)
 	backing.add_theme_stylebox_override("panel", _panel_style(Color(0.045, 0.075, 0.068, 0.95), Color(0.43, 0.63, 0.53), 146))
 	context_menu.add_child(backing)
+	_radial_button("ADD WAIT", _choose_gate, Vector2(2, 9), Vector2(96, 48))
+	gate_choice = OptionButton.new()
+	gate_choice.position = Vector2(230, 9)
+	gate_choice.size = Vector2(98, 48)
+	for code in range(8):
+		gate_choice.add_item("WAIT " + ActionSchema.CODES.substr(code, 1))
+	for code in range(8):
+		gate_choice.add_item("SYNC " + ActionSchema.CODES.substr(code, 1))
+	context_menu.add_child(gate_choice)
 	_radial_button("LOOK DIRECTION", _choose_context_command.bind("look_direction"), Vector2(103, 9), Vector2(124, 48))
 	_radial_button("FIXED FACING", _choose_context_command.bind("fixed_direction"), Vector2(215, 75), Vector2(113, 48))
 	_radial_button("SLICE THE PIE", _choose_context_command.bind("look_at_point"), Vector2(210, 184), Vector2(118, 48))
@@ -494,6 +522,8 @@ func _apply_hud_handedness() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_update_auto_gates()
+	_refresh_gate_hud()
 	if is_paused:
 		return
 	mission_elapsed += delta
@@ -1235,29 +1265,70 @@ func _reload_selected_plan() -> void:
 
 
 func _make_waypoint_action(mode: String, value: Vector2, duration: float) -> Dictionary:
-	if mode not in ["look_direction", "fixed_direction", "look_at_point", "follow_movement"]:
-		return {}
-	if not value.is_finite():
-		return {}
-	if mode in ["look_direction", "fixed_direction"]:
-		if value.length_squared() < 0.000001:
-			return {}
-		value = value.normalized()
-	var seconds := default_look_duration if duration < 0.0 else duration
-	if not is_finite(seconds):
-		return {}
-	return {"mode": mode, "value": value, "duration": clampf(seconds, 0.0, 5.0)}
+	return ActionSchema.make_action(mode, value, default_look_duration if duration < 0.0 else duration)
 
 
 func _can_append_action(existing: Dictionary) -> bool:
-	if existing.is_empty():
+	return ActionSchema.can_append(existing)
+
+
+func _choose_gate() -> void:
+	var choice := gate_choice.selected
+	if choice < 0:
+		return
+	var mode := "wait_sync" if choice >= 8 else "wait_code"
+	var code := choice % 8
+	if _apply_at_anchor(context_anchor_world, context_actor_anchor, mode, Vector2(code, 0), 0.0, pending_append_action):
+		_cancel_facing_selection()
+		_update_status("WAYPOINT WAIT " + ActionSchema.CODES.substr(code, 1))
+
+
+func gate_state(code: int) -> Dictionary:
+	var assigned := 0
+	var waiting := 0
+	var all_auto := true
+	for member in operator_roster:
+		if member.has_pending_gate(code):
+			assigned += 1
+			if member.waiting_code == code:
+				waiting += 1
+				all_auto = all_auto and member.waiting_auto
+			else:
+				all_auto = false
+	return {"assigned": assigned, "waiting": waiting, "auto_ready": assigned >= 2 and waiting == assigned and all_auto}
+
+
+func release_go_code(code: int) -> bool:
+	if is_paused or code < 0 or code >= 8:
 		return false
-	var tail: Dictionary = existing
-	var queued: Array = existing.get("queued", [])
-	if not queued.is_empty():
-		tail = queued.back()
-	# Only actions with an explicit completion can precede another action.
-	return queued.size() < 7 and tail.get("mode", "") == "look_direction" and float(tail.get("duration", 0.0)) > 0.0
+	# Snapshot the current waiting set before advancing any action queues.
+	var ready: Array[TacticalOperative] = []
+	for member in operator_roster:
+		if member.waiting_code == code:
+			ready.append(member)
+	for member in ready:
+		member.release_gate(code)
+	if not ready.is_empty():
+		_update_status("GO " + ActionSchema.CODES.substr(code, 1))
+	return not ready.is_empty()
+
+
+func _refresh_gate_hud() -> void:
+	for code in range(gate_buttons.size()):
+		var state := gate_state(code)
+		var button := gate_buttons[code]
+		var label := "%s %d/%d" % [ActionSchema.CODES.substr(code, 1), state["waiting"], state["assigned"]]
+		if button.text != label:
+			button.text = label
+		button.disabled = is_paused or int(state["waiting"]) == 0
+
+
+func _update_auto_gates() -> void:
+	if is_paused:
+		return
+	for code in range(8):
+		if gate_state(code)["auto_ready"]:
+			release_go_code(code)
 
 
 func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
@@ -1330,6 +1401,8 @@ func _update_context_details(anchor: Dictionary) -> void:
 				context_detail.text = "FIXED FACING"
 			"look_at_point":
 				context_detail.text = "SLICE THE PIE"
+			"wait_code", "wait_sync":
+				context_detail.text = ("SYNC " if existing["mode"] == "wait_sync" else "WAIT ") + ActionSchema.CODES.substr(int(existing["value"].x), 1)
 			_:
 				context_detail.text = "FOLLOW MOVE"
 	if not queued.is_empty():
@@ -1458,9 +1531,9 @@ func _markers_for_plan(route: Array[Vector2], actions: Dictionary) -> Array[Dict
 		var target := origin
 		if mode == "look_at_point":
 			target = value
-		elif mode != "follow_movement":
+		elif mode != "follow_movement" and not ActionSchema.is_gate(mode):
 			target = origin + value.normalized() * 70.0
-		markers.append({"index": index, "display_index": index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "action_count": 1 + cmd.get("queued", []).size()})
+		markers.append({"index": index, "display_index": index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "code": int(value.x) if ActionSchema.is_gate(mode) else -1, "action_count": 1 + cmd.get("queued", []).size()})
 	return markers
 
 

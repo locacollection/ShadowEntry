@@ -890,5 +890,60 @@ func _run() -> void:
 	game._physics_process(1.2)
 	_check(game.mission_elapsed >= frozen_time + 1.19 and game.mission_timer.text != "00:00", "Mission timer advances only in live play")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	var gate_path: Array[Vector2] = [start, start + Vector2(60, 0), start + Vector2(150, 0)]
+	game.planned_route = gate_path.duplicate()
+	game._commit_current_route()
+	_check(not game.set_waypoint_facing(1, "wait_code", Vector2(8, 0)), "Reject out of range code")
+	_check(game.set_waypoint_facing(1, "wait_code", Vector2(0, 0)) and game.append_waypoint_action(1, "fixed_direction", Vector2.UP), "Gate is finite action and supports queued facing")
+	_check(game.get_waypoint_markers()[0]["code"] == 0, "Gate marker displays channel")
+	_check(not game.release_go_code(0), "Paused release rejected")
+	game._on_pause_pressed()
+	_check(not game.release_go_code(0), "Early signal does not latch")
+	for i in range(120):
+		if actor.waiting_code == 0:
+			break
+		await physics_frame
+	_check(actor.waiting_code == 0 and actor.global_position.distance_to(gate_path[1]) < 0.1, "Actor stops exactly at manual gate")
+	for i in range(12):
+		await physics_frame
+	_check(actor.global_position.distance_to(gate_path[1]) < 0.1 and actor.waiting_code == 0, "Manual gate holds until release")
+	_check(not game.release_go_code(1) and game.release_go_code(0) and actor.waiting_code == -1 and actor.facing_mode == "fixed_direction", "Correct code releases and executes queued action")
+	for i in range(180):
+		if not actor.route_executing:
+			break
+		await physics_frame
+	_check(actor.global_position.distance_to(gate_path.back()) < 1.0, "Actor completes route after signal")
+	game._on_pause_pressed()
+	var sync_other: TacticalOperative = game.operator_roster[1]
+	var sync_first_start := actor.global_position
+	var sync_other_start := sync_other.global_position
+	var sync_first_path: Array[Vector2] = [sync_first_start, sync_first_start + Vector2(0, -40), sync_first_start + Vector2(0, -95)]
+	var sync_other_path: Array[Vector2] = [sync_other_start, sync_other_start + Vector2(130, 0), sync_other_start + Vector2(180, 0)]
+	game.planned_route = sync_first_path.duplicate()
+	game._commit_current_route()
+	game.set_waypoint_facing(1, "wait_sync", Vector2(7, 0))
+	game.select_operative(sync_other.name)
+	game.planned_route = sync_other_path.duplicate()
+	game._commit_current_route()
+	game.set_waypoint_facing(1, "wait_sync", Vector2(7, 0))
+	game._on_pause_pressed()
+	for i in range(120):
+		if actor.waiting_code == 7:
+			break
+		await physics_frame
+	_check(actor.waiting_code == 7 and sync_other.waiting_code != 7 and game.gate_state(7)["assigned"] == 2, "First sync actor waits for second assigned actor")
+	for i in range(200):
+		if not actor.route_executing and not sync_other.route_executing:
+			break
+		await physics_frame
+	_check(actor.waiting_code == -1 and sync_other.waiting_code == -1 and actor.global_position.distance_to(sync_first_path.back()) < 1.0 and sync_other.global_position.distance_to(sync_other_path.back()) < 1.0, "Auto sync releases both after all arrive")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
