@@ -1,16 +1,16 @@
-# Godot generated files
+# Godot generated data
 .godot/
 .import/
 export.cfg
 export_presets.cfg
 
-# Editor and OS files
+# Editor and operating-system files
 *.tmp
 *.bak
 .DS_Store
 Thumbs.db
 
-# Android build outputs
+# Android build outputs and signing material
 *.apk
 *.aab
 *.keystore

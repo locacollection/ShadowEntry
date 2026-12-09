@@ -1,31 +1,34 @@
 # Shadow Entry
 
-Shadow Entry is a 2D top-down real-time tactical game for Android, built with Godot 4.7 and the Compatibility renderer.
+An original top-down real-time tactical game for Android, built with Godot 4.7.2 and GDScript.
 
-## Current milestone
+Door Kickers 2 is the gameplay and systems-design reference. Shadow Entry will use original code, original scenes, and original assets. No proprietary game code or assets are copied.
 
-The first clean foundation includes:
-- A procedural top-down tactical training map.
-- Operator selection and drag-to-draw movement routes.
-- Confirmed routes with draggable waypoints.
-- Two-finger camera pan and pinch zoom on touch devices.
-- Mouse pan and wheel zoom for desktop testing.
-- A floor selector for ground, first, and second floors.
-- Pause/resume for tactical planning.
-- A functional Fixed Facing Direction movement command.
-- Slice the Pie command is planned and not yet implemented.
+## Project principles
 
-The current map and operator are prototype placeholders. Advanced pathfinding, line-of-sight, combat, detailed building assets, and Slice the Pie command behaviour remain future milestones.
+- Top-down 2D tactical view.
+- Real-time gameplay with pause and tactical planning.
+- Explicit floor IDs and transitions between floors.
+- Android-first touch controls, with desktop input for development.
+- Data-driven weapons, operatives, enemies, missions, and tactical actions.
+- Clear separation between movement collision, vision blocking, and cover.
+- Modular systems that can be tested independently.
 
-## Controls
+## Clean foundation
 
-- Tap Alpha 01 to select the operative.
-- Drag on the map to draw a route.
-- Drag a numbered waypoint to edit the route.
-- Use two fingers to pan and pinch to zoom.
-- Use the floor selector to switch floors.
-- Pause to enter tactical planning mode.
+This repository has been rebuilt as a clean Godot project. The first milestone is a stable project architecture, not a feature-complete game.
 
-## Project
+## Planned implementation order
 
-Open the repository folder in Godot 4.7.2 or later. The project uses the GL Compatibility renderer for Android device support.
+1. Core world, floor, room, and entity architecture.
+2. Operative movement, selection, route planning, and collision.
+3. Fixed Facing Direction and Slice the Pie commands.
+4. Doors, windows, interaction, vision, and sound propagation.
+5. Enemy perception, decision-making, combat, and suppression.
+6. Weapons, ballistics, animation, effects, and audio.
+7. Multi-floor traversal, mission objectives, and save/load.
+8. Android touch UX, performance, testing, and packaging.
+
+## Open
+
+Open this repository folder in Godot 4.7.2 or later. Renderer: GL Compatibility.
