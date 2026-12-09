@@ -32,6 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ci-logs
+          python3 -c 'import json, os; print(json.dumps(dict(run=int(os.environ["GITHUB_RUN_NUMBER"]), commit=os.environ["GITHUB_SHA"], engine="4.7.2", abi=1)))' > build_info.json
           godot --version | tee ci-logs/version.txt
           timeout 180s godot --headless --path "$GITHUB_WORKSPACE" --import 2>&1 | tee ci-logs/import.txt
           timeout 120s godot --headless --path "$GITHUB_WORKSPACE" --quit-after 120 2>&1 | tee ci-logs/startup.txt
@@ -39,11 +40,18 @@ jobs:
             echo "::error::Godot reported errors"
             exit 1
           fi
+      - name: OTA manifest regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/ota_manifest.gd 2>&1 | tee ci-logs/ota-tests.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/ota-tests.txt; then exit 1; fi
       - name: Movement regression tests
         shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/movement_regression.gd 2>&1 | tee ci-logs/movement-tests.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/movement-tests.txt; then exit 1; fi
       - name: Install Java 17
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/setup-java@v4
@@ -104,6 +112,26 @@ jobs:
         with:
           name: ShadowEntry-Android-${{ github.sha }}
           path: ${{ runner.temp }}/shadow-entry-build/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Export compatible development resource pack
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ota="$RUNNER_TEMP/shadow-entry-ota"
+          mkdir -p "$ota"
+          sed -i 's|,tests/\*"|,tests/*,scripts/update/*"|' export_presets.cfg
+          timeout 300s godot --headless --path "$GITHUB_WORKSPACE" --export-pack Android "$ota/update.pck" 2>&1 | tee ci-logs/ota-export.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/ota-export.txt; then exit 1; fi
+          test -s "$ota/update.pck"
+          python3 -c 'import hashlib,json,os,pathlib,sys; p=pathlib.Path(sys.argv[1]); print(json.dumps(dict(abi=1,engine="4.7.2",run=int(os.environ["GITHUB_RUN_NUMBER"]),commit=os.environ["GITHUB_SHA"],sha256=hashlib.file_digest(p.open("rb"),"sha256").hexdigest())))' "$ota/update.pck" > "$ota/manifest.json"
+      - name: Upload private OTA artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowEntry-OTA-v1
+          path: ${{ runner.temp }}/shadow-entry-ota/
           if-no-files-found: error
           retention-days: 14
       - name: Upload diagnostic logs

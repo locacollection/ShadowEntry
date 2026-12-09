@@ -9,6 +9,10 @@ config/name="Shadow Entry"
 config/icon="res://icon.svg"
 run/main_scene="res://scenes/main.tscn"
 
+[autoload]
+
+DeveloperUpdates="*res://scripts/update/developer_updates.gd"
+
 [display]
 
 window/size/viewport_width=1280

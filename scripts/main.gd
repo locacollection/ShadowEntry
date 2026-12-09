@@ -3,7 +3,10 @@ extends Node2D
 const OPERATIVE_SCENE: PackedScene = preload("res://scenes/actors/operative.tscn")
 const ROUTE_ANCHOR_RADIUS := 38.0
 const DRAG_START_THRESHOLD := 12.0
-const WAYPOINT_SPACING := 18.0
+const WAYPOINT_SPACING := 12.0
+const RouteValidator = preload("res://scripts/tactical/route_validator.gd")
+const NO_POINTER := -2
+const MOUSE_POINTER := -1
 
 @onready var operatives: Node2D = $Operatives
 
@@ -19,6 +22,9 @@ var pause_button: Button
 var slice_button: Button
 var facing_button: Button
 
+var route_validator = RouteValidator.new()
+var draft_route: Array[Vector2] = []
+var pointer_owner: int = NO_POINTER
 var gesture_candidate := false
 var gesture_start_screen := Vector2.ZERO
 var gesture_anchor_index := -2
@@ -45,6 +51,9 @@ func _create_route_line() -> void:
 	route_line.width = 5.0
 	route_line.default_color = Color(0.25, 0.88, 0.72, 0.95)
 	route_line.antialiased = true
+	route_line.joint_mode = Line2D.LINE_JOINT_ROUND
+	route_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	route_line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	add_child(route_line)
 
 
@@ -55,7 +64,7 @@ func _build_hud() -> void:
 
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_PASS
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 
 	var header := PanelContainer.new()
@@ -72,7 +81,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY"
+	title.text = "SHADOW ENTRY | MOVEMENT 2.0 A"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -120,32 +129,69 @@ func _make_button(caption: String, callback: Callable) -> Button:
 	return button
 
 
+func _input(event: InputEvent) -> void:
+	# Capture the active pointer even when it ends over a HUD control.
+	if pointer_owner == NO_POINTER:
+		return
+	if event is InputEventScreenTouch and event.index == pointer_owner and not event.pressed:
+		_handle_pointer_release(event.position, event.canceled)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and event.index == pointer_owner:
+		_update_route_gesture(event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and pointer_owner == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_handle_pointer_release(event.position, false)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and pointer_owner == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION:
+		_update_route_gesture(event.position)
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var touch := event as InputEventScreenTouch
-		if touch.pressed:
-			_begin_route_gesture(touch.position)
-		else:
-			_finish_route_gesture(touch.position)
+		if event.pressed and pointer_owner == NO_POINTER:
+			_begin_route_gesture(event.position)
+			if gesture_candidate:
+				pointer_owner = event.index
+		elif not event.pressed and event.index == pointer_owner:
+			_handle_pointer_release(event.position, event.canceled)
 	elif event is InputEventScreenDrag:
-		_update_route_gesture((event as InputEventScreenDrag).position)
-	elif event is InputEventMouseButton:
-		var mouse := event as InputEventMouseButton
-		if mouse.button_index == MOUSE_BUTTON_LEFT:
-			if mouse.pressed:
-				_begin_route_gesture(mouse.position)
-			else:
-				_finish_route_gesture(mouse.position)
-	elif event is InputEventMouseMotion and gesture_candidate:
-		_update_route_gesture((event as InputEventMouseMotion).position)
+		if event.index == pointer_owner:
+			_update_route_gesture(event.position)
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and pointer_owner == NO_POINTER:
+				_begin_route_gesture(event.position)
+				if gesture_candidate:
+					pointer_owner = MOUSE_POINTER
+			elif not event.pressed and pointer_owner == MOUSE_POINTER:
+				_handle_pointer_release(event.position, false)
+	elif event is InputEventMouseMotion and pointer_owner == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION:
+		_update_route_gesture(event.position)
 
+
+func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
+	if canceled:
+		_cancel_route_gesture()
+	else:
+		_finish_route_gesture(pos)
+	pointer_owner = NO_POINTER
+
+
+func _cancel_route_gesture() -> void:
+	gesture_candidate = false
+	is_drawing_route = false
+	gesture_anchor_index = -2
+	pointer_owner = NO_POINTER
+	draft_route.clear()
+	_refresh_route()
 
 func _screen_to_world(screen_position: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * screen_position
 
 
 func _begin_route_gesture(screen_position: Vector2) -> void:
-	if not is_paused or operative == null:
+	if not is_paused or operative == null or gesture_candidate:
 		return
 
 	var world_position := _screen_to_world(screen_position)
@@ -159,15 +205,20 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 
 
 func _find_route_anchor(world_position: Vector2) -> int:
-	if operative.global_position.distance_to(world_position) <= ROUTE_ANCHOR_RADIUS:
-		return -1
-
-	for i in range(planned_route.size() - 1, 0, -1):
-		if planned_route[i].distance_to(world_position) <= ROUTE_ANCHOR_RADIUS:
-			return i
-
-	return -2
-
+	var zoom_scale := get_viewport().get_canvas_transform().get_scale().x
+	var radius := ROUTE_ANCHOR_RADIUS / maxf(zoom_scale, 0.01)
+	var best := radius
+	var index := -2
+	var distance := operative.global_position.distance_to(world_position)
+	if distance <= best:
+		best = distance
+		index = -1
+	for i in range(1, planned_route.size()):
+		distance = planned_route[i].distance_to(world_position)
+		if distance < best:
+			best = distance
+			index = i
+	return index
 
 func _update_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
@@ -183,46 +234,55 @@ func _update_route_gesture(screen_position: Vector2) -> void:
 
 func _start_route_from_anchor() -> void:
 	is_drawing_route = true
+	draft_route.clear()
 	if gesture_anchor_index == -1:
-		planned_route.clear()
-		planned_route.append(operative.global_position)
+		draft_route.append(operative.global_position)
 	else:
-		planned_route.resize(gesture_anchor_index + 1)
-
-	route_line.clear_points()
-	for point in planned_route:
-		route_line.add_point(to_local(point))
-	queue_redraw()
+		draft_route = planned_route.slice(0, gesture_anchor_index + 1)
+	_refresh_route()
 
 
-func _append_route_point(world_position: Vector2) -> void:
-	if not is_drawing_route:
+func _append_route_point(world_position: Vector2, force_point: bool = false) -> void:
+	if not is_drawing_route or draft_route.is_empty():
 		return
-	if planned_route.is_empty() or planned_route[planned_route.size() - 1].distance_to(world_position) >= WAYPOINT_SPACING:
-		planned_route.append(world_position)
-		route_line.add_point(to_local(world_position))
+	var start: Vector2 = draft_route.back()
+	var endpoint: Vector2 = route_validator.reachable_endpoint(get_world_2d().direct_space_state, start, world_position)
+	var distance := start.distance_to(endpoint)
+	var blocked := endpoint.distance_to(world_position) > 0.1
+	if distance >= WAYPOINT_SPACING or ((force_point or blocked) and distance >= 1.0):
+		draft_route.append(endpoint)
+		route_line.add_point(to_local(endpoint))
 		queue_redraw()
+	_update_status("WALL BLOCKED • DRAG AROUND" if blocked else "DRAWING ROUTE")
 
 
 func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
-
 	if is_drawing_route:
-		_append_route_point(_screen_to_world(screen_position))
-		if planned_route.size() >= 2:
+		_append_route_point(_screen_to_world(screen_position), true)
+		var prefix_size := 1 if gesture_anchor_index == -1 else gesture_anchor_index + 1
+		if draft_route.size() > prefix_size:
+			planned_route = draft_route.duplicate()
 			operative.set_planned_route(planned_route)
 			_update_status("ROUTE READY • PRESS EXECUTE")
 		else:
-			planned_route.clear()
-			route_line.clear_points()
+			_update_status("NO VALID NEW SEGMENT • ROUTE UNCHANGED")
+	_cancel_route_gesture()
 
-	gesture_candidate = false
-	is_drawing_route = false
-	gesture_anchor_index = -2
 
+func _refresh_route() -> void:
+	if not is_instance_valid(route_line):
+		return
+	route_line.clear_points()
+	var points := draft_route if is_drawing_route else planned_route
+	for point in points:
+		route_line.add_point(to_local(point))
+	queue_redraw()
 
 func _on_execute_pressed() -> void:
+	if gesture_candidate:
+		_cancel_route_gesture()
 	if planned_route.size() < 2:
 		_update_status("DRAG FROM OPERATIVE OR A WAYPOINT NODE")
 		return
@@ -235,6 +295,8 @@ func _on_execute_pressed() -> void:
 
 
 func _on_pause_pressed() -> void:
+	if gesture_candidate:
+		_cancel_route_gesture()
 	is_paused = not is_paused
 	operative.set_execution_paused(is_paused)
 	pause_button.text = "RESUME" if is_paused else "PAUSE"
@@ -256,8 +318,9 @@ func _on_facing_pressed() -> void:
 
 
 func _draw() -> void:
-	for i in range(1, planned_route.size()):
-		var point := to_local(planned_route[i])
+	var points := draft_route if is_drawing_route else planned_route
+	for i in range(1, points.size()):
+		var point := to_local(points[i])
 		draw_circle(point, 8.0, Color(0.12, 0.18, 0.17, 0.95))
 		draw_arc(point, 8.0, 0.0, TAU, 24, Color(0.35, 0.95, 0.78), 2.0)
 
