@@ -1,0 +1,4 @@
+# Movement 2.0 B2 — waypoint facing
+Build on verified B1 continuous execution. Use original commands: look_direction (turn toward a chosen heading at an anchor), fixed_direction (maintain heading while walking), look_at_point (track a chosen world position while moving), and follow_movement (clear override).
+Preserve future commands on untouched waypoints, prune discarded suffix commands, consume commands once on arrival, and preserve active facing across pause/resume.
+Start with regression tests for command validation, fixed heading while walking, timed activation at a later waypoint, world-point tracking and endpoint arrival. Then implement the command engine and a compact touch UI. Distinct look-direction semantics and touch UI need separate device verification. Existing OTA bootstrap remains unchanged.

@@ -113,5 +113,41 @@ func _run() -> void:
 	_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Route finishes at precise destination")
 	_check(game.route_line.get_point_count() == 0, "Completed route disappears")
 	game.free()
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	path = [start, start + Vector2(120, 0), start + Vector2(220, 0)]
+	game.planned_route = path.duplicate()
+	game._refresh_route()
+	# The command API must exist before testing runtime behavior.
+	var supported: bool = game.has_method("set_waypoint_facing")
+	_check(supported, "Waypoint-facing command API available")
+	if supported:
+		var accepted: bool = game.call("set_waypoint_facing", 0, "fixed_direction", Vector2.UP)
+		_check(accepted, "Fixed facing command accepted on route origin")
+		accepted = game.call("set_waypoint_facing", 1, "look_at_point", start + Vector2(120, 130))
+		_check(accepted, "World-point command accepted on future waypoint")
+		_check(not game.call("set_waypoint_facing", 99, "fixed_direction", Vector2.UP), "Invalid waypoint rejected")
+		game._on_execute_pressed()
+		for i in range(30):
+			await physics_frame
+		_check(actor.global_position.x > start.x + 10.0 and actor.facing_direction.dot(Vector2.UP) > 0.98, "Fixed facing independent of walking direction")
+		for i in range(65):
+			await physics_frame
+		var target_dir := (start + Vector2(120, 130) - actor.global_position).normalized()
+		_check(actor.global_position.x > start.x + 120.0 and actor.facing_direction.dot(target_dir) > 0.96, "Future waypoint switches to world-point tracking")
+		for i in range(180):
+			if not actor.route_executing:
+				break
+			await physics_frame
+		_check(actor.global_position.distance_to(path.back()) < 1.0, "Facing commands preserve route destination")
+	else:
+		_check(false, "Fixed facing independent of walking direction")
+		_check(false, "Future waypoint switches to world-point tracking")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
