@@ -3,7 +3,7 @@ extends Node2D
 @export var operator_path: NodePath = NodePath("../World/GroundFloor/Pointman")
 @export_range(5.0, 30.0, 1.0) var point_spacing: float = 12.0
 @export_range(12.0, 48.0, 1.0) var selection_radius: float = 28.0
-@export_range(8.0, 32.0, 1.0) var drag_threshold: float = 16.0
+@export_range(16.0, 64.0, 1.0) var drag_threshold: float = 32.0
 @export var wall_collision_mask: int = 1
 
 @onready var confirmed_route: Line2D = $ConfirmedRoute
@@ -29,7 +29,7 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# Android can emit both screen-touch and emulated mouse events for one finger.
 	# Use only the native touch stream on mobile to prevent duplicate pointers.
-	if OS.has_feature("mobile"):
+	if OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios"):
 		if event is InputEventScreenTouch:
 			_handle_screen_touch(event as InputEventScreenTouch)
 		elif event is InputEventScreenDrag:
