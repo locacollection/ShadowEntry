@@ -809,6 +809,24 @@ func _build_object_panel(root: Control) -> void:
 	_rebuild_object_choices()
 
 
+func _try_map_object_tap(screen_position: Vector2) -> bool:
+	if legacy_test_map or group_edit_mode or not command_mode.is_empty() or gesture_candidate:
+		return false
+	var world_position := _screen_to_world(screen_position)
+	var padding := 10.0 / maxf(map_camera.zoom.x, 0.01)
+	var prop: MapProp = map_objects.object_at(viewed_floor, world_position, padding)
+	if not is_instance_valid(prop):
+		return false
+	var index := object_ids.find(prop.object_id)
+	if index < 0:
+		return false
+	controls_panel.hide()
+	object_choice.select(index)
+	object_panel.show()
+	_refresh_object_panel()
+	return true
+
+
 func _toggle_object_panel() -> void:
 	_cancel_facing_selection()
 	if gesture_candidate:
