@@ -1465,8 +1465,12 @@ func _run() -> void:
 	var upper_texture: Texture2D = character_visual.UPPER
 	_check(lower_texture.get_size() == Vector2(128, 128) and upper_texture.get_size() == Vector2(128, 128), "Original layered character art imports")
 	_check(absf(character_visual.visual_heading(Vector2.UP) + PI * 0.5) < 0.001 and character_visual.visual_heading(Vector2.ZERO) == 0.0, "Character art uses continuous facing angle and zero fallback")
-	_check(character_visual.DETAILED_SIZE == 84.0 and character_visual.SIZE == Vector2(48, 48), "Both character renderers use larger world-space presentation")
-	_check(character_visual.SELECTION_RADIUS > character_visual.SIZE.x * 0.5 and character_visual.GROUP_RADIUS > character_visual.SELECTION_RADIUS, "Selection markers surround enlarged fallback art")
+	var world_scale = load("res://scripts/world/world_scale.gd")
+	_check(is_equal_approx(character_visual.DETAILED_SIZE, world_scale.OPERATOR_ORTHO_METERS * world_scale.UNITS_PER_METER) and character_visual.SIZE == Vector2(80, 80), "Both character renderers follow shared metre scale")
+	_check(character_visual.SELECTION_RADIUS >= world_scale.UNITS_PER_METER * 0.4 and character_visual.GROUP_RADIUS > character_visual.SELECTION_RADIUS, "Selection markers match projected body rather than transparent canvas")
+	_check(TacticalFloor.ROOM_SIZE == world_scale.BUILDING_METERS * world_scale.UNITS_PER_METER and is_equal_approx(TacticalFloor.WALL_THICKNESS, world_scale.WALL_METERS * world_scale.UNITS_PER_METER), "Building proportions share the character scale")
+	var prop_scale = load("res://scripts/world/interactive_map_object.gd")
+	_check(prop_scale.BODY_SIZE == world_scale.DOOR_METERS * world_scale.UNITS_PER_METER, "Door width follows shared metre scale")
 	var body_shape := actor.get_node("CollisionShape2D") as CollisionShape2D
 	_check((body_shape.shape as CircleShape2D).radius == 12.0 and actor.collision_layer == 2 and actor.collision_mask == 1, "Graphics upgrade retains original gameplay collision")
 	var visual_position: Vector2 = actor.global_position
@@ -1525,6 +1529,9 @@ func _run() -> void:
 		for spec in decorated_floor.furniture_specs():
 			var furniture_shape := furniture_body.get_node(str(spec["id"])) as CollisionShape2D
 			_check(environment_api.bounds_for_shape(furniture_shape) == spec["bounds"], "Furniture collision and art share exact bounds")
+			var furniture_bounds: Rect2 = spec["bounds"]
+			var expected_size: Vector2 = world_scale.SOFA_METERS if spec["kind"] == "sofa" else world_scale.CABINET_METERS
+			_check(furniture_bounds.size == expected_size * world_scale.UNITS_PER_METER, "Furniture uses shared metre proportions")
 	var decorated_origin: Vector2 = game.floor_registry.origin(&"ground")
 	var furniture_start := decorated_origin + Vector2(260, 244)
 	var furniture_end := decorated_origin + Vector2(425, 244)

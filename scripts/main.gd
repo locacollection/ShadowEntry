@@ -1,6 +1,7 @@
 extends Node2D
 
 const OPERATIVE_SCENE: PackedScene = preload("res://scenes/actors/operative.tscn")
+const WorldScale = preload("res://scripts/world/world_scale.gd")
 const ROUTE_ANCHOR_RADIUS := 38.0
 const DRAG_START_THRESHOLD := 12.0
 const WAYPOINT_SPACING := 12.0
@@ -1364,7 +1365,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	# Select the closest visible actor, keeping the current owner on a tie.
 	gesture_selected_other = false
 	var nearest_actor: TacticalOperative = operative
-	var actor_hit_radius := maxf(26.0, 21.0 / maxf(zoom_scale, 0.01))
+	var actor_hit_radius := maxf(WorldScale.ACTOR_HIT_METERS * WorldScale.UNITS_PER_METER, 21.0 / maxf(zoom_scale, 0.01))
 	var actor_distance := actor_hit_radius
 	if operative.floor_id == viewed_floor:
 		actor_distance = minf(actor_distance, operative.global_position.distance_to(world_position))

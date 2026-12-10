@@ -6,9 +6,10 @@ const ARRIVAL_EPSILON := 0.01
 @export var turn_speed: float = 8.0
 var travel_speed := 0.0
 
-# Reference walking speed converted to our own 2D map scale.
-const WORLD_PIXELS_PER_METER := 64.0
-const REFERENCE_WALK_METERS_PER_SECOND := 2.28
+# Shared world scale; preserve the previous tuned gameplay speed in world units.
+const WorldScale = preload("res://scripts/world/world_scale.gd")
+const WORLD_PIXELS_PER_METER := WorldScale.UNITS_PER_METER
+const REFERENCE_WALK_METERS_PER_SECOND := 145.92 / WORLD_PIXELS_PER_METER
 const REFERENCE_FOV_DEGREES := 90.0
 @export var move_speed: float = REFERENCE_WALK_METERS_PER_SECOND * WORLD_PIXELS_PER_METER
 @export_range(10.0, 160.0, 1.0) var facing_fov_degrees: float = REFERENCE_FOV_DEGREES
@@ -576,7 +577,7 @@ func _draw_active_focus(focus: Dictionary) -> void:
 	if selected:
 		var font := ThemeDB.fallback_font
 		var label_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var label_pos := Vector2(-label_width * 0.5 - 6.0, 36.0)
+		var label_pos := Vector2(-label_width * 0.5 - 6.0, CharacterVisual.GROUP_RADIUS + 8.0)
 		draw_rect(Rect2(label_pos, Vector2(label_width + 12.0, 21.0)), ink)
 		draw_string(font, label_pos + Vector2(6, 15), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
 
@@ -608,11 +609,11 @@ func _draw() -> void:
 		_draw_active_focus(active_focus)
 	if waiting_code >= 0:
 		var label := "JOIN WAIT" if waiting_code >= 8 else (("SYNC " if waiting_auto else "WAIT ") + ActionSchema.CODES.substr(waiting_code, 1))
-		draw_circle(Vector2(0, -44), 16.0, Color(0.08, 0.13, 0.12, 0.94))
-		draw_string(ThemeDB.fallback_font, Vector2(-23, -41), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 0.83, 1.0))
+		draw_circle(Vector2(0, -55), 16.0, Color(0.08, 0.13, 0.12, 0.94))
+		draw_string(ThemeDB.fallback_font, Vector2(-23, -52), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 0.83, 1.0))
 	if facing_mode == "look_direction" and look_arrived and look_hold_total > 0.0:
 		draw_arc(Vector2.ZERO, CharacterVisual.GROUP_RADIUS + 1.0, -PI * 0.5, -PI * 0.5 + TAU * look_hold_remaining / look_hold_total, 32, Color(1.0, 0.80, 0.37), 3.0, true)
-		draw_string(ThemeDB.fallback_font, Vector2(-16, -39), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))
+		draw_string(ThemeDB.fallback_font, Vector2(-16, -50), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))
 
 
 func draw_style_body() -> void:

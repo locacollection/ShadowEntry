@@ -2,7 +2,8 @@ extends Node
 # Small offscreen original 3D character, composited into the 2D map.
 # No collision, gameplay logic, environment shadows or proprietary resources.
 const RESOLUTION := Vector2i(192, 192)
-const ORTHO_SIZE := 1.85
+const WorldScale = preload("res://scripts/world/world_scale.gd")
+const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
 var viewport: SubViewport
 var upper: Node3D
 var lower: Node3D
