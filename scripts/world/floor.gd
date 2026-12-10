@@ -10,8 +10,8 @@ const ROOM_SIZE := WorldScale.BUILDING_METERS * WorldScale.UNITS_PER_METER
 const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
-const FurnitureProjection = preload("res://scripts/rendering/furniture_projection.gd")
-var furniture_projections: Dictionary = {}
+const SharedFurnitureScene = preload("res://scripts/rendering/shared_furniture_scene.gd")
+var furniture_scene: Node
 var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
 # Rendered cutaway height in the same units as the floor (80 units/metre).
@@ -55,23 +55,10 @@ func _ready() -> void:
 		_add_solid(body, spec)
 	add_child(body)
 	if not legacy_test_layout and DisplayServer.get_name() != "headless":
-		for spec in furniture_specs():
-			var id: String = spec["id"]
-			var key := id
-			if FurnitureProjection.source_for(id) == null:
-				continue
-			if not furniture_projections.has(key):
-				var projection := FurnitureProjection.new()
-				var footprint: Rect2 = spec["bounds"]
-				projection.configure(id, footprint.size)
-				add_child(projection)
-				furniture_projections[key] = projection
-				projection.projection_ready.connect(queue_redraw)
-				projection.build()
-			else:
-				var projection: FurnitureProjection = furniture_projections[key]
-				if not projection.projection_ready.is_connected(queue_redraw):
-					projection.projection_ready.connect(queue_redraw)
+		furniture_scene = SharedFurnitureScene.new()
+		add_child(furniture_scene)
+		furniture_scene.projection_ready.connect(queue_redraw)
+		furniture_scene.build(furniture_specs())
 	_build_wall_visual_cache()
 	# Keep the continuous top plane above props, below operator markers.
 	wall_cap_layer = Node2D.new()
@@ -91,27 +78,18 @@ func _process(_delta: float) -> void:
 
 
 func _update_furniture_camera() -> void:
-	if furniture_projections.is_empty():
+	if not is_instance_valid(furniture_scene):
 		return
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
 		return
 	var viewport_size := get_viewport_rect().size
-	var origin := perspective_camera_origin(camera, viewport_size)
+	var origin := to_local(perspective_camera_origin(camera, viewport_size))
 	var ratio := perspective_height_ratio(camera.zoom.y, viewport_size.y)
-	var screen_world := Rect2(camera.get_screen_center_position() - viewport_size / camera.zoom * 0.5, viewport_size / camera.zoom).grow(140.0)
-	var changed := false
-	for spec in furniture_specs():
-		var projection: FurnitureProjection = furniture_projections.get(spec["id"])
-		if not is_instance_valid(projection):
-			continue
-		var bounds: Rect2 = spec["bounds"]
-		var center := to_global(bounds.get_center())
-		if not screen_world.has_point(center):
-			continue
-		if projection.update_view(origin, center, WALL_RENDER_HEIGHT, ratio):
-			changed = true
-	if changed:
+	var size := viewport_size / camera.zoom
+	var center := to_local(camera.get_screen_center_position())
+	var screen_rect := Rect2(center - size * 0.5, size)
+	if furniture_scene.update_view(origin, screen_rect, viewport_size, WALL_RENDER_HEIGHT, ratio):
 		queue_redraw()
 
 
@@ -208,17 +186,12 @@ func _draw_solids() -> void:
 	_draw_joined_wall_shadows()
 	for spec in furniture_specs():
 		EnvironmentVisual.draw_contact_shadow(self, spec["bounds"], 9.0)
-	for spec in furniture_specs():
-		var bounds: Rect2 = spec["bounds"]
-		var projected_texture: Texture2D = null
-		var key: String = spec["id"]
-		var projection: FurnitureProjection = furniture_projections.get(key)
-		if is_instance_valid(projection):
-			projected_texture = projection.texture()
-		if projected_texture != null:
-			draw_texture_rect(projected_texture, projection.composite_bounds(bounds), false)
-		else:
-			EnvironmentVisual.draw_furniture(self, bounds, spec["kind"])
+	var projected_texture: Texture2D = furniture_scene.texture() if is_instance_valid(furniture_scene) else null
+	if projected_texture != null:
+		draw_texture_rect(projected_texture, furniture_scene.composite_rect, false)
+	else:
+		for spec in furniture_specs():
+			EnvironmentVisual.draw_furniture(self, spec["bounds"], spec["kind"])
 	EnvironmentVisual.draw_stairs(self, Vector2(310, -180), floor_id == &"ground")
 	_draw_joined_walls()
 
