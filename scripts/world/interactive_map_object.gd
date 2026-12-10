@@ -15,6 +15,8 @@ var state := CLOSED
 var integrated := false
 var render_camera_center := Vector2.ZERO
 var render_height_ratio := 0.0
+const DOOR_ANIMATION_SECONDS := 0.24
+var visual_open_fraction := 0.0
 
 func body_size() -> Vector2:
 	return WorldScale.INTEGRATED_DOOR_SIZE if integrated else BODY_SIZE
@@ -33,6 +35,7 @@ func configure(id: StringName, floor_key: StringName, label_text: String, prop_k
 	rect.size = body_size()
 	shape_node.shape = rect
 	add_child(shape_node)
+	visual_open_fraction = _visual_target()
 	_apply_state()
 
 func blocks_at(next: int) -> bool:
@@ -60,9 +63,16 @@ func _apply_state() -> void:
 	collision_layer = 1 if blocks_at(state) else 0
 	queue_redraw()
 
-func _process(_delta: float) -> void:
+func _visual_target() -> float:
+	return float(state) * 0.5
+
+func _process(delta: float) -> void:
 	if not integrated or not is_visible_in_tree():
 		return
+	var target := _visual_target()
+	if not is_equal_approx(visual_open_fraction, target):
+		visual_open_fraction = move_toward(visual_open_fraction, target, delta / DOOR_ANIMATION_SECONDS)
+		queue_redraw()
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
 		return
@@ -78,22 +88,25 @@ func _prop_top(point: Vector2, height: float) -> Vector2:
 	return TacticalFloor.project_wall_top(point, render_camera_center, 1.0 / (1.0 - render_height_ratio * height))
 
 
-func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_color: Color, material: Texture2D = null) -> void:
+func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_color: Color, material: Texture2D = null, pivot: Vector2 = Vector2.ZERO, angle: float = 0.0, base_height: float = 0.0) -> void:
 	var p := bounds.position
 	var q := bounds.end
 	var corners := PackedVector2Array([p, Vector2(q.x, p.y), q, Vector2(p.x, q.y)])
 	var normals := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
 	var top := PackedVector2Array()
-	for point in corners:
-		top.append(_prop_top(point, height))
+	var base := PackedVector2Array()
+	for i in range(corners.size()):
+		corners[i] = pivot + (corners[i] - pivot).rotated(angle)
+		base.append(_prop_top(corners[i], base_height))
+		top.append(_prop_top(corners[i], height))
 	if render_height_ratio > 0.0001:
 		for i in range(4):
 			var j := (i + 1) % 4
-			if (render_camera_center - (corners[i] + corners[j]) * 0.5).dot(normals[i]) <= 0.01:
+			if (render_camera_center - (corners[i] + corners[j]) * 0.5).dot(normals[i].rotated(angle)) <= 0.01:
 				continue
-			var points := PackedVector2Array([corners[i], corners[j], top[j], top[i]])
+			var points := PackedVector2Array([base[i], base[j], top[j], top[i]])
 			var span := corners[i].distance_to(corners[j]) / 100.0
-			var uv := PackedVector2Array([Vector2.ZERO, Vector2(span, 0), Vector2(span, height * TacticalFloor.WALL_RENDER_HEIGHT / 180.0), Vector2(0, height * TacticalFloor.WALL_RENDER_HEIGHT / 180.0)])
+			var uv := PackedVector2Array([Vector2.ZERO, Vector2(span, 0), Vector2(span, (height - base_height) * TacticalFloor.WALL_RENDER_HEIGHT / 180.0), Vector2(0, (height - base_height) * TacticalFloor.WALL_RENDER_HEIGHT / 180.0)])
 			draw_colored_polygon(points, face_color, uv, material)
 	draw_colored_polygon(top, top_color)
 	var outline := top.duplicate()
@@ -104,10 +117,8 @@ func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_co
 func _draw_integrated_prop() -> void:
 	var half_span := body_size().y * 0.5
 	var half_wall := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER * 0.5 - TacticalFloor.WALL_VISUAL_INSET
-	var jamb := 2.0
-	var frame_color := Color("#d6c9b1")
-	# Small trim at the actual opening edge, aligned with the inset wall cap.
-	# Full-height solid jamb boxes used to draw on top of the wall cross section.
+	var jamb := 2.5
+	var frame_color := Color("#a69a87")
 	var inset := TacticalFloor.WALL_VISUAL_INSET
 	var jamb_a := Rect2(-half_wall - 0.5, -half_span - inset, half_wall * 2.0 + 1.0, inset + jamb)
 	var jamb_b := Rect2(-half_wall - 0.5, half_span - jamb, half_wall * 2.0 + 1.0, inset + jamb)
@@ -115,21 +126,41 @@ func _draw_integrated_prop() -> void:
 	var span := half_span * 2.0 - jamb * 2.0
 	if kind == "window":
 		var sill := Rect2(-half_wall, start, half_wall * 2.0, span)
-		_draw_extruded_prop(sill, 0.25, Color("#8d8b7c"), Color("#777b78"), EnvironmentVisual.WALL)
-		var glass := Rect2(-1.8, start, 3.6, span)
-		_draw_extruded_prop(glass, 0.92, Color("#9bc4d5"), Color(0.46, 0.66, 0.76, 0.46))
-	elif state != OPEN:
-		var length := span if state == CLOSED else span * 0.72
-		var leaf := Rect2(-2.4, start, 4.8, length)
-		_draw_extruded_prop(leaf, 0.92, Color("#b6a28a"), Color("#786c5d"), EnvironmentVisual.WOOD)
-		var handle := Vector2(3.2, start + length - 4.0)
-		draw_circle(_prop_top(handle, 0.5), 1.7, Color("#d8d4c7"))
-	# Project only the narrow top trim, not an opaque floor-to-ceiling box.
+		_draw_extruded_prop(sill, 0.30, Color("#a7a397"), Color("#777b78"), EnvironmentVisual.WALL)
+		# Frame rails remain; a sliding pane changes position without changing
+		# the existing window collision rule.
+		var rail := Color("#9faaa8")
+		for x in [-3.8, 2.2]:
+			_draw_extruded_prop(Rect2(x,start,1.6,span), 0.32, rail, rail.darkened(0.22), null, Vector2.ZERO, 0.0, 0.30)
+		var glass_length := span * (1.0 - visual_open_fraction * 0.5)
+		var glass := Rect2(-1.5, start + span - glass_length, 3.0, glass_length)
+		_draw_extruded_prop(glass, 0.91, Color("#90afba"), Color(0.48,0.68,0.76,0.55), null, Vector2.ZERO, 0.0, 0.32)
+		var mullion := Rect2(-3.5, start + span * 0.5 - 1.1, 7.0, 2.2)
+		_draw_extruded_prop(mullion, 0.93, rail, rail.darkened(0.3), null, Vector2.ZERO, 0.0, 0.30)
+	else:
+		# Keep the full-sized door leaf attached to a fixed hinge. A 90-degree
+		# open pose lies beside the aperture instead of vanishing.
+		# Visual interpolation does not delay or expand authoritative collision.
+		var hinge := Vector2(0.0, start)
+		var angle := -visual_open_fraction * PI * 0.5
+		var leaf := Rect2(-2.1, start, 4.2, span)
+		_draw_extruded_prop(leaf, 0.92, Color("#947453"), Color("#a18a70"), EnvironmentVisual.WOOD, hinge, angle)
+		var handle := hinge + (Vector2(3.4, start + span - 7.0) - hinge).rotated(angle)
+		var handle_end := handle + Vector2(0.0, -5.0).rotated(angle)
+		draw_line(_prop_top(handle,0.50), _prop_top(handle_end,0.50), Color("#c5c7c4"), 2.0, true)
+		draw_circle(_prop_top(handle,0.50), 1.5, Color("#555b5d"))
+		for y in [0.22,0.73]:
+			var hinge_mark := Rect2(-3.1,start-1.0,2.2,3.0)
+			_draw_extruded_prop(hinge_mark,float(y)+0.035,Color("#969b99"),Color("#606462"),null,hinge,angle,float(y))
+	# Recessed jambs and narrow caps, not opaque boxes over the wall.
 	for bounds in [jamb_a, jamb_b]:
 		var p: Vector2 = bounds.position
 		var q: Vector2 = bounds.end
 		var trim := PackedVector2Array([_prop_top(p, 1.0), _prop_top(Vector2(q.x, p.y), 1.0), _prop_top(q, 1.0), _prop_top(Vector2(p.x, q.y), 1.0)])
 		draw_colored_polygon(trim, frame_color)
+		var outline := trim.duplicate()
+		outline.append(trim[0])
+		draw_polyline(outline,frame_color.darkened(0.30),0.8,true)
 	if locked:
 		draw_circle(_prop_top(Vector2.ZERO, 0.93), 2.6, Color("#e9b76c"))
 
