@@ -188,6 +188,7 @@ func _spawn_member(member_id: String, spawn_position: Vector2, initially_selecte
 	var camera := member.get_node("Camera2D") as Camera2D
 	camera.enabled = initially_selected
 	operatives.add_child(member)
+	member.set_detailed_characters(control_preferences.detailed_characters)
 	member.z_index = 4
 	operator_roster.append(member)
 	var state = OperatorPlan.new()
@@ -725,13 +726,13 @@ func _build_controls_panel(root: Control) -> void:
 	controls_panel.offset_left = -324
 	controls_panel.offset_right = -12
 	controls_panel.offset_top = 70
-	controls_panel.offset_bottom = 328
+	controls_panel.offset_bottom = 376
 	root.add_child(controls_panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	controls_panel.add_child(column)
 	var heading := Label.new()
-	heading.text = "CONTROL SETTINGS"
+	heading.text = "CONTROLS & GRAPHICS"
 	column.add_child(heading)
 	var hand_toggle := CheckButton.new()
 	hand_toggle.text = "Left-handed HUD"
@@ -756,6 +757,11 @@ func _build_controls_panel(root: Control) -> void:
 	zoom_choice.select(0 if control_preferences.quick_zoom < 1.8 else (2 if control_preferences.quick_zoom > 2.2 else 1))
 	zoom_choice.item_selected.connect(_set_quick_zoom)
 	column.add_child(zoom_choice)
+	var detail_toggle := CheckButton.new()
+	detail_toggle.text = "Detailed 3D characters"
+	detail_toggle.button_pressed = control_preferences.detailed_characters
+	detail_toggle.toggled.connect(_set_detailed_characters)
+	column.add_child(detail_toggle)
 	column.add_child(_make_button("DONE", _toggle_controls_panel))
 	controls_panel.hide()
 
@@ -910,6 +916,14 @@ func _set_touch_tolerance(index: int) -> void:
 	var values: Array[float] = [0.8, 1.0, 1.25]
 	control_preferences.touch_tolerance = values[clampi(index, 0, 2)]
 	_save_control_preferences()
+
+
+func _set_detailed_characters(enabled: bool) -> void:
+	control_preferences.detailed_characters = enabled
+	for member in operator_roster:
+		member.set_detailed_characters(enabled)
+	_save_control_preferences()
+	_update_status("DETAILED 3D CHARACTERS" if enabled else "LIGHTWEIGHT CHARACTER SPRITES")
 
 
 func _set_quick_zoom(index: int) -> void:

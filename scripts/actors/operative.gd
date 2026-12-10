@@ -25,6 +25,11 @@ var group_speed_limit := -1.0
 const GROUP_BODY_SPACING := 34.0
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
 const CharacterVisual = preload("res://scripts/rendering/character_visual.gd")
+const CharacterGait = preload("res://scripts/rendering/character_gait.gd")
+const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
+var character_gait: CharacterGait = CharacterGait.new()
+var character_rig: CharacterRig
+var detailed_characters := true
 var spacing_blocker: StringName = &""
 var spacing_stall_seconds := 0.0
 var group_route_ids: Array[int] = []
@@ -60,7 +65,30 @@ func _clear_spacing_stall() -> void:
 	spacing_stall_seconds = 0.0
 
 
+func set_detailed_characters(enabled: bool) -> void:
+	detailed_characters = enabled
+	# Headless CI validates state and fallback without allocating GPU viewports.
+	if enabled and DisplayServer.get_name() != "headless" and not is_instance_valid(character_rig):
+		character_rig = CharacterRig.new()
+		add_child(character_rig)
+		character_rig.build()
+	elif not enabled and is_instance_valid(character_rig):
+		character_rig.queue_free()
+		character_rig = null
+	queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
+	var previous_position := global_position
+	_step_simulation(delta)
+	character_gait.advance(global_position - previous_position, facing_direction, delta, execution_paused)
+	if is_instance_valid(character_rig):
+		character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree())
+	if is_visible_in_tree():
+		queue_redraw()
+
+
+func _step_simulation(delta: float) -> void:
 	if execution_paused or waiting_code >= 0 or _is_stationary_look() or not route_executing:
 		_clear_spacing_stall()
 	if execution_paused:
@@ -588,5 +616,10 @@ func _draw() -> void:
 
 
 func draw_style_body() -> void:
-	# Static lower-body pose for G1; G2 will independently animate the layers.
-	CharacterVisual.draw_body(self, facing_direction, facing_direction)
+	if detailed_characters and is_instance_valid(character_rig):
+		var texture := character_rig.texture()
+		if texture != null:
+			CharacterVisual.draw_shadow(self)
+			draw_texture_rect(texture, Rect2(-26.0, -26.0, 52.0, 52.0), false)
+			return
+	CharacterVisual.draw_body(self, facing_direction, facing_direction, character_gait)

@@ -10,13 +10,26 @@ static func visual_heading(direction: Vector2) -> float:
 	return direction.angle() if direction.length_squared() > 0.000001 else 0.0
 
 
-static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2) -> void:
-	# One small soft shadow + two imported textures. No per-character
-	# SubViewport, skeletal mesh, dynamic light or new physics geometry.
+static func draw_shadow(canvas: Node2D) -> void:
 	canvas.draw_circle(Vector2(1.5, 3.0), 13.0, Color(0.0, 0.0, 0.0, 0.14), true, -1, true)
 	canvas.draw_circle(Vector2(1.0, 2.0), 10.5, Color(0.0, 0.0, 0.0, 0.19), true, -1, true)
+
+
+
+static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2, gait = null) -> void:
+	draw_shadow(canvas)
 	canvas.draw_set_transform(Vector2.ZERO, visual_heading(lower_heading), Vector2.ONE)
-	canvas.draw_texture_rect(LOWER, BODY_RECT, false)
+	if gait == null:
+		canvas.draw_texture_rect(LOWER, BODY_RECT, false)
+	else:
+		# Split the existing transparent lower atlas into two leg regions.
+		# Independent offset, driven by actual travel, even during fixed facing.
+		for side in [-1.0, 1.0]:
+			var source := Rect2(0, 0 if side < 0.0 else 64, 128, 64)
+			var dest := Rect2(-18, -18 if side < 0.0 else 0, 36, 18)
+			var shift: Vector2 = gait.foot_offset(side).rotated(-visual_heading(lower_heading)) * 32.0
+			dest.position += shift
+			canvas.draw_texture_rect_region(LOWER, dest, source)
 	canvas.draw_set_transform(Vector2.ZERO, visual_heading(facing), Vector2.ONE)
 	canvas.draw_texture_rect(UPPER, BODY_RECT, false)
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
