@@ -15,8 +15,9 @@ static func visual_heading(direction: Vector2) -> float:
 
 
 static func draw_shadow(canvas: Node2D) -> void:
-	canvas.draw_circle(Vector2(3.0, 5.0), 24.0, Color(0.0, 0.0, 0.0, 0.14), true, -1, true)
-	canvas.draw_circle(Vector2(2.0, 3.5), 19.0, Color(0.0, 0.0, 0.0, 0.19), true, -1, true)
+	for i in range(4, 0, -1):
+		canvas.draw_circle(Vector2(5.0, 7.0), 17.0 + float(i) * 2.0, Color(0.02, 0.025, 0.03, 0.045), true, -1, true)
+	canvas.draw_circle(Vector2(2.0, 3.0), 15.0, Color(0.0, 0.0, 0.0, 0.22), true, -1, true)
 
 
 
