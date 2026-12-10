@@ -4,7 +4,12 @@ extends Node
 signal projection_ready
 
 const Scale = preload("res://scripts/world/world_scale.gd")
-const WOOD: Texture2D = preload("res://assets/environment/licensed/wood_floor_worn.jpg")
+const WOOD: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_diff_1k.jpg")
+const WOOD_NORMAL: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_nor_gl_1k.jpg")
+const WOOD_ROUGH: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_rough_1k.jpg")
+const TEXTILE: Texture2D = preload("res://assets/environment/licensed/book_pattern_col1_1k.jpg")
+const TEXTILE_NORMAL: Texture2D = preload("res://assets/environment/licensed/book_pattern_nor_gl_1k.jpg")
+const TEXTILE_ROUGH: Texture2D = preload("res://assets/environment/licensed/book_pattern_rough_1k.jpg")
 const NEAR := 0.1
 const MAX_TARGET := Vector2(1280, 900)
 var viewport: SubViewport
@@ -40,14 +45,16 @@ func build(specs: Array) -> void:
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#c6cbd0")
-	environment.ambient_light_energy = 0.46
+	environment.ambient_light_energy = 0.39
 	camera.environment = environment
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -35, 0)
 	sun.light_color = Color("#fff1df")
-	sun.light_energy = 1.15
+	sun.light_energy = 0.92
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 24.0
+	sun.directional_shadow_max_distance = 20.0
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 0.55
 	world.add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-65, 145, 0)
@@ -119,27 +126,44 @@ func _material(color: Color, roughness: float = 0.86, wood: bool = false) -> Sta
 	mat.albedo_color = color
 	mat.roughness = roughness
 	if wood:
-		mat.albedo_texture = WOOD
-		mat.uv1_triplanar = true
-		mat.uv1_scale = Vector3(1.65, 1.65, 1.65)
+		_apply_maps(mat, WOOD, WOOD_NORMAL, WOOD_ROUGH, 1.4, 0.45)
+	return mat
+
+func _apply_maps(mat: StandardMaterial3D, diffuse: Texture2D, normals: Texture2D, rough: Texture2D, repeats: float, strength: float) -> void:
+	mat.albedo_texture = diffuse
+	mat.normal_enabled = true
+	mat.normal_texture = normals
+	mat.normal_scale = strength
+	mat.roughness_texture = rough
+	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3.ONE * repeats
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+func _fabric(color: Color, repeats: float) -> StandardMaterial3D:
+	var mat := _material(color, 0.95)
+	_apply_maps(mat, TEXTILE, TEXTILE_NORMAL, TEXTILE_ROUGH, repeats, 0.40)
 	return mat
 
 func _build_materials() -> void:
 	materials = {
-		"wood": _material(Color("#9c8060"), 0.78, true),
-		"darkwood": _material(Color("#59483a"), 0.83, true),
-		"fabric": _material(Color("#5b6861")),
-		"cushion": _material(Color("#788278")),
+		"wood": _material(Color("#c5ad92"), 0.88, true),
+		"darkwood": _material(Color("#8d7666"), 0.90, true),
+		"fabric": _fabric(Color("#a5b2a0"), 3.0),
+		"cushion": _fabric(Color("#c3c9b3"), 3.0),
 		"seam": _material(Color("#434d48")),
-		"linen": _material(Color("#bbb8aa")),
-		"blanket": _material(Color("#647d83")),
+		"linen": _fabric(Color("#e5dfcb"), 3.5),
+		"blanket": _fabric(Color("#8a9da3"), 2.2),
 		"metal": _material(Color("#777b77"), 0.48),
-		"ceramic": _material(Color("#bab8a4"), 0.45),
+		"ceramic": _material(Color("#9a9a88"), 0.60),
 		"cup": _material(Color("#41665e"), 0.56),
-		"book": _material(Color("#695244")),
-		"paper": _material(Color("#c6bfac")),
-		"counter": _material(Color("#777b70"), 0.66)
+		"coffee": _material(Color("#342218"), 0.72),
+		"book": _fabric(Color("#83614f"), 2.0),
+		"paper": _material(Color("#b9af98")),
+		"counter": _material(Color("#777b70"), 0.66),
+		"rubber": _material(Color("#313638"), 0.92)
 	}
+	materials["metal"].metallic = 0.65
 
 func _box(parent: Node3D, center: Vector3, size: Vector3, material: String, radius: float = 0.0) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
@@ -198,7 +222,7 @@ func _cylinder(parent: Node3D, center: Vector3, radius: float, height: float, ma
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
 	mesh.height = height
-	mesh.radial_segments = 12
+	mesh.radial_segments = 24
 	mesh.rings = 1
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -223,9 +247,16 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -
 			_box(parent, Vector3(0, h - 0.03, 0), Vector3(w, 0.06, d), "wood", 0.018)
 			_cylinder(parent, Vector3(w * 0.19, h + 0.012, -d * 0.16), 0.095, 0.024, "ceramic")
 			_cylinder(parent, Vector3(w * 0.19, h + 0.055, -d * 0.16), 0.045, 0.09, "cup")
+			_cylinder(parent, Vector3(w * 0.19, h + 0.101, -d * 0.16), 0.036, 0.003, "coffee")
+			_box(parent, Vector3(w * 0.19 + 0.053, h + 0.057, -d * 0.16), Vector3(0.033, 0.045, 0.018), "cup", 0.008)
 			var book := _box(parent, Vector3(-w * 0.18, h + 0.018, d * 0.12), Vector3(0.18, 0.036, 0.23), "book", 0.008)
 			book.rotation.y = 0.19
 			_box(book, Vector3(0, 0, 0), Vector3(0.16, 0.020, 0.229), "paper", 0.003)
+			_box(book, Vector3(0, 0.019, -0.065), Vector3(0.125, 0.003, 0.030), "paper", 0.001)
+			if id == "CoffeeTable":
+				_box(parent, Vector3(w * 0.25, h + 0.014, d * 0.24), Vector3(0.16, 0.028, 0.055), "rubber", 0.008)
+			else:
+				_cylinder(parent, Vector3(-w * 0.27, h + 0.015, -d * 0.25), 0.11, 0.03, "ceramic")
 		"sofa":
 			# The length runs along Z, with back on the wall-facing X edge.
 			_legs(parent, w, d, 0.10, "darkwood", 0.055)
@@ -240,6 +271,8 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -
 				_box(parent, Vector3(-w * 0.22, 0.62, z), Vector3(w * 0.17, 0.34, seat_length - 0.025), "cushion", 0.05)
 			var pillow := _box(parent, Vector3(w * 0.05, 0.56, -d * 0.30), Vector3(0.28, 0.13, 0.28), "blanket", 0.06)
 			pillow.rotation.y = -0.22
+			var second_pillow := _box(parent, Vector3(w * 0.03, 0.55, d * 0.28), Vector3(0.27, 0.13, 0.28), "linen", 0.055)
+			second_pillow.rotation.y = 0.31
 		"bed":
 			_legs(parent, w, d, 0.13, "darkwood")
 			_box(parent, Vector3(0, 0.25, 0), Vector3(w, 0.24, d), "wood", 0.025)
@@ -267,6 +300,11 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -
 			_box(parent, Vector3(-w * 0.22, 0.92, 0), Vector3(0.39, 0.035, 0.40), "metal", 0.016)
 			_box(parent, Vector3(-w * 0.22, 0.94, 0), Vector3(0.30, 0.012, 0.30), "seam", 0.014)
 			_cylinder(parent, Vector3(-w * 0.22, 1.00, -d * 0.30), 0.025, 0.18, "metal")
+			_box(parent, Vector3(w * 0.25, 0.925, 0), Vector3(0.50, 0.03, 0.48), "rubber", 0.009)
+			for x in [-0.12, 0.12]:
+				for z in [-0.12, 0.12]:
+					_cylinder(parent, Vector3(w * 0.25 + float(x), 0.95, float(z)), 0.085, 0.022, "metal")
+					_cylinder(parent, Vector3(w * 0.25 + float(x), 0.966, float(z)), 0.05, 0.012, "rubber")
 		"chair":
 			_legs(parent, w, d, 0.42, "darkwood", 0.04)
 			_box(parent, Vector3(0, 0.46, 0), Vector3(w, 0.09, d), "fabric", 0.045)
