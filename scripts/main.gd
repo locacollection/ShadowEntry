@@ -154,6 +154,14 @@ var duration_values: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5
 var pending_look_duration := 0.0
 
 
+@export var legacy_test_map := false
+
+
+func _enter_tree() -> void:
+	var ground := get_node("World/GroundFloor") as TacticalFloor
+	ground.legacy_test_layout = legacy_test_map
+
+
 func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		control_preferences.load_saved()

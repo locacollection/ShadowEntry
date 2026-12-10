@@ -25,8 +25,13 @@ func _drag(index: int, pos: Vector2) -> InputEventScreenDrag:
 	e.position = pos
 	return e
 
-func _run() -> void:
+func _legacy_game():
 	var game = load("res://scenes/main.tscn").instantiate()
+	game.legacy_test_map = true
+	return game
+
+func _run() -> void:
+	var game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -91,7 +96,7 @@ func _run() -> void:
 	game._cancel_route_gesture()
 	# Reset using a fresh scene to isolate gesture cases.
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -123,7 +128,7 @@ func _run() -> void:
 		game._unhandled_input(cancel)
 		_check(game.planned_route == committed, "Canceled gesture restores previous route")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -159,7 +164,7 @@ func _run() -> void:
 	_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Route finishes at precise destination")
 	_check(game.route_line.get_point_count() == 0, "Completed route disappears")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -197,7 +202,7 @@ func _run() -> void:
 		_check(false, "Fixed facing independent of walking direction")
 		_check(false, "Future waypoint switches to world-point tracking")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -249,7 +254,7 @@ func _run() -> void:
 	else:
 		_check(false, "Released live route starts automatically")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -289,7 +294,7 @@ func _run() -> void:
 	_check(absf(actor.move_speed - 145.92) < 0.01, "Reference walking speed converted to map units")
 	_check(absf(float(actor.get("facing_fov_degrees")) - 90.0) < 0.01, "Facing overlay uses reference angular width")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -317,7 +322,7 @@ func _run() -> void:
 		_check(hit.get("index", -1) == 2 and not hit.get("insert", true), "Tap near command selects existing waypoint")
 	# C5: visible path vertices, ordered command badges, contextual editing, hold feedback.
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -359,7 +364,7 @@ func _run() -> void:
 		_check(false, "Assigned action badges are numbered in execution order")
 		_check(false, "Hold ring reports partial progress")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -393,7 +398,7 @@ func _run() -> void:
 		await physics_frame
 	_check(not actor.route_executing and actor.global_position.distance_to(path.back()) < 1.0, "Moving look reaches original destination")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -454,7 +459,7 @@ func _run() -> void:
 			await physics_frame
 		_check(actor.global_position.distance_to(path.back()) < 1.0, "Action stack preserves final destination")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -495,7 +500,7 @@ func _run() -> void:
 		await physics_frame
 	_check(first.global_position.distance_to(first_path.back()) < 1.0 and second.global_position.distance_to(second_path.back()) < 1.0, "Both operators reach independent destinations")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -543,7 +548,7 @@ func _run() -> void:
 	actor.assign_route(actor_only, {0: {"mode": "follow_movement", "value": Vector2.ZERO, "duration": 0.0}})
 	_check(actor.get_active_focus_indicator().is_empty(), "Follow movement clears previous focus indicator")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -596,7 +601,7 @@ func _run() -> void:
 	game._zoom_camera_center(0.0001)
 	_check(absf(cam.zoom.x - game.MIN_CAMERA_ZOOM) < 0.001, "Zoom lower limit")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -648,7 +653,7 @@ func _run() -> void:
 	game.select_operative(first_id)
 	_check(not first_overlay.visible and game.get_waypoint_markers().size() == 1, "Reselection highlights actions without duplicate inactive overlay")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -730,7 +735,7 @@ func _run() -> void:
 	game._input(_touch(18, aim_screen, false))
 	_check(game.planned_route == aim_path, "Late release after focus loss cannot commit")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -776,7 +781,7 @@ func _run() -> void:
 	_check(game.is_paused == pause_before, "Second three-finger tap resumes")
 	game.free()
 	# D8: moving operator replan, matching the user's two recordings.
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -833,7 +838,7 @@ func _run() -> void:
 		await physics_frame
 	_check(actor.global_position.distance_to(new_moving_target) < 1.0, "Replanned actor reaches new destination")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -885,7 +890,7 @@ func _run() -> void:
 	game._on_pause_pressed()
 	_check(game.undo_button.disabled and game.plan_history.is_empty() and not actor.route_executing and not squad_second.route_executing, "Reset followed by Play cannot execute discarded plans; no undo across live execution")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -942,7 +947,7 @@ func _run() -> void:
 	game._physics_process(1.2)
 	_check(game.mission_elapsed >= frozen_time + 1.19 and game.mission_timer.text != "00:00", "Mission timer advances only in live play")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1000,7 +1005,7 @@ func _run() -> void:
 		await physics_frame
 	_check(actor.waiting_code == -1 and sync_other.waiting_code == -1 and actor.global_position.distance_to(sync_first_path.back()) < 1.0 and sync_other.global_position.distance_to(sync_other_path.back()) < 1.0, "Auto sync releases both after all arrive")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1058,7 +1063,7 @@ func _run() -> void:
 		model.toggle(StringName("Test%d" % i))
 	_check(not model.toggle(&"Test4") and model.members.size() == 4, "Selection model enforces four-member maximum")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1113,7 +1118,7 @@ func _run() -> void:
 		await physics_frame
 	_check(actor.floor_id == &"ground" and game.viewed_floor == &"ground" and actor.global_position.distance_to(ground_origin + game.floor_registry.LANDING_LOCAL) < 0.1, "Return stair transfers back without bouncing")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1152,7 +1157,7 @@ func _run() -> void:
 	game.switch_floor(&"ground")
 	_check(window_prop.state == 2 and game.object_ids.has(&"ground:window"), "Floor switching preserves object states")
 	game.free()
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1364,7 +1369,7 @@ func _run() -> void:
 	_check(spacing_api.allowed_distance(Vector2(20, 0), Vector2.LEFT, 5.0, 34.0) == 5.0 and spacing_api.allowed_distance(Vector2(20, 0), Vector2.RIGHT, 5.0, 34.0) == 0.0, "Existing overlap permits separation but not deeper penetration")
 	_check(spacing_api.find_cycle({&"A": &"B", &"B": &"C"}).is_empty(), "Ordinary following chain is not a deadlock")
 	_check(spacing_api.find_cycle({&"A": &"B", &"B": &"C", &"C": &"A"}).size() == 3, "Three-member mutual blocking cycle detected")
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1390,7 +1395,7 @@ func _run() -> void:
 	_check(actor.spacing_stall_seconds == 0.0 and stalled_peer.spacing_blocker == &"", "Pause clears transient stall observations")
 	game.free()
 	# S3: active finite actions have explicit preserve/cancel semantics.
-	game = load("res://scenes/main.tscn").instantiate()
+	game = _legacy_game()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
@@ -1540,6 +1545,29 @@ func _run() -> void:
 	var rug_start := decorated_origin + Vector2(260, 165)
 	var rug_end := decorated_origin + Vector2(350, 165)
 	_check(game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, rug_start, rug_end).distance_to(rug_end) < 0.1, "Decorative rug remains walkable")
+	game.free()
+	# G4.4: default map uses real openings on both floors, not the fixture.
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	await physics_frame
+	for floor_key in game.floor_registry.floors:
+		var current_floor: TacticalFloor = game.floor_registry.floors[floor_key]
+		_check(not current_floor.legacy_test_layout and current_floor.furniture_specs().size() == 7, "Default floor uses furnished interior")
+		var door = game.map_objects.get_object(StringName(str(floor_key) + ":door"))
+		var origin: Vector2 = door.global_position
+		var from := origin + Vector2(0, 55)
+		var to := origin - Vector2(0, 55)
+		var space: PhysicsDirectSpaceState2D = game.get_world_2d().direct_space_state
+		_check(game.route_validator.reachable_endpoint(space, from, to).distance_to(to) > 1.0, "Integrated closed door blocks the actual wall opening")
+		_check(door.set_prop_state(2), "Integrated door can open")
+		await physics_frame
+		await physics_frame
+		_check(game.route_validator.reachable_endpoint(space, from, to).distance_to(to) < 0.1, "Integrated open door permits movement through the wall gap")
+		var side_start := from + Vector2(70, 0)
+		var side_end := to + Vector2(70, 0)
+		_check(game.route_validator.reachable_endpoint(space, side_start, side_end).distance_to(side_end) > 1.0, "Wall next to opening remains solid")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

@@ -122,7 +122,32 @@ static func draw_furniture(canvas: Node2D, bounds: Rect2, kind: String) -> void:
 	# suggests height without extending the solid visible silhouette.
 	canvas.draw_rect(bounds, INK)
 	var inside := bounds.grow(-2.0)
-	if kind == "cabinet":
+	if kind == "bed":
+		canvas.draw_rect(inside, Color("#6b5340"))
+		var mattress := inside.grow(-5.0)
+		canvas.draw_rect(mattress, Color("#d0cec1"))
+		var blanket := Rect2(mattress.position + Vector2(0, 37), Vector2(mattress.size.x, mattress.size.y - 37))
+		canvas.draw_rect(blanket, Color("#647c82"))
+		canvas.draw_rect(blanket.grow(-4.0), Color("#748c91"), false, 2.0)
+		for i in range(2):
+			var pillow := Rect2(mattress.position + Vector2(5 + i * mattress.size.x * 0.5, 5), Vector2(mattress.size.x * 0.5 - 10, 26))
+			canvas.draw_rect(pillow, Color("#e0ded3"))
+			canvas.draw_rect(pillow.grow(-2.0), Color("#b6b8ad"), false, 1.0)
+	elif kind == "table":
+		draw_surface(canvas, inside, WOOD, Color("#c6b398"), 100.0)
+		canvas.draw_rect(inside.grow(-4.0), Color("#d5bd96"), false, 1.0)
+	elif kind == "counter":
+		draw_surface(canvas, inside, TILE, Color("#b8c0bd"), 96.0)
+		var sink := Rect2(inside.position + Vector2(12, 7), Vector2(34, inside.size.y - 14))
+		canvas.draw_rect(sink, Color("#3e4c51"))
+		canvas.draw_rect(sink.grow(-3.0), Color("#829397"))
+		canvas.draw_circle(sink.get_center(), 3.0, Color("#35444a"))
+		var hob := Rect2(Vector2(inside.end.x - 43, inside.position.y + 5), Vector2(37, inside.size.y - 10))
+		canvas.draw_rect(hob, Color("#292e31"))
+		for x in [9.0, 27.0]:
+			for y in [8.0, 24.0]:
+				canvas.draw_arc(hob.position + Vector2(x, y), 6.0, 0, TAU, 16, Color("#697276"), 1.0, true)
+	elif kind == "cabinet":
 		draw_surface(canvas, inside, WOOD, Color("#e0c8ad"), 90.0)
 		canvas.draw_rect(inside.grow(-3.0), Color("#a38a6d"), false, 2.0)
 		for i in range(3):
