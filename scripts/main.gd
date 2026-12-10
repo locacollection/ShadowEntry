@@ -40,7 +40,7 @@ var gate_choice: OptionButton
 var mission_elapsed := 0.0
 var displayed_mission_second := -1
 const MIN_CAMERA_ZOOM := 0.65
-const MAX_CAMERA_ZOOM := 2.8
+const MAX_CAMERA_ZOOM := 3.8
 const INITIAL_CAMERA_ZOOM := 1.1
 const GestureController = preload("res://scripts/input/gesture_controller.gd")
 var gesture_controller: GestureController = GestureController.new()
