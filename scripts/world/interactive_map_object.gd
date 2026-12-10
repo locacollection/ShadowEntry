@@ -13,6 +13,8 @@ var kind := "door"
 var locked := false
 var state := CLOSED
 var integrated := false
+var render_camera_center := Vector2.ZERO
+var render_height_ratio := 0.0
 
 func body_size() -> Vector2:
 	return WorldScale.INTEGRATED_DOOR_SIZE if integrated else BODY_SIZE
@@ -58,7 +60,78 @@ func _apply_state() -> void:
 	collision_layer = 1 if blocks_at(state) else 0
 	queue_redraw()
 
+func _process(_delta: float) -> void:
+	if not integrated or not is_visible_in_tree():
+		return
+	var camera := get_viewport().get_camera_2d()
+	if not is_instance_valid(camera):
+		return
+	var center := to_local(camera.get_screen_center_position())
+	var focal_pixels := get_viewport_rect().size.y * 0.5 / tan(deg_to_rad(TacticalFloor.VERTICAL_FOV * 0.5))
+	var ratio := clampf(TacticalFloor.WALL_RENDER_HEIGHT * camera.zoom.y / maxf(focal_pixels, 1.0), 0.0, 0.16)
+	if center.distance_squared_to(render_camera_center) > 0.0025 or not is_equal_approx(ratio, render_height_ratio):
+		render_camera_center = center
+		render_height_ratio = ratio
+		queue_redraw()
+
+
+func _prop_top(point: Vector2, height: float) -> Vector2:
+	return TacticalFloor.project_wall_top(point, render_camera_center, 1.0 / (1.0 - render_height_ratio * height))
+
+
+func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_color: Color, material: Texture2D = null) -> void:
+	var p := bounds.position
+	var q := bounds.end
+	var corners := PackedVector2Array([p, Vector2(q.x, p.y), q, Vector2(p.x, q.y)])
+	var normals := [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
+	var top := PackedVector2Array()
+	for point in corners:
+		top.append(_prop_top(point, height))
+	if render_height_ratio > 0.0001:
+		for i in range(4):
+			var j := (i + 1) % 4
+			if (render_camera_center - (corners[i] + corners[j]) * 0.5).dot(normals[i]) <= 0.01:
+				continue
+			var points := PackedVector2Array([corners[i], corners[j], top[j], top[i]])
+			var span := corners[i].distance_to(corners[j]) / 100.0
+			var uv := PackedVector2Array([Vector2.ZERO, Vector2(span, 0), Vector2(span, height * 0.52), Vector2(0, height * 0.52)])
+			draw_colored_polygon(points, face_color, uv, material)
+	draw_colored_polygon(top, top_color)
+	var outline := top.duplicate()
+	outline.append(top[0])
+	draw_polyline(outline, top_color.lightened(0.22), 1.0, true)
+
+
+func _draw_integrated_prop() -> void:
+	var half_span := body_size().y * 0.5
+	var half_wall := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER * 0.5
+	var jamb := 3.5
+	var frame_color := Color("#dfd2b9")
+	var jamb_a := Rect2(-half_wall, -half_span, half_wall * 2.0, jamb)
+	var jamb_b := Rect2(-half_wall, half_span - jamb, half_wall * 2.0, jamb)
+	var start := -half_span + jamb
+	var span := half_span * 2.0 - jamb * 2.0
+	if kind == "window":
+		var sill := Rect2(-half_wall, start, half_wall * 2.0, span)
+		_draw_extruded_prop(sill, 0.25, Color("#8d8b7c"), Color("#777b78"), EnvironmentVisual.WALL)
+		var glass := Rect2(-1.8, start, 3.6, span)
+		_draw_extruded_prop(glass, 0.92, Color("#9bc4d5"), Color(0.46, 0.66, 0.76, 0.46))
+	elif state != OPEN:
+		var length := span if state == CLOSED else span * 0.72
+		var leaf := Rect2(-2.4, start, 4.8, length)
+		_draw_extruded_prop(leaf, 0.92, Color("#b6a28a"), Color("#9d8061"), EnvironmentVisual.WOOD)
+		var handle := Vector2(3.2, start + length - 4.0)
+		draw_circle(_prop_top(handle, 0.5), 1.7, Color("#d8d4c7"))
+	_draw_extruded_prop(jamb_a, 1.0, frame_color, Color("#aaa394"))
+	_draw_extruded_prop(jamb_b, 1.0, frame_color, Color("#aaa394"))
+	if locked:
+		draw_circle(_prop_top(Vector2.ZERO, 0.93), 2.6, Color("#e9b76c"))
+
+
 func _draw() -> void:
+	if integrated:
+		_draw_integrated_prop()
+		return
 	# Scale the established artwork to match the wider integrated opening.
 	draw_set_transform(Vector2.ZERO, 0.0, body_size() / BODY_SIZE)
 	var bounds := Rect2(-BODY_SIZE * 0.5, BODY_SIZE)
