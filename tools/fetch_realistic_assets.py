@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Fetch original CC0 glTF assets for Shadow Entry before Godot import.
+Powered by Poly Haven. Offline at game runtime; no generated model geometry.
+"""
+import hashlib
+import json
+import pathlib
+import tempfile
+import shutil
+import urllib.request
+import urllib.parse
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+OUT = ROOT / "assets/environment/realistic"
+ASSETS = {
+    "sofa": "Sofa_01",
+    "dining_table": "wooden_table_02",
+    "coffee_table": "modern_coffee_table_02",
+    "chair": "dining_chair_02",
+    "cabinet": "drawer_cabinet",
+}
+AGENT = "ShadowEntry-AssetBuild/1.0"
+MAX_FILE = 64 * 1024 * 1024
+
+def request(url):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in {"api.polyhaven.com", "dl.polyhaven.org", "dl.polyhaven.com"}:
+        raise ValueError("Unexpected asset host: " + url)
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(req, timeout=90) as response:
+        data = response.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        raise ValueError("Asset exceeds per-file budget: " + url)
+    return data
+
+def fetch(record):
+    data = request(record["url"])
+    expected = record.get("md5")
+    if expected and hashlib.md5(data).hexdigest().lower() != expected.lower():
+        raise ValueError("Asset hash mismatch: " + record["url"])
+    return data
+
+def target_path(root, relative):
+    p = pathlib.PurePosixPath(urllib.parse.unquote(relative))
+    if p.is_absolute() or ".." in p.parts or "\\" in relative or not p.parts or ":" in relative:
+        raise ValueError("Unsafe asset path: " + relative)
+    return root.joinpath(*p.parts)
+
+def download_asset(key, asset_id, directory):
+    files = json.loads(request("https://api.polyhaven.com/files/" + urllib.parse.quote(asset_id, safe="")))
+    record = files["gltf"]["1k"]["gltf"]
+    data = fetch(record)
+    gltf = json.loads(data)
+    (directory / "model.gltf").write_bytes(data)
+    includes = record.get("include", record.get("includes", {}))
+    references = [x["uri"] for section in ("buffers", "images") for x in gltf.get(section, []) if "uri" in x and not x["uri"].startswith("data:")]
+    for name in sorted(set(references)):
+        source = includes.get(name) or includes.get(urllib.parse.unquote(name))
+        if not isinstance(source, dict):
+            raise ValueError(f"{asset_id}: missing dependency metadata for {name}")
+        path = target_path(directory, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(fetch(source))
+    if not gltf.get("meshes"):
+        raise ValueError(asset_id + ": no meshes")
+    return {"id": key, "source": "https://polyhaven.com/a/" + asset_id, "license": "CC0-1.0", "resolution": "1k", "sha256": hashlib.sha256(data).hexdigest()}
+
+def main():
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="shadow-entry-art-", dir=OUT.parent) as temp:
+        stage = pathlib.Path(temp)
+        records = []
+        for key, asset_id in ASSETS.items():
+            directory = stage / key
+            directory.mkdir()
+            records.append(download_asset(key, asset_id, directory))
+            print("Downloaded and validated:", key, flush=True)
+        (stage / "SOURCES.json").write_text(json.dumps(records, indent=2) + "\n")
+        OUT.mkdir(exist_ok=True)
+        for key in ASSETS:
+            if (OUT / key).exists():
+                shutil.rmtree(OUT / key)
+            shutil.move(str(stage / key), str(OUT / key))
+        shutil.copyfile(stage / "SOURCES.json", OUT / "SOURCES.json")
+    print("Powered by Poly Haven; original CC0 assets prepared.")
+
+if __name__ == "__main__":
+    main()
