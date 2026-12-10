@@ -11,6 +11,9 @@ const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
 const SharedFurnitureScene = preload("res://scripts/rendering/shared_furniture_scene.gd")
+const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
+var directional_wall_shadows: Array[PackedVector2Array] = []
+var directional_prop_shadows: Array[PackedVector2Array] = []
 var furniture_scene: SharedFurnitureScene
 var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
@@ -60,6 +63,7 @@ func _ready() -> void:
 		furniture_scene.projection_ready.connect(queue_redraw)
 		furniture_scene.build(furniture_specs())
 	_build_wall_visual_cache()
+	_build_directional_shadows()
 	# Keep the continuous top plane above props, below operator markers.
 	wall_cap_layer = Node2D.new()
 	wall_cap_layer.name = "WallCapOverlay"
@@ -184,6 +188,10 @@ func _draw_connected_rooms() -> void:
 
 func _draw_solids() -> void:
 	_draw_joined_wall_shadows()
+	for polygon in directional_wall_shadows:
+		draw_colored_polygon(polygon, Color(0.075, 0.085, 0.10, 0.14))
+	for polygon in directional_prop_shadows:
+		draw_colored_polygon(polygon, Color(0.055, 0.065, 0.08, 0.18))
 	for spec in furniture_specs():
 		EnvironmentVisual.draw_contact_shadow(self, spec["bounds"], 9.0)
 	var projected_texture: Texture2D = furniture_scene.texture() if is_instance_valid(furniture_scene) else null
@@ -315,6 +323,24 @@ func furniture_depth_boxes() -> Array[AABB]:
 		var ground := to_global(Vector2(p.x, p.z))
 		result.append(AABB(Vector3(ground.x, p.y, ground.y), size))
 	return result
+
+
+# Static world-space shadows stay aligned as the camera moves or zooms.
+# Clip each cast to occupied rooms to avoid dark polygons outside the building.
+func _build_directional_shadows() -> void:
+	directional_wall_shadows.clear()
+	directional_prop_shadows.clear()
+	if legacy_test_layout:
+		return
+	var base: Dictionary = wall_visual_cache["base"]
+	for bounds in base["strips"]:
+		var shadow := GroundShadow.wall(bounds, WALL_RENDER_HEIGHT)
+		for room in InteriorLayout.ROOM_SPECS:
+			directional_wall_shadows.append_array(GroundShadow.clip_to_room(shadow, room["bounds"]))
+	if is_instance_valid(furniture_scene):
+		for shadow in furniture_scene.ground_shadows:
+			for room in InteriorLayout.ROOM_SPECS:
+				directional_prop_shadows.append_array(GroundShadow.clip_to_room(shadow, room["bounds"]))
 
 
 func _draw_joined_wall_shadows() -> void:
