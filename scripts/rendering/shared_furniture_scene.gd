@@ -151,10 +151,7 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		var proxy_parts := mount.find_children("*", "MeshInstance3D", true, false)
 		var realistic = preload("res://scripts/assets/realistic_visuals.gd")
 		var imported: Node3D = null
-		# Only the measured bed is an experimental room replacement.
-		if String(spec["id"]) == "Bed":
-			var generated = preload("res://scripts/assets/generated_visuals.gd")
-			imported = generated.attach(mount,"BED",bounds.size / Scale.UNITS_PER_METER)
+		# Single-image generated assets failed visual review; keep them out of gameplay.
 		if imported == null and realistic.approved_for_scene(String(spec["kind"]), String(spec["id"])):
 			imported = realistic.attach(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
 		if imported != null:
