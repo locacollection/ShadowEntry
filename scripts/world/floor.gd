@@ -95,6 +95,14 @@ func ground_surface_specs() -> Array:
 		{"id": "ExteriorApron", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE).grow(44.0), "material": "concrete", "tint": Color("#67797d"), "repeat": 256.0, "height": -0.018, "light_layer": LightingProfile.OUTSIDE_LAYER},
 		{"id": "Foundation", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE), "material": "concrete", "tint": Color("#b9c2c0"), "repeat": 256.0, "height": -0.008, "light_layer": LightingProfile.ARCHITECTURE_LAYER}
 	]
+	if floor_id == &"ground":
+		# Visual-only landscape underneath the existing foundation. The road is
+		# outside the building apron; no new collision or mission access points.
+		var exterior := Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE).grow(620.0)
+		specs.push_front({"id": "Landscape", "bounds": exterior, "material": "grass", "tint": Color("#c9c5ad"), "repeat": 160.0, "height": -0.045, "light_layer": LightingProfile.OUTSIDE_LAYER})
+		specs.append({"id": "Street", "bounds": Rect2(exterior.position.x, 416.0, exterior.size.x, 280.0), "material": "asphalt", "tint": Color("#c6c4bf"), "repeat": 168.0, "height": -0.030, "light_layer": LightingProfile.OUTSIDE_LAYER})
+		specs.append({"id": "Sidewalk", "bounds": Rect2(exterior.position.x, 354.0, exterior.size.x, 62.0), "material": "concrete", "tint": Color("#b7b2a5"), "repeat": 144.0, "height": -0.022, "light_layer": LightingProfile.OUTSIDE_LAYER})
+		specs.append({"id": "Driveway", "bounds": Rect2(290.0, 354.0, 168.0, 62.0), "material": "concrete", "tint": Color("#b6b1a5"), "repeat": 144.0, "height": -0.020, "light_layer": LightingProfile.OUTSIDE_LAYER})
 	for index in range(InteriorLayout.ROOM_SPECS.size()):
 		var room: Dictionary = InteriorLayout.ROOM_SPECS[index]
 		var tiled: bool = room["material"] == "tile"

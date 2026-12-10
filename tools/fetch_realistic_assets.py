@@ -19,7 +19,8 @@ ASSETS = {
     "chair": "dining_chair_02",
     "cabinet": "drawer_cabinet",
 }
-AGENT = "ShadowEntry-AssetBuild/1.0"
+TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass"}
+AGENT = "ShadowEntry-AssetBuild/1.5"
 MAX_FILE = 64 * 1024 * 1024
 
 def request(url):
@@ -65,6 +66,19 @@ def download_asset(key, asset_id, directory):
         raise ValueError(asset_id + ": no meshes")
     return {"id": key, "source": "https://polyhaven.com/a/" + asset_id, "license": "CC0-1.0", "resolution": "1k", "sha256": hashlib.sha256(data).hexdigest()}
 
+def download_terrain(directory):
+    records = []
+    directory.mkdir()
+    for key, asset_id in TERRAIN.items():
+        files = json.loads(request("https://api.polyhaven.com/files/" + urllib.parse.quote(asset_id, safe="")))
+        for channel in ("diff", "nor_gl", "rough"):
+            record = files[channel]["1k"]["jpg"]
+            data = fetch(record)
+            (directory / f"{key}_{channel}.jpg").write_bytes(data)
+            records.append({"id": key, "channel": channel, "source": "https://polyhaven.com/a/" + asset_id, "license": "CC0-1.0", "sha256": hashlib.sha256(data).hexdigest()})
+        print("Downloaded terrain:", key, flush=True)
+    return records
+
 def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="shadow-entry-art-", dir=OUT.parent) as temp:
@@ -75,9 +89,10 @@ def main():
             directory.mkdir()
             records.append(download_asset(key, asset_id, directory))
             print("Downloaded and validated:", key, flush=True)
+        records.extend(download_terrain(stage / "terrain"))
         (stage / "SOURCES.json").write_text(json.dumps(records, indent=2) + "\n")
         OUT.mkdir(exist_ok=True)
-        for key in ASSETS:
+        for key in [*ASSETS, "terrain"]:
             if (OUT / key).exists():
                 shutil.rmtree(OUT / key)
             shutil.move(str(stage / key), str(OUT / key))
