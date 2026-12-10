@@ -156,6 +156,7 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		if imported != null:
 			for proxy in proxy_parts:
 				(proxy as MeshInstance3D).visible = false
+			_attach_household_details(mount, imported, String(spec["id"]))
 			for child in imported.find_children("*", "MeshInstance3D", true, false):
 				var imported_part := child as MeshInstance3D
 				_apply_zone(imported_part, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
@@ -165,6 +166,38 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		if shadow.size() >= 3:
 			ground_shadows.append(shadow)
 
+
+# Small independent models sit on existing imported furniture, rather than
+# creating new floor blockers. Use the fitted surface bounds, not guessed
+# source mesh units; skip when a supporting model is absent or too narrow.
+func _attach_household_details(mount: Node3D, imported: Node3D, id: String) -> void:
+	var profiles := {
+		"Cabinet": {"kind":"television", "size":Vector2(0.48,0.34)},
+		"BedroomCabinet": {"kind":"alarm_clock", "size":Vector2(0.16,0.12)},
+		"DiningTable": {"kind":"tea_set", "size":Vector2(0.48,0.32)}
+	}
+	if not profiles.has(id):
+		return
+	var profile: Dictionary = profiles[id]
+	var realistic = preload("res://scripts/assets/realistic_visuals.gd")
+	var bounds: AABB = realistic._bounds(imported,mount)
+	var size: Vector2 = profile["size"]
+	if not bounds.has_volume() or bounds.size.x < size.x + 0.04 or bounds.size.z < size.y + 0.04:
+		return
+	var support := Node3D.new()
+	support.name = "HouseholdDetail"
+	imported.add_child(support)
+	# Convert the measured top into the imported model's local space.
+	support.global_position = mount.to_global(Vector3(bounds.get_center().x, bounds.end.y + 0.003, bounds.get_center().z))
+	# Cancel the imported wrapper's uniform fit so accessory sizes use metres.
+	var world_scale := imported.global_transform.basis.get_scale()
+	if world_scale.x <= 0.0001 or world_scale.y <= 0.0001 or world_scale.z <= 0.0001:
+		support.free()
+		return
+	support.scale = Vector3.ONE / world_scale
+	var detail: Node3D = realistic.attach(support,String(profile["kind"]),id + "Detail",size)
+	if detail == null:
+		support.free()
 
 # The original complete counter remains the collision/occlusion proxy and
 # the visible fallback. The alternate kitchen fits inside that same footprint.
