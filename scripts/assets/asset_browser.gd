@@ -41,7 +41,7 @@ func _ready() -> void:
 	entries.append({"id":"licensed.operator_bamen.depth_shader","type":"skeletal_model","category":"licensed_character","event":"depth_shader","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: gameplay shader, no occluders","path":"res://scripts/assets/licensed_character.gd"})
 	for key in ["outdoor_shrub", "outdoor_tree", "outdoor_bench"]:
 		entries.append({"id":"licensed." + key,"type":"licensed_model","category":"licensed_outdoor","event":key,"author":"Poly Haven","license":"CC0","review":"preview_pending","path":"res://scripts/assets/realistic_visuals.gd"})
-	for key in ["bed", "electric_stove", "nightstand", "cutting_board"]:
+	for key in ["bed", "electric_stove", "nightstand", "cutting_board", "television", "alarm_clock", "tea_set"]:
 		entries.append({"id":"licensed." + key,"type":"licensed_model","category":"licensed_interior","event":key,"author":"Poly Haven","license":"CC0","review":"preview_pending","path":"res://scripts/assets/realistic_visuals.gd"})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
@@ -247,7 +247,7 @@ func _select(index: int) -> void:
 			var mount := Node3D.new()
 			stage.add_child(mount)
 			var realistic = preload("res://scripts/assets/realistic_visuals.gd")
-			var preview_sizes := {"outdoor_bench":Vector2(1.2,0.55),"bed":Vector2(1.6,2.1),"electric_stove":Vector2(0.62,0.65),"nightstand":Vector2(0.55,0.55),"cutting_board":Vector2(0.4,0.3)}
+			var preview_sizes := {"outdoor_bench":Vector2(1.2,0.55),"bed":Vector2(1.6,2.1),"electric_stove":Vector2(0.62,0.65),"nightstand":Vector2(0.55,0.55),"cutting_board":Vector2(0.4,0.3),"television":Vector2(0.48,0.34),"alarm_clock":Vector2(0.16,0.12),"tea_set":Vector2(0.48,0.32)}
 			var footprint: Vector2 = preview_sizes.get(asset_id,Vector2(2.0,2.0))
 			var model: Node3D = realistic.attach(mount,asset_id,asset_id,footprint)
 			stage.remove_child(mount)
