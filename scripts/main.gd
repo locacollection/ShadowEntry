@@ -623,6 +623,7 @@ func _build_hud() -> void:
 		floor_buttons[id] = floor_button
 	header_row.add_child(_make_button("OBJECTS", _toggle_object_panel))
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
+	header_row.add_child(_make_button("ASSETS", _open_asset_browser))
 	gate_panel = PanelContainer.new()
 	gate_panel.name = "ActiveGoCodes"
 	gate_panel.anchor_left = 0.5
@@ -2276,3 +2277,12 @@ func _refresh_waypoint_overlay() -> void:
 func _update_status(message: String) -> void:
 	if status_label != null:
 		status_label.text = message
+
+
+func _open_asset_browser() -> void:
+	if has_node("AssetBrowser"):
+		return
+	var browser_script = load("res://scripts/assets/asset_browser.gd")
+	var browser: CanvasLayer = browser_script.new()
+	browser.name = "AssetBrowser"
+	add_child(browser)

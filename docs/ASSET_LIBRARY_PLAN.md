@@ -7,7 +7,7 @@ A0.1–A0.8 precede new campaign maps. The asset catalog is scripts/assets/asset
 Architecture: scripts/assets/architecture_models.gd. Dimensions in metres, Y up, X width, Z depth, local origin at footprint centre on ground. Roof height is relative to roof placement elevation. Openings and stairs require map-owned state/collision/links; solid static modules expose rectangular proxy footprints. Models have not been visually approved; current map unchanged. Use existing licensed material maps; do not copy DK2 proprietary art.
 
 ## Next
-A0.9 browser and previews; then C0.2 map loader.
+C0.2 map loader after A0.9 browser verification and visual/audio review.
 Require stable IDs, attribution, scale, material and placement metadata, previews and visual/audio review. Keep assets loaded on demand and validate on Android.
 ## A0.4 interior assets
 `interior_models.gd` provides kitchen appliances, bathroom fixtures, office furniture, residential storage, shop counters and industrial racks. Uses original parametric geometry, cached mesh/material resources and existing licensed timber and cotton normal maps. All models expose metre dimensions, stable IDs and conservative rectangular footprints. No automatic collision or map placement. Visual review pending.
@@ -26,3 +26,8 @@ Original layered CPU particle effects for environmental previews: ambient dust, 
 
 ### DK2 reference inspection (read-only, 2026-12-10)
 `effects/particles.xml`: 48 ParticleSystem elements, with nested Emitter, Particle, Initial, Movement and Material elements; system poolSize/clipRadius and optional texture animation. `effects/stress_particles.xml`: layered emitter test fixtures. `shaders/particles.frag`: texture-frame interpolation, normalized-life fading, soft scene-depth fade, optional lighting and exterior mask. `shaders/env_rain.vert`: wind-dependent direction, instanced drops, directional shadow-map sample at landing location. These are reference concepts, not copied code/assets; native pool behavior not measured. A0.8 uses original Godot emitters and explicit outdoor placement, with advanced depth/roof integration deferred.
+
+## A0.9 asset browser
+The ASSETS button in the gameplay HUD opens a full-screen developer-only preview layer; closing restores the previous SceneTree pause state without reloading the mission. Category and text filters operate on the complete catalog. Models are instantiated one at a time with an isolated orthographic camera, rotate, top/angle, and zoom controls. Animation and effect replay, raw texture previews, and manual audio audition are included. The displayed mesh dimensions are approximate world-space bounds, not authoritative collision footprints. Furniture uses explicit preview-only representative dimensions. Review status remains read-only; no asset quality approval or Android performance measurements are implied.
+
+DK2 reference (read-only): inspected extracted assets/folderIndex.txt in Dropbox. The directory index separates environment models into interior, exterior, industrial, foliage, vehicles and debris, with dedicated human, animation, effects, terrain, GUI and sound subtrees. Shadow Entry exposes its own catalog categories rather than copying DK2 UI or assets. Directory structure alone does not establish DK2's preview implementation.
