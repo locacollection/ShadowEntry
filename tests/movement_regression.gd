@@ -1871,7 +1871,12 @@ func _test_a07_character_library() -> void:
 			continue
 		var player := preview.get_node_or_null("PreviewAnimations") as AnimationPlayer
 		_check(player != null and player.get_animation_list().size() == 6, "A0.7 shared animation player")
-		_check(preview.find_children("*", "MeshInstance3D", true, false).size() >= 18, "A0.7 articulated body mesh")
+		var required_parts := ["Body/TorsoPivot/Torso", "Body/TorsoPivot/Face", "Body/TorsoPivot/ShoulderL/Arm", "Body/TorsoPivot/ShoulderR/Arm", "Body/HipL/Thigh", "Body/HipR/Thigh", "Body/HipL/Knee/Ankle/Shoe", "Body/HipR/Knee/Ankle/Shoe"]
+		var complete_body := true
+		for required_part in required_parts:
+			if not preview.get_node_or_null(required_part) is MeshInstance3D:
+				complete_body = false
+		_check(complete_body and preview.find_children("*", "MeshInstance3D", true, false).size() >= 17, "A0.7 articulated body mesh")
 		_check(is_equal_approx(float(preview.get_meta("height_metres")), float(characters.specification(character_id)["height"])), "A0.7 height metadata")
 		for clip_id in animations.ids():
 			var clip: Animation = player.get_animation(clip_id)
