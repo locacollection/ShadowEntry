@@ -195,11 +195,18 @@ func _wall_piece(parent: Node3D, center: Vector3, size: Vector3, material: Mater
 # Ground is real mesh geometry in the same world as the light and props.
 # Surface heights are visual-only; the ground-plane gameplay transform stays
 # at y=0. A small separation prevents coplanar depth fighting.
+# Optional downloaded photo maps use existing concrete as a safe local-editor fallback.
+func _terrain_texture(kind: String, channel: String) -> Texture2D:
+	var path := "res://assets/environment/realistic/terrain/" + kind + "_" + channel + ".jpg"
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
 func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 	var mount := Node3D.new()
 	mount.name = "SharedGround"
 	parent.add_child(mount)
-	var textures := {"concrete": FLOOR_CONCRETE, "wood": FLOOR_WOOD, "tile": FLOOR_TILE, "carpet": FLOOR_CARPET}
+	var textures := {"concrete": FLOOR_CONCRETE, "wood": FLOOR_WOOD, "tile": FLOOR_TILE, "carpet": FLOOR_CARPET, "asphalt": FLOOR_CONCRETE, "grass": FLOOR_CONCRETE}
 	var ground_materials: Dictionary = {}
 	for spec in specs:
 		var bounds: Rect2 = spec["bounds"]
@@ -217,6 +224,19 @@ func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 				material.uv1_world_triplanar = true
 				material.uv1_scale = Vector3.ONE / maxf(repeat_metres, 0.01)
 				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			if kind in ["asphalt", "grass"]:
+				var diffuse := _terrain_texture(kind, "diff")
+				var normal := _terrain_texture(kind, "nor_gl")
+				var rough := _terrain_texture(kind, "rough")
+				if diffuse != null:
+					material.albedo_texture = mipmapped(diffuse)
+				if normal != null:
+					material.normal_enabled = true
+					material.normal_texture = mipmapped(normal, true)
+					material.normal_scale = 0.35
+				if rough != null:
+					material.roughness_texture = mipmapped(rough)
+					material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 			ground_materials[key] = material
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		var plane := PlaneMesh.new()
