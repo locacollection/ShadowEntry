@@ -1594,8 +1594,19 @@ func _run() -> void:
 	for member in game.operator_roster:
 		var shape_node := member.get_node("CollisionShape2D") as CollisionShape2D
 		_check(is_equal_approx((shape_node.shape as CircleShape2D).radius, world_scale.OPERATOR_BODY_RADIUS) and member.group_body_spacing >= world_scale.OPERATOR_BODY_RADIUS * 2.0, "Default physical body and actor spacing share visual scale")
+	var layout_api = load("res://scripts/world/interior_layout.gd")
+	var clearance: float = game.route_validator.shape.radius
+	var spawn_positions: Array = []
+	for member in game.operator_roster:
+		_check(layout_api.spawn_is_clear(member.position, false, clearance, spawn_positions), "G5.3 operator starts outside furniture and walls with full clearance")
+		spawn_positions.append(member.position)
+	_check(not layout_api.spawn_is_clear(Vector2(-250, 120), false, clearance), "G5.3 former spawn is correctly rejected inside the coffee table")
+	var repaired_spawn: Vector2 = layout_api.find_clear_spawn(Vector2(-250, 120), false, clearance)
+	_check(repaired_spawn.is_finite() and layout_api.spawn_is_clear(repaired_spawn, false, clearance), "G5.3 blocked spawn resolves to free floor")
 	for floor_key in game.floor_registry.floors:
 		var current_floor: TacticalFloor = game.floor_registry.floors[floor_key]
+		for point in layout_api.START_POINTS:
+			_check(layout_api.spawn_is_clear(point, floor_key == &"upper", clearance), "G5.3 planned start has clearance on both floor layouts")
 		var expected_props := ["Bed", "BedroomCabinet", "KitchenCounter", "Sofa", "CoffeeTable", "Cabinet", "DiningTable", "DiningChair"]
 		var actual_props: Array = []
 		var interior_body := current_floor.get_node("Furniture") as StaticBody2D
@@ -1605,7 +1616,7 @@ func _run() -> void:
 			_check(is_instance_valid(collision) and environment_api.bounds_for_shape(collision) == item["bounds"], "G5 furnished interior collision matches prop footprint")
 			if item["id"] == "DiningChair":
 				var chair_bounds: Rect2 = item["bounds"]
-				_check(chair_bounds.size.is_equal_approx(Vector2(0.55, 0.55) * world_scale.UNITS_PER_METER), "G5 dining chair uses metre-scale footprint")
+				_check(chair_bounds.size.is_equal_approx(Vector2(0.70, 0.70) * world_scale.UNITS_PER_METER), "G5 dining chair uses metre-scale footprint")
 		actual_props.sort()
 		expected_props.sort()
 		_check(not current_floor.legacy_test_layout and actual_props == expected_props and interior_body.get_child_count() == expected_props.size(), "Default floor uses complete G5 furnished interior")

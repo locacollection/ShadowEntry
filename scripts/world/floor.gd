@@ -172,8 +172,8 @@ func _draw_connected_rooms() -> void:
 		var tiled: bool = spec["material"] == "tile"
 		EnvironmentVisual.draw_surface(self, bounds, EnvironmentVisual.TILE if tiled else EnvironmentVisual.WOOD, Color("#b7c5c5") if tiled else Color("#c0b6a6"), 200.0)
 		EnvironmentVisual.draw_room_light(self, bounds, Color(0.86, 0.94, 1.0, 0.09) if tiled else Color(1.0, 0.9, 0.75, 0.085))
-	EnvironmentVisual.draw_rug(self, Rect2(-405, 60, 170, 135), Color("#596960"))
-	EnvironmentVisual.draw_rug(self, Rect2(165, 120, 130, 80), Color("#77635b"))
+	EnvironmentVisual.draw_rug(self, Rect2(-408, 49, 246, 180), Color("#596960"))
+	EnvironmentVisual.draw_rug(self, Rect2(177, 119, 211, 91), Color("#77635b"))
 	for spec in InteriorLayout.OPENINGS:
 		if spec["id"] == "window":
 			continue
