@@ -129,6 +129,19 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 			if part_bounds.has_volume():
 				depth_boxes.append(part_bounds)
 				parts.append(part_bounds)
+		# Preserve tested proxy volumes for operator occlusion, but replace their
+		# appearance with a professionally sourced mesh when available.
+		var proxy_parts := mount.find_children("*", "MeshInstance3D", true, false)
+		var realistic = preload("res://scripts/assets/realistic_visuals.gd")
+		var imported: Node3D = realistic.attach(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
+		if imported != null:
+			for proxy in proxy_parts:
+				(proxy as MeshInstance3D).visible = false
+			for child in imported.find_children("*", "MeshInstance3D", true, false):
+				var imported_part := child as MeshInstance3D
+				_apply_zone(imported_part, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
+				var imported_bounds: AABB = imported_part.global_transform * imported_part.get_aabb()
+				tallest_scene_point = maxf(tallest_scene_point, imported_bounds.end.y)
 		var shadow := GroundShadow.mesh_parts(parts, Scale.UNITS_PER_METER)
 		if shadow.size() >= 3:
 			ground_shadows.append(shadow)

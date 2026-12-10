@@ -1603,6 +1603,21 @@ func _run() -> void:
 			blocked_under_table = true
 	_check(shared_furniture.depth_boxes.size() >= 6 and has_tabletop, "G5.2 occlusion includes actual elevated tabletop and legs")
 	_check(not blocked_under_table, "G5.2 furniture depth preserves space below table")
+	# A1.0: downloaded art must fit the current footprint without altering proxies.
+	var licensed_api = load("res://scripts/assets/realistic_visuals.gd")
+	for fixture in [["sofa","Sofa"],["table","DiningTable"],["table","CoffeeTable"],["chair","Chair"],["cabinet","Cabinet"]]:
+		var licensed_path: String = licensed_api.path_for(fixture[0],fixture[1])
+		if not ResourceLoader.exists(licensed_path):
+			_check(OS.get_environment("CI") != "true", "A1.0 CI imported licensed asset: " + licensed_path)
+			continue
+		var mount := Node3D.new()
+		model_root.add_child(mount)
+		var visual: Node3D = licensed_api.attach(mount,fixture[0],fixture[1],Vector2(1.5,1.0))
+		_check(visual != null, "A1.0 licensed visual instantiates: " + licensed_path)
+		if visual != null:
+			var fitted: AABB = licensed_api._bounds(visual,mount)
+			_check(fitted.has_volume() and fitted.size.x <= 1.501 and fitted.size.z <= 1.001 and absf(fitted.position.y) <= 0.001, "A1.0 uniform fit and grounded mesh")
+		mount.free()
 	# G5.6 shadows use actual height and preserve room boundaries.
 	var ground_shadow_api = load("res://scripts/rendering/ground_shadow.gd")
 	var shadow_hull: PackedVector2Array = ground_shadow_api.wall(Rect2(0, 0, 20, 40), 100.0)
