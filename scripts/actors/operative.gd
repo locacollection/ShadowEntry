@@ -206,6 +206,14 @@ func _process(_delta: float) -> void:
 		last_occlusion_count = count
 	wall_mask_material.set_shader_parameter("optical_origin", optical_origin)
 	wall_mask_material.set_shader_parameter("wall_height_ratio", ratio)
+	# The detailed rig now tests actual 3D fragment height. Do not apply the
+	# floor-plane mask a second time to its composited image.
+	if is_instance_valid(body_visual):
+		if detailed_characters and is_instance_valid(character_rig) and character_rig.perspective_active:
+			character_rig.update_wall_depth(boxes, count, global_position, TacticalFloor.WALL_RENDER_HEIGHT)
+			body_visual.material = null
+		else:
+			body_visual.material = wall_mask_material
 
 
 func _clear_spacing_stall() -> void:
@@ -768,6 +776,9 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, CharacterVisual.GROUP_RADIUS, 0.0, TAU, 40, Color(0.59, 0.76, 1.0, 0.85), 1.8, true)
 	if not is_instance_valid(body_visual):
 		draw_style_body()
+	elif detailed_characters and is_instance_valid(character_rig) and character_rig.perspective_active:
+		# Ground shadow belongs to the ground-masked indicator canvas.
+		CharacterVisual.draw_shadow(self)
 	if not active_focus.is_empty():
 		_draw_active_focus(active_focus)
 	if waiting_code >= 0:
@@ -784,7 +795,8 @@ func draw_style_body() -> void:
 	if detailed_characters and is_instance_valid(character_rig):
 		var texture := character_rig.texture()
 		if texture != null:
-			CharacterVisual.draw_shadow(canvas)
+			if not character_rig.perspective_active or not is_instance_valid(body_visual):
+				CharacterVisual.draw_shadow(canvas)
 			canvas.draw_texture_rect(texture, character_rig.composite_bounds(), false)
 			return
 	CharacterVisual.draw_body(canvas, facing_direction, facing_direction, character_gait, compact_pose.amount)
