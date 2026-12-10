@@ -4,6 +4,7 @@ extends Node
 signal projection_ready
 
 const Scale = preload("res://scripts/world/world_scale.gd")
+const LightingProfile = preload("res://scripts/rendering/map_lighting_profile.gd")
 const WOOD: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_diff_1k.jpg")
 const WOOD_NORMAL: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_nor_gl_1k.jpg")
 const WOOD_ROUGH: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_rough_1k.jpg")
@@ -22,6 +23,10 @@ static var filtered_maps: Dictionary = {}
 var viewport: SubViewport
 var camera: Camera3D
 var world: Node3D
+var sun: DirectionalLight3D
+var lighting_zones: Array = []
+var zone_materials: Dictionary = {}
+var tallest_scene_point := 2.5
 var ready_image := false
 var composite_rect := Rect2()
 var last_origin := Vector2(INF, INF)
@@ -51,7 +56,7 @@ void fragment() {
 """
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
-func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = []) -> void:
+func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = []) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
 		return
 	viewport = SubViewport.new()
@@ -68,32 +73,38 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 	world.add_child(camera)
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.current = true
+	lighting_zones = zones
+	tallest_scene_point = maxf(2.5, wall_height / Scale.UNITS_PER_METER)
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#c6cbd0")
-	environment.ambient_light_energy = 0.48
+	environment.ambient_light_color = Color("#e1e4e7")
+	environment.ambient_light_energy = LightingProfile.COMMON_AMBIENT
 	camera.environment = environment
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -35, 0)
-	sun.light_color = Color("#fff1df")
-	sun.light_energy = 0.85
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = LightingProfile.SUN["rotation"]
+	sun.light_color = LightingProfile.SUN["color"]
+	sun.light_energy = LightingProfile.SUN["energy"]
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 20.0
+	sun.directional_shadow_max_distance = 100.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.97
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 0.35
 	world.add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-65, 145, 0)
 	fill.light_color = Color("#c4d4df")
-	fill.light_energy = 0.22
+	fill.light_energy = 0.12
 	world.add_child(fill)
 	build_geometry(world, specs)
 	if not wall_base.is_empty():
 		build_wall_geometry(world, wall_base, wall_height)
 	if not ground_specs.is_empty():
 		build_ground_geometry(world, ground_specs)
+	build_zone_lights(world)
 
 
 # This also runs in headless geometry tests, without creating a viewport.
@@ -112,7 +123,9 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		var parts: Array[AABB] = []
 		for child in mount.find_children("*", "MeshInstance3D", true, false):
 			var part := child as MeshInstance3D
+			_apply_zone(part, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
 			var part_bounds: AABB = part.global_transform * part.get_aabb()
+			tallest_scene_point = maxf(tallest_scene_point, part_bounds.end.y)
 			if part_bounds.has_volume():
 				depth_boxes.append(part_bounds)
 				parts.append(part_bounds)
@@ -208,6 +221,8 @@ func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 		# Ground must receive shadow but never cast a shadow onto itself.
 		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mount.add_child(surface)
+		var layer: int = int(spec.get("light_layer", LightingProfile.layer_at(bounds.get_center(), lighting_zones)))
+		_apply_zone(surface, layer)
 	ground_in_scene = mount.get_child_count() > 0
 	return mount
 
@@ -232,8 +247,11 @@ func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wa
 	var center := rect.get_center() / Scale.UNITS_PER_METER
 	camera.position = Vector3(optical.x, height, optical.y)
 	camera.look_at(camera.position + Vector3.DOWN, Vector3(0, 0, -1))
-	var offset := Vector2(center.x - optical.x, optical.y - center.y) * NEAR / height
-	camera.set_frustum(rect.size.y / Scale.UNITS_PER_METER * NEAR / height, offset, NEAR, height + 20.0)
+	var depth := LightingProfile.camera_depth(height, tallest_scene_point)
+	var offset := Vector2(center.x - optical.x, optical.y - center.y) * depth.x / height
+	camera.set_frustum(rect.size.y / Scale.UNITS_PER_METER * depth.x / height, offset, depth.x, depth.y)
+	if is_instance_valid(sun):
+		sun.directional_shadow_max_distance = LightingProfile.shadow_distance(height)
 	if not ready_image and not RenderingServer.frame_post_draw.is_connected(_on_rendered):
 		RenderingServer.frame_post_draw.connect(_on_rendered, CONNECT_ONE_SHOT)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -246,6 +264,49 @@ func _on_rendered() -> void:
 
 func texture() -> Texture2D:
 	return viewport.get_texture() if ready_image and is_instance_valid(viewport) else null
+
+
+# Ambient is approximated by a low, albedo-multiplied material fill in
+# Compatibility mode. This is not global illumination or emitted bounce.
+# The zone-specific local lights are real 3D lights with explicit layer masks.
+func _apply_zone(part: MeshInstance3D, layer: int) -> void:
+	part.layers = layer
+	var base := part.material_override as StandardMaterial3D
+	if base == null or lighting_zones.is_empty():
+		return
+	var outside := layer == LightingProfile.OUTSIDE_LAYER
+	var ambient: Dictionary = LightingProfile.OUTDOOR if outside else LightingProfile.INDOOR
+	var key := str(base.get_instance_id()) + ":" + str(outside)
+	if not zone_materials.has(key):
+		var mat := base.duplicate() as StandardMaterial3D
+		mat.emission_enabled = true
+		mat.emission = base.albedo_color * Color(ambient["color"])
+		mat.emission_energy_multiplier = float(ambient["energy"])
+		if base.albedo_texture != null:
+			mat.emission_texture = base.albedo_texture
+			mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		zone_materials[key] = mat
+	part.material_override = zone_materials[key]
+
+func build_zone_lights(parent: Node3D) -> Node3D:
+	var mount := Node3D.new()
+	mount.name = "RoomLights"
+	parent.add_child(mount)
+	for zone in lighting_zones:
+		var light := OmniLight3D.new()
+		light.name = String(zone["id"]) + "Light"
+		var point: Vector2 = zone["position"] / Scale.UNITS_PER_METER
+		light.position = Vector3(point.x, float(zone["height"]), point.y)
+		light.light_color = zone["color"]
+		light.light_energy = float(zone["energy"])
+		light.omni_range = float(zone["range"])
+		light.omni_attenuation = 1.2
+		light.light_cull_mask = int(zone["layer"])
+		# Shadow-casting local lights and true geometric room limits arrive
+		# separately. This first pass avoids cross-room light on assigned props.
+		light.shadow_enabled = false
+		mount.add_child(light)
+	return mount
 
 func _material(color: Color, roughness: float = 0.86, wood: bool = false) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()

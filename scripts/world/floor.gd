@@ -10,6 +10,7 @@ const ROOM_SIZE := WorldScale.BUILDING_METERS * WorldScale.UNITS_PER_METER
 const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
+const LightingProfile = preload("res://scripts/rendering/map_lighting_profile.gd")
 const SharedFurnitureScene = preload("res://scripts/rendering/shared_furniture_scene.gd")
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 var directional_wall_shadows: Array[PackedVector2Array] = []
@@ -62,7 +63,7 @@ func _ready() -> void:
 		furniture_scene = SharedFurnitureScene.new()
 		add_child(furniture_scene)
 		furniture_scene.projection_ready.connect(_on_shared_scene_ready)
-		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT, ground_surface_specs())
+		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT, ground_surface_specs(), LightingProfile.zones_for_rooms(InteriorLayout.ROOM_SPECS))
 	_build_directional_shadows()
 	# Keep the continuous top plane above props, below operator markers.
 	wall_cap_layer = Node2D.new()
@@ -91,12 +92,13 @@ func _shared_ground_ready() -> bool:
 # Heights in metres are intentionally tiny; no new physical blockers.
 func ground_surface_specs() -> Array:
 	var specs: Array = [
-		{"id": "Foundation", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE), "material": "concrete", "tint": Color("#b9c2c0"), "repeat": 256.0, "height": -0.008}
+		{"id": "ExteriorApron", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE).grow(44.0), "material": "concrete", "tint": Color("#67797d"), "repeat": 256.0, "height": -0.018, "light_layer": LightingProfile.OUTSIDE_LAYER},
+		{"id": "Foundation", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE), "material": "concrete", "tint": Color("#b9c2c0"), "repeat": 256.0, "height": -0.008, "light_layer": LightingProfile.ARCHITECTURE_LAYER}
 	]
 	for index in range(InteriorLayout.ROOM_SPECS.size()):
 		var room: Dictionary = InteriorLayout.ROOM_SPECS[index]
 		var tiled: bool = room["material"] == "tile"
-		specs.append({"id": "Room" + str(index), "bounds": room["bounds"], "material": room["material"], "tint": Color("#b7c5c5") if tiled else Color("#c0b6a6"), "repeat": 200.0, "height": 0.0})
+		specs.append({"id": "Room" + str(index), "bounds": room["bounds"], "material": room["material"], "tint": Color("#b7c5c5") if tiled else Color("#b7b4af"), "repeat": 200.0, "height": 0.0})
 	var rugs := [
 		{"bounds": Rect2(-408, 49, 246, 180), "tint": Color("#798a7e")},
 		{"bounds": Rect2(177, 119, 211, 91), "tint": Color("#a28e80")}
@@ -112,7 +114,7 @@ func ground_surface_specs() -> Array:
 			continue
 		var center: Vector2 = opening["position"]
 		var size := Vector2(InteriorLayout.OPENING, WALL_THICKNESS) if opening["horizontal"] else Vector2(WALL_THICKNESS, InteriorLayout.OPENING)
-		specs.append({"id": "Threshold_" + String(opening["id"]), "bounds": Rect2(center - size * 0.5, size), "material": "wood", "tint": Color("#b6a58e"), "repeat": 120.0, "height": 0.002})
+		specs.append({"id": "Threshold_" + String(opening["id"]), "bounds": Rect2(center - size * 0.5, size), "material": "wood", "tint": Color("#b6a58e"), "repeat": 120.0, "height": 0.002, "light_layer": LightingProfile.ARCHITECTURE_LAYER})
 	return specs
 
 func _process(_delta: float) -> void:
