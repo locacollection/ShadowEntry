@@ -1,0 +1,63 @@
+extends RefCounted
+# Licensed static visual meshes; game collision, routing and existing
+# operator occlusion remain independent of these decorative resources.
+const ROOT := "res://assets/environment/realistic/"
+const KEYS := {"sofa":"sofa","chair":"chair","cabinet":"cabinet"}
+
+static func key_for(kind: String, id: String) -> String:
+	if kind == "table":
+		return "coffee_table" if id == "CoffeeTable" else "dining_table"
+	return String(KEYS.get(kind,""))
+
+static func path_for(kind: String, id: String) -> String:
+	var key := key_for(kind,id)
+	return ROOT + key + "/model.gltf" if not key.is_empty() else ""
+
+static func _bounds(root: Node3D, reference: Node3D) -> AABB:
+	var result := AABB()
+	var found := false
+	var parts := root.find_children("*","MeshInstance3D",true,false)
+	if root is MeshInstance3D:
+		parts.push_front(root)
+	for child in parts:
+		var part := child as MeshInstance3D
+		if part.mesh == null:
+			continue
+		var local_transform := reference.global_transform.affine_inverse() * part.global_transform
+		var box: AABB = local_transform * part.get_aabb()
+		result = result.merge(box) if found else box
+		found = true
+	return result
+
+static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2) -> Node3D:
+	var path := path_for(kind,id)
+	if path.is_empty() or not ResourceLoader.exists(path) or footprint.x <= 0.0 or footprint.y <= 0.0:
+		return null
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return null
+	var model := scene.instantiate() as Node3D
+	if model == null:
+		return null
+	var wrapper := Node3D.new()
+	wrapper.name = "LicensedVisual"
+	parent.add_child(wrapper)
+	var pivot := Node3D.new()
+	wrapper.add_child(pivot)
+	pivot.add_child(model)
+	var bounds := _bounds(model,wrapper)
+	if not bounds.has_volume():
+		wrapper.free()
+		return null
+	var direct := minf(footprint.x / bounds.size.x,footprint.y / bounds.size.z)
+	var turned := minf(footprint.x / bounds.size.z,footprint.y / bounds.size.x)
+	if turned > direct:
+		pivot.rotation.y = PI * 0.5
+		bounds = _bounds(model,wrapper)
+	var fit := minf(footprint.x / bounds.size.x,footprint.y / bounds.size.z)
+	# Uniform scale protects real proportions; bottom sits at floor height.
+	pivot.position = -Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+	wrapper.scale = Vector3.ONE * fit
+	wrapper.set_meta("source","Poly Haven / CC0")
+	wrapper.set_meta("visual_asset",key_for(kind,id))
+	return wrapper
