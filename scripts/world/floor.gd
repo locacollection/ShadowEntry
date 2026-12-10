@@ -14,10 +14,13 @@ const FurnitureProjection = preload("res://scripts/rendering/furniture_projectio
 var furniture_projections: Dictionary = {}
 var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
-const WALL_RENDER_HEIGHT := 52.0
+const WALL_RENDER_HEIGHT := 42.0
+const WALL_VISUAL_INSET := 3.0
+const MAX_WALL_HEIGHT_RATIO := 0.115
 const VERTICAL_FOV := 36.0
 var wall_camera_center := Vector2.ZERO
 var wall_projection_scale := 1.0
+var wall_cap_layer: Node2D
 @export var legacy_test_layout := false
 # Small furnishing zone in the previously unused lower-right corner.
 # Each visible solid shares its exact rectangle with collision.
@@ -67,6 +70,13 @@ func _ready() -> void:
 				if not projection.projection_ready.is_connected(queue_redraw):
 					projection.projection_ready.connect(queue_redraw)
 	_build_wall_visual_cache()
+	# Keep the continuous top plane above props, below operator markers.
+	wall_cap_layer = Node2D.new()
+	wall_cap_layer.name = "WallCapOverlay"
+	wall_cap_layer.z_index = 2
+	add_child(wall_cap_layer)
+	wall_cap_layer.draw.connect(_draw_wall_caps)
+	wall_cap_layer.queue_redraw()
 	_update_wall_camera()
 	queue_redraw()
 
@@ -81,17 +91,23 @@ func _update_wall_camera() -> void:
 	if not is_instance_valid(camera):
 		return
 	var center := to_local(camera.get_screen_center_position())
-	var focal_pixels := get_viewport_rect().size.y * 0.5 / tan(deg_to_rad(VERTICAL_FOV * 0.5))
-	var height_ratio := clampf(WALL_RENDER_HEIGHT * camera.zoom.y / maxf(focal_pixels, 1.0), 0.0, 0.16)
+	var height_ratio := perspective_height_ratio(camera.zoom.y, get_viewport_rect().size.y)
 	var factor := 1.0 / (1.0 - height_ratio)
 	if center.distance_squared_to(wall_camera_center) > 0.0025 or not is_equal_approx(factor, wall_projection_scale):
 		wall_camera_center = center
 		wall_projection_scale = factor
 		queue_redraw()
+		if is_instance_valid(wall_cap_layer):
+			wall_cap_layer.queue_redraw()
 
 
 # Perspective projection of a vertex at the cutaway height. No collision or
 # camera input coordinates are transformed; only the wall surface is projected.
+static func perspective_height_ratio(zoom: float, viewport_height: float) -> float:
+	var focal_pixels := viewport_height * 0.5 / tan(deg_to_rad(VERTICAL_FOV * 0.5))
+	return clampf(WALL_RENDER_HEIGHT * zoom / maxf(focal_pixels, 1.0), 0.0, MAX_WALL_HEIGHT_RATIO)
+
+
 static func project_wall_top(point: Vector2, center: Vector2, factor: float) -> Vector2:
 	return center + (point - center) * factor
 
@@ -154,7 +170,6 @@ func _draw_solids() -> void:
 	_draw_joined_wall_shadows()
 	for spec in furniture_specs():
 		EnvironmentVisual.draw_contact_shadow(self, spec["bounds"], 9.0)
-	_draw_joined_walls()
 	for spec in furniture_specs():
 		var bounds: Rect2 = spec["bounds"]
 		var projected_texture: Texture2D = null
@@ -167,6 +182,7 @@ func _draw_solids() -> void:
 		else:
 			EnvironmentVisual.draw_furniture(self, bounds, spec["kind"])
 	EnvironmentVisual.draw_stairs(self, Vector2(310, -180), floor_id == &"ground")
+	_draw_joined_walls()
 
 
 # Render-only orthogonal union. Collision rectangles and door apertures stay
@@ -241,7 +257,11 @@ func _build_wall_visual_cache() -> void:
 	for child in get_node("Geometry").get_children():
 		if child is CollisionShape2D and child.shape is RectangleShape2D:
 			rects.append(EnvironmentVisual.bounds_for_shape(child))
-	var base := _wall_grid(rects)
+	var collision_union := _wall_grid(rects)
+	var collision_cells: Array[Rect2] = collision_union["cells"]
+	# Narrow the visual wall uniformly after union, not per segment.
+	# The original collision footprint and all openings remain unchanged.
+	var base := _wall_grid(collision_cells, Vector4.ONE * WALL_VISUAL_INSET)
 	var shadows: Array = []
 	for step in range(4, 0, -1):
 		var expanded: Array[Rect2] = []
@@ -314,19 +334,26 @@ func _draw_joined_walls() -> void:
 		var along_a := a.x if absf(normal.y) > 0.5 else a.y
 		var along_b := b.x if absf(normal.y) > 0.5 else b.y
 		var uv := PackedVector2Array([Vector2(along_a / 180.0, 0.0), Vector2(along_b / 180.0, 0.0), Vector2(along_b / 180.0, WALL_RENDER_HEIGHT / 180.0), Vector2(along_a / 180.0, WALL_RENDER_HEIGHT / 180.0)])
-		var tint := Color("#b1a99a") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#828e92")
+		var tint := Color("#a9a397") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#77868c")
 		draw_colored_polygon(points, tint, uv, EnvironmentVisual.WALL)
 		draw_line(a, b, Color(0.08, 0.10, 0.10, 0.55), 1.0)
-	# All joined caps share one perspective transform. Door apertures stay
-	# cut out of the same union; no fake internal seams or overlapping boxes.
+
+
+
+func _draw_wall_caps() -> void:
+	if not is_instance_valid(wall_cap_layer) or wall_visual_cache.is_empty():
+		return
+	var base: Dictionary = wall_visual_cache["base"]
+	# One opaque cap pass masks underlying door faces and wall-face overlap.
+	# Camera input, collision and route positions remain on the floor plane.
 	var shift := wall_camera_center * (1.0 - wall_projection_scale)
-	draw_set_transform(shift, 0.0, Vector2.ONE * wall_projection_scale)
+	wall_cap_layer.draw_set_transform(shift, 0.0, Vector2.ONE * wall_projection_scale)
 	for bounds in base["strips"]:
-		draw_rect(bounds, Color("#716e66"))
+		wall_cap_layer.draw_rect(bounds, Color("#716e66"))
 	var hatch: PackedVector2Array = wall_visual_cache["hatch"]
 	if hatch.size() >= 2:
-		draw_multiline(hatch, Color("#aaa294"), 0.9, false)
+		wall_cap_layer.draw_multiline(hatch, Color("#a59e90"), 0.7, false)
 	var outlines: PackedVector2Array = wall_visual_cache["outlines"]
 	if outlines.size() >= 2:
-		draw_multiline(outlines, Color("#ded2bb"), 2.4, false)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		wall_cap_layer.draw_multiline(outlines, Color("#d9cdb8"), 1.6, false)
+	wall_cap_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
