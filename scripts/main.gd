@@ -68,6 +68,9 @@ var gesture_multi_member: StringName = &""
 var group_join: Dictionary = {}
 var next_group_sync_id := 8
 const GroupRouteLinks = preload("res://scripts/tactical/group_route_links.gd")
+const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
+# Provisional game UI recovery threshold, not a recovered reference parameter.
+const SPACING_STALL_SECONDS := 1.5
 var pending_group_links: Dictionary = {}
 const SharedRouteGraph = preload("res://scripts/tactical/shared_route_graph.gd")
 var shared_route_graph: SharedRouteGraph = SharedRouteGraph.new()
@@ -999,9 +1002,33 @@ func _apply_hud_handedness() -> void:
 	planning_row.move_child(pause_button, 0 if control_preferences.left_handed else -1)
 
 
+func _check_spacing_deadlock() -> void:
+	if is_paused:
+		return
+	var blockers: Dictionary = {}
+	for member in operator_roster:
+		if member.route_executing and not member.execution_paused and member.waiting_code < 0 and not member._is_stationary_look() and member.spacing_stall_seconds >= SPACING_STALL_SECONDS and member.spacing_blocker != &"":
+			blockers[member.name] = member.spacing_blocker
+	var cycle := GroupSpacing.find_cycle(blockers)
+	if cycle.is_empty():
+		return
+	# Preserve the exact authored paths. The player can edit/undo/resume
+	# instead of the simulation silently crossing walls or other characters.
+	is_paused = true
+	for member in operator_roster:
+		member.set_execution_paused(true)
+	_refresh_pause_presentation()
+	_refresh_history_controls()
+	var names := PackedStringArray()
+	for id in cycle:
+		names.append(str(id))
+	_update_status("GROUP BLOCKED • " + ", ".join(names) + " • EDIT ROUTE")
+
+
 func _physics_process(delta: float) -> void:
 	_update_group_speed_limits()
 	_update_auto_gates()
+	_check_spacing_deadlock()
 	_refresh_gate_hud()
 	if is_instance_valid(object_panel) and object_panel.visible:
 		_refresh_object_panel()

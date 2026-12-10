@@ -23,6 +23,9 @@ var group_selected := false
 var group_speed_limit := -1.0
 # Screen-space game body clearance: collision diameter is 24 world units.
 const GROUP_BODY_SPACING := 34.0
+const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
+var spacing_blocker: StringName = &""
+var spacing_stall_seconds := 0.0
 var group_route_ids: Array[int] = []
 var group_route_destination := Vector2.ZERO
 var execution_paused := false
@@ -51,7 +54,14 @@ var look_hold_total := 0.0
 var look_arrived := false
 
 
+func _clear_spacing_stall() -> void:
+	spacing_blocker = &""
+	spacing_stall_seconds = 0.0
+
+
 func _physics_process(delta: float) -> void:
+	if execution_paused or waiting_code >= 0 or _is_stationary_look() or not route_executing:
+		_clear_spacing_stall()
 	if execution_paused:
 		velocity = Vector2.ZERO
 		return
@@ -131,15 +141,7 @@ func _spacing_limit(direction: Vector2, distance: float) -> Dictionary:
 		if not linked:
 			continue
 		# Continuous body clearance along this actual movement segment.
-		var offset := peer.global_position - global_position
-		var along := offset.dot(direction)
-		if along <= 0.00001:
-			continue
-		var lateral_sq := maxf(0.0, offset.length_squared() - along * along)
-		var radius_sq := GROUP_BODY_SPACING * GROUP_BODY_SPACING
-		if lateral_sq >= radius_sq:
-			continue
-		var entry := maxf(0.0, along - sqrt(radius_sq - lateral_sq))
+		var entry := GroupSpacing.allowed_distance(peer.global_position - global_position, direction, limit, GROUP_BODY_SPACING)
 		if entry < limit:
 			limit = entry
 			blocker = peer
@@ -187,6 +189,8 @@ func _follow_route(delta: float) -> void:
 	travel_speed = move_toward(travel_speed, desired_speed, (acceleration if desired_speed > travel_speed else deceleration) * delta)
 	var budget := travel_speed * delta
 	var direction := Vector2.ZERO
+	var position_before := global_position
+	var stalled_on: TacticalOperative = null
 	# Spend distance along each validated segment, not along an interpolated
 	# velocity vector that could cut through a corner. Carry unused distance
 	# through intermediate points in the same physics tick.
@@ -208,6 +212,7 @@ func _follow_route(delta: float) -> void:
 		var spacing_blocked := spacing["peer"] != null
 		var collision := move_and_collide(direction * step) if step > 0.00001 else null
 		if collision != null:
+			_clear_spacing_stall()
 			route_executing = false
 			travel_speed = 0.0
 			velocity = Vector2.ZERO
@@ -218,7 +223,8 @@ func _follow_route(delta: float) -> void:
 			# Yielding is normal group movement, not a wall collision.
 			travel_speed = 0.0
 			velocity = Vector2.ZERO
-			_try_spaced_arrival(spacing["peer"])
+			if not _try_spaced_arrival(spacing["peer"]):
+				stalled_on = spacing["peer"]
 			break
 		if step >= distance - ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)
@@ -227,6 +233,15 @@ func _follow_route(delta: float) -> void:
 				break
 		else:
 			break
+	# Only sustained zero-progress spacing blocks are relevant. A follower
+	# advancing in short steps or entering an intentional wait is not stalled.
+	if stalled_on != null and global_position.distance_to(position_before) <= ARRIVAL_EPSILON and waiting_code < 0 and not _is_stationary_look():
+		if spacing_blocker != stalled_on.name:
+			_clear_spacing_stall()
+			spacing_blocker = stalled_on.name
+		spacing_stall_seconds += delta
+	else:
+		_clear_spacing_stall()
 	_update_facing(direction, delta)
 	if _is_stationary_look() or waiting_code >= 0:
 		travel_speed = 0.0
@@ -398,6 +413,7 @@ func can_preserve_group_wait(points: Array[Vector2]) -> bool:
 
 
 func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false) -> void:
+	_clear_spacing_stall()
 	# A matching endpoint is not proof that a replanned route remains shared.
 	# Preserve already-consumed joins only for an unchanged remaining path.
 	var retained: Array[int] = []
@@ -433,6 +449,7 @@ func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_sp
 
 
 func set_execution_paused(paused: bool) -> void:
+	_clear_spacing_stall()
 	execution_paused = paused
 	if paused:
 		velocity = Vector2.ZERO

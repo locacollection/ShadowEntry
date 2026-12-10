@@ -1358,5 +1358,36 @@ func _run() -> void:
 		game._update_auto_gates()
 		_check(actor.waiting_code == -1 and actor.facing_mode == "fixed_direction" and not actor.group_route_ids.has(join_code), "Orphaned live wait releases its personal action and old spacing")
 	game.free()
+	# S2: pure clearance and actual mutual-block recovery.
+	var spacing_api = load("res://scripts/tactical/group_spacing.gd")
+	_check(absf(spacing_api.allowed_distance(Vector2(40, 0), Vector2.RIGHT, 20.0, 34.0) - 6.0) < 0.01, "Swept clearance caps forward movement at body gap")
+	_check(spacing_api.allowed_distance(Vector2(20, 0), Vector2.LEFT, 5.0, 34.0) == 5.0 and spacing_api.allowed_distance(Vector2(20, 0), Vector2.RIGHT, 5.0, 34.0) == 0.0, "Existing overlap permits separation but not deeper penetration")
+	_check(spacing_api.find_cycle({&"A": &"B", &"B": &"C"}).is_empty(), "Ordinary following chain is not a deadlock")
+	_check(spacing_api.find_cycle({&"A": &"B", &"B": &"C", &"C": &"A"}).size() == 3, "Three-member mutual blocking cycle detected")
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var stalled_peer: TacticalOperative = game.operator_roster[1]
+	var stall_start: Vector2 = actor.global_position
+	stalled_peer.global_position = stall_start + Vector2(TacticalOperative.GROUP_BODY_SPACING, 0)
+	var stall_other_start: Vector2 = stalled_peer.global_position
+	var stall_a: Array[Vector2] = [stall_start, stall_other_start]
+	var stall_b: Array[Vector2] = [stall_other_start, stall_start]
+	actor.assign_route(stall_a)
+	stalled_peer.assign_route(stall_b)
+	actor.group_route_ids.append(99)
+	stalled_peer.group_route_ids.append(99)
+	var stall_gap := INF
+	for tick in range(180):
+		await physics_frame
+		stall_gap = minf(stall_gap, actor.global_position.distance_to(stalled_peer.global_position))
+		if game.is_paused:
+			break
+	_check(game.is_paused and actor.execution_paused and stalled_peer.execution_paused and game.status_label.text.contains("GROUP BLOCKED"), "Mutual movement stall pauses with explicit recovery feedback")
+	_check(stall_gap >= TacticalOperative.GROUP_BODY_SPACING - 0.1 and actor.active_route == stall_a and stalled_peer.active_route == stall_b, "Deadlock recovery preserves body gap and authored geometry")
+	_check(actor.spacing_stall_seconds == 0.0 and stalled_peer.spacing_blocker == &"", "Pause clears transient stall observations")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
