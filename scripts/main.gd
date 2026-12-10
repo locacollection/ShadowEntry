@@ -39,25 +39,22 @@ var displayed_mission_second := -1
 const MIN_CAMERA_ZOOM := 0.65
 const MAX_CAMERA_ZOOM := 2.8
 const INITIAL_CAMERA_ZOOM := 1.1
-var map_touches: Dictionary = {}
-# Quick shortcuts are recognized only on empty-map touch sequences.
-const QUICK_TAP_MS := 300
-const QUICK_TAP_SLOP := 14.0
-const QUICK_ZOOM := 2.0
-var shortcut_starts: Dictionary = {}
-var shortcut_started_ms := 0
-var shortcut_max_fingers := 0
-var shortcut_eligible := false
-var triple_tap_pending := false
-var previous_map_tap_ms := -10000
-var previous_map_tap_position := Vector2.ZERO
-var camera_gesture := false
-# A second finger during a route edit cancels it and owns the entire touch sequence.
-var route_cancel_lock := false
-var target_tap_pending := false
-var target_tap_start := Vector2.ZERO
-var mouse_camera_pan := false
-var mouse_pan_previous := Vector2.ZERO
+const GestureController = preload("res://scripts/input/gesture_controller.gd")
+var gesture_controller: GestureController = GestureController.new()
+# Compatibility accessors for route editor and regression probes.
+const QUICK_ZOOM := GestureController.QUICK_ZOOM
+var map_touches: Dictionary:
+	get:
+		return gesture_controller.map_touches
+var route_cancel_lock: bool:
+	get:
+		return gesture_controller.route_cancel_lock
+var camera_gesture: bool:
+	get:
+		return gesture_controller.camera_gesture
+var triple_tap_pending: bool:
+	get:
+		return gesture_controller.triple_tap_pending
 var operator_roster: Array[TacticalOperative] = []
 const SquadGroups = preload("res://scripts/tactical/squad_groups.gd")
 var squad_groups: SquadGroups = SquadGroups.new()
@@ -116,7 +113,11 @@ var facing_button: Button
 
 var route_validator = RouteValidator.new()
 var draft_route: Array[Vector2] = []
-var pointer_owner: int = NO_POINTER
+var pointer_owner: int:
+	get:
+		return gesture_controller.pointer_owner
+	set(value):
+		gesture_controller.pointer_owner = value
 var gesture_candidate := false
 var gesture_start_screen := Vector2.ZERO
 var gesture_anchor_index := -2
@@ -1121,54 +1122,7 @@ func _reset_camera() -> void:
 
 
 func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
-	if map_touches.has(index) or pointer_owner == MOUSE_POINTER or mouse_camera_pan:
-		return
-	if map_touches.size() >= 2:
-		if map_touches.size() == 2 and shortcut_eligible and camera_gesture and not route_cancel_lock and Time.get_ticks_msec() - shortcut_started_ms <= QUICK_TAP_MS:
-			map_touches[index] = position_on_screen
-			shortcut_starts[index] = position_on_screen
-			shortcut_max_fingers = 3
-			triple_tap_pending = true
-		return
-	if map_touches.is_empty():
-		shortcut_starts.clear()
-		shortcut_started_ms = Time.get_ticks_msec()
-		shortcut_max_fingers = 0
-		shortcut_eligible = false
-		triple_tap_pending = false
-	map_touches[index] = position_on_screen
-	shortcut_starts[index] = position_on_screen
-	shortcut_max_fingers = maxi(shortcut_max_fingers, map_touches.size())
-	if route_cancel_lock:
-		return
-	if map_touches.size() == 2:
-		if gesture_candidate and gesture_look and not is_drawing_route and pointer_owner >= 0:
-			# The primary finger retains its aim gesture. The secondary touch is
-			# a mode modifier, not a new target or a camera gesture.
-			_cycle_gesture_aim()
-			return
-		var cancel_edit := gesture_candidate and pointer_owner >= 0
-		_cancel_route_gesture()
-		target_tap_pending = false
-		if cancel_edit:
-			route_cancel_lock = true
-			camera_gesture = false
-			_update_status("ROUTE EDIT CANCELLED")
-		else:
-			camera_gesture = true
-		return
-	if not command_mode.is_empty():
-		previous_map_tap_ms = -10000
-		target_tap_pending = true
-		target_tap_start = position_on_screen
-		return
-	_begin_route_gesture(position_on_screen)
-	if gesture_candidate:
-		previous_map_tap_ms = -10000
-		pointer_owner = index
-	else:
-		camera_gesture = true
-		shortcut_eligible = true
+	gesture_controller._map_touch_pressed(self, index, position_on_screen)
 
 
 func _cycle_gesture_aim() -> void:
@@ -1185,158 +1139,29 @@ func _cycle_gesture_aim() -> void:
 
 
 func _map_touch_dragged(index: int, position_on_screen: Vector2) -> void:
-	if not map_touches.has(index):
-		return
-	var old_position: Vector2 = map_touches[index]
-	var touch_start: Vector2 = shortcut_starts.get(index, old_position)
-	if position_on_screen.distance_to(touch_start) > QUICK_TAP_SLOP:
-		shortcut_eligible = false
-		previous_map_tap_ms = -10000
-	if triple_tap_pending:
-		map_touches[index] = position_on_screen
-		return
-	if route_cancel_lock:
-		map_touches[index] = position_on_screen
-		return
-	if map_touches.size() == 2 and camera_gesture:
-		var other_index: int = -1
-		for key in map_touches:
-			if int(key) != index:
-				other_index = int(key)
-				break
-		var other: Vector2 = map_touches[other_index]
-		var old_center := (old_position + other) * 0.5
-		var new_center := (position_on_screen + other) * 0.5
-		var old_distance := old_position.distance_to(other)
-		var new_distance := position_on_screen.distance_to(other)
-		map_touches[index] = position_on_screen
-		_zoom_camera_at(new_distance / maxf(old_distance, 1.0), old_center, new_center)
-		return
-	map_touches[index] = position_on_screen
-	if target_tap_pending and target_tap_start.distance_to(position_on_screen) > DRAG_START_THRESHOLD:
-		target_tap_pending = false
-		camera_gesture = true
-	if camera_gesture:
-		_camera_pan(position_on_screen - old_position)
-	elif index == pointer_owner:
-		_update_route_gesture(position_on_screen)
+	gesture_controller._map_touch_dragged(self, index, position_on_screen)
 
 
 func _map_touch_released(index: int, position_on_screen: Vector2, canceled: bool) -> void:
-	if not map_touches.has(index):
-		return
-	var touch_start: Vector2 = shortcut_starts.get(index, position_on_screen)
-	if canceled or position_on_screen.distance_to(touch_start) > QUICK_TAP_SLOP:
-		shortcut_eligible = false
-		previous_map_tap_ms = -10000
-	map_touches.erase(index)
-	if triple_tap_pending:
-		if map_touches.is_empty():
-			var should_toggle := shortcut_eligible and Time.get_ticks_msec() - shortcut_started_ms <= QUICK_TAP_MS
-			triple_tap_pending = false
-			shortcut_eligible = false
-			camera_gesture = false
-			previous_map_tap_ms = -10000
-			if should_toggle:
-				_on_pause_pressed()
-		return
-	if route_cancel_lock:
-		if map_touches.is_empty():
-			route_cancel_lock = false
-			camera_gesture = false
-		return
-	if index == pointer_owner:
-		var aim_release := gesture_look
-		_handle_pointer_release(position_on_screen, canceled)
-		if aim_release and not map_touches.is_empty():
-			# A modifier finger still held after committing must not pan or
-			# begin another gesture until every owned finger is released.
-			route_cancel_lock = true
-			camera_gesture = false
-	elif target_tap_pending and not camera_gesture and not canceled and not command_mode.is_empty():
-		_handle_facing_tap(_screen_to_world(position_on_screen))
-	target_tap_pending = false
-	if map_touches.is_empty():
-		if shortcut_eligible and shortcut_max_fingers == 1 and Time.get_ticks_msec() - shortcut_started_ms <= QUICK_TAP_MS:
-			_register_map_tap(position_on_screen)
-		else:
-			previous_map_tap_ms = -10000
-		shortcut_eligible = false
-		camera_gesture = false
+	gesture_controller._map_touch_released(self, index, position_on_screen, canceled)
 
 
 func _register_map_tap(position_on_screen: Vector2) -> void:
-	var now := Time.get_ticks_msec()
-	if now - previous_map_tap_ms <= QUICK_TAP_MS and previous_map_tap_position.distance_to(position_on_screen) <= 40.0:
-		var target_zoom: float = INITIAL_CAMERA_ZOOM if map_camera.zoom.x > (INITIAL_CAMERA_ZOOM + control_preferences.quick_zoom) * 0.5 else control_preferences.quick_zoom
-		_zoom_camera_at(target_zoom / map_camera.zoom.x, position_on_screen, position_on_screen)
-		previous_map_tap_ms = -10000
-	else:
-		previous_map_tap_ms = now
-		previous_map_tap_position = position_on_screen
+	gesture_controller._register_map_tap(self, position_on_screen)
 
 
 func _input(event: InputEvent) -> void:
-	# Reserve the second finger during an active edit, including over HUD.
-	# After cancellation, consume further touches until all owned fingers lift.
-	if event is InputEventScreenTouch and event.pressed and (route_cancel_lock or triple_tap_pending or (map_touches.size() == 2 and shortcut_eligible and camera_gesture) or (gesture_candidate and pointer_owner >= 0 and event.index != pointer_owner)):
-		_map_touch_pressed(event.index, event.position)
-		get_viewport().set_input_as_handled()
-	elif event is InputEventScreenTouch and not event.pressed and map_touches.has(event.index):
-		_map_touch_released(event.index, event.position, event.canceled)
-		get_viewport().set_input_as_handled()
-	elif event is InputEventScreenDrag and map_touches.has(event.index):
-		_map_touch_dragged(event.index, event.position)
-		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		if pointer_owner == MOUSE_POINTER:
-			_handle_pointer_release(event.position, false)
-			get_viewport().set_input_as_handled()
-		elif mouse_camera_pan:
-			mouse_camera_pan = false
-			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
-		if pointer_owner == MOUSE_POINTER:
-			_update_route_gesture(event.position)
-			get_viewport().set_input_as_handled()
-		elif mouse_camera_pan:
-			_camera_pan(event.position - mouse_pan_previous)
-			mouse_pan_previous = event.position
-			get_viewport().set_input_as_handled()
+	gesture_controller._input(self, event)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			_map_touch_pressed(event.index, event.position)
-		else:
-			_map_touch_released(event.index, event.position, event.canceled)
-	elif event is InputEventScreenDrag:
-		_map_touch_dragged(event.index, event.position)
-	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and map_touches.is_empty():
-		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and pointer_owner == NO_POINTER:
-			_zoom_camera_at(1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15, event.position, event.position)
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and pointer_owner == NO_POINTER:
-				if not command_mode.is_empty():
-					_handle_facing_tap(_screen_to_world(event.position))
-					return
-				_begin_route_gesture(event.position)
-				if gesture_candidate:
-					pointer_owner = MOUSE_POINTER
-				else:
-					mouse_camera_pan = true
-					mouse_pan_previous = event.position
-			elif not event.pressed:
-				if pointer_owner == MOUSE_POINTER:
-					_handle_pointer_release(event.position, false)
-				mouse_camera_pan = false
-	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
-		if pointer_owner == MOUSE_POINTER:
-			_update_route_gesture(event.position)
-		elif mouse_camera_pan:
-			_camera_pan(event.position - mouse_pan_previous)
-			mouse_pan_previous = event.position
+	gesture_controller._unhandled_input(self, event)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if gesture_controller != null and is_instance_valid(route_line):
+			gesture_controller.interrupt(self)
 
 
 func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
@@ -1539,6 +1364,8 @@ func _prefix_at(anchor: Dictionary) -> Array[Vector2]:
 
 func _update_route_gesture(screen_position: Vector2) -> void:
 	if gesture_multi_member != &"":
+		if gesture_start_screen.distance_to(screen_position) >= DRAG_START_THRESHOLD:
+			_cancel_route_gesture()
 		return
 	if not gesture_candidate:
 		return
