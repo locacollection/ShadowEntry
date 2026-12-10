@@ -1473,6 +1473,26 @@ func _run() -> void:
 	actor.queue_redraw()
 	await process_frame
 	_check(actor.global_position == visual_position and actor.facing_direction == visual_heading and actor.active_route == visual_route, "Character rendering does not modify executor state")
+	# G2: gait follows displacement, not facing or intended velocity.
+	var gait_api = load("res://scripts/rendering/character_gait.gd")
+	var gait = gait_api.new()
+	_check(gait_api.classify(Vector2.RIGHT, Vector2.RIGHT) == "walk" and gait_api.classify(Vector2.LEFT, Vector2.RIGHT) == "walk_b", "Forward and backward gait are independent of heading")
+	_check(gait_api.classify(Vector2.UP, Vector2.RIGHT) == "strafe_l" and gait_api.classify(Vector2.DOWN, Vector2.RIGHT) == "strafe_r", "Sideways gait classified in local facing space")
+	gait.advance(Vector2.LEFT * 12.5, Vector2.RIGHT, 0.125, false)
+	_check(gait.mode == "walk_b" and gait.foot_offset(1.0).x < 0.0 and gait.foot_offset(-1.0).x > 0.0, "Alternating foot offsets follow actual travel")
+	var frozen_phase: float = gait.phase
+	var frozen_blend: float = gait.blend
+	gait.advance(Vector2.UP * 12.5, Vector2.RIGHT, 0.5, true)
+	_check(gait.phase == frozen_phase and gait.blend == frozen_blend and gait.mode == "walk_b", "Pause freezes gait without changing movement state")
+	gait.advance(Vector2.ZERO, Vector2.RIGHT, 0.5, false)
+	_check(gait.mode == "idle" and gait.blend == 0.0 and gait.foot_offset(1.0) == Vector2.ZERO, "No actual movement settles feet to idle")
+	game._set_detailed_characters(false)
+	_check(not game.control_preferences.detailed_characters and not actor.detailed_characters, "Lightweight graphics option applies to all operators")
+	game._set_detailed_characters(true)
+	_check(game.control_preferences.detailed_characters and actor.detailed_characters and actor.get_node("CollisionShape2D") == body_shape, "Detailed option leaves collision and executor untouched")
+	# The graphical viewport is intentionally not allocated under headless CI.
+	var rig_api = load("res://scripts/rendering/character_rig.gd")
+	_check(rig_api.RESOLUTION == Vector2i(192, 192), "Detailed renderer uses bounded viewport resolution")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

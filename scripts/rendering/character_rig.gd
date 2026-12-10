@@ -1,0 +1,158 @@
+extends Node
+# Small offscreen original 3D character, composited into the 2D map.
+# No collision, gameplay logic, environment shadows or proprietary resources.
+const RESOLUTION := Vector2i(192, 192)
+const ORTHO_SIZE := 1.85
+var viewport: SubViewport
+var upper: Node3D
+var lower: Node3D
+var left_leg: Node3D
+var right_leg: Node3D
+var last_pose: Array = []
+var materials: Dictionary = {}
+
+
+func _material(color: Color) -> StandardMaterial3D:
+	if not materials.has(color):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = 0.84
+		m.metallic = 0.03
+		materials[color] = m
+	return materials[color]
+
+
+func _part(parent: Node3D, name_value: String, at: Vector3, dimensions: Vector3, color: Color, rounded: bool = false) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.name = name_value
+	if rounded:
+		var mesh := SphereMesh.new()
+		mesh.radius = 0.5
+		mesh.height = 1.0
+		mesh.radial_segments = 12
+		mesh.rings = 6
+		node.mesh = mesh
+		node.scale = dimensions
+	else:
+		var mesh := BoxMesh.new()
+		mesh.size = dimensions
+		node.mesh = mesh
+	node.material_override = _material(color)
+	node.position = at
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	return node
+
+
+func _pivot(parent: Node3D, name_value: String, at: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.name = name_value
+	n.position = at
+	parent.add_child(n)
+	return n
+
+
+func _leg(parent: Node3D, side: float, color: Color, boots: Color) -> Node3D:
+	var leg := _pivot(parent, "LeftLeg" if side < 0.0 else "RightLeg", Vector3(0.0, 0.0, side * 0.115))
+	_part(leg, "Thigh", Vector3(0.0, 0.69, 0.0), Vector3(0.22, 0.38, 0.19), color, true)
+	_part(leg, "Shin", Vector3(0.01, 0.36, 0.0), Vector3(0.18, 0.42, 0.16), color, true)
+	_part(leg, "KneePanel", Vector3(0.075, 0.48, 0.0), Vector3(0.075, 0.14, 0.16), boots, true)
+	_part(leg, "Boot", Vector3(0.055, 0.10, 0.0), Vector3(0.31, 0.20, 0.18), boots, true)
+	_part(leg, "Sole", Vector3(0.055, 0.035, 0.0), Vector3(0.30, 0.055, 0.18), Color("#151c22"))
+	return leg
+
+
+func build() -> void:
+	if is_instance_valid(viewport):
+		return
+	viewport = SubViewport.new()
+	viewport.name = "CharacterViewport"
+	viewport.size = RESOLUTION
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	var world := Node3D.new()
+	viewport.add_child(world)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = ORTHO_SIZE
+	camera.position = Vector3(0.0, 4.0, 1.05)
+	world.add_child(camera)
+	camera.look_at(Vector3(0.0, 0.87, 0.0), Vector3.UP)
+	camera.current = true
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color(0, 0, 0, 0)
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("#b9c9d8")
+	environment.ambient_light_energy = 0.68
+	camera.environment = environment
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-55, -35, 0)
+	key.light_color = Color("#fff3e3")
+	key.light_energy = 0.95
+	key.shadow_enabled = false
+	world.add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-48, 125, 0)
+	fill.light_color = Color("#adcae7")
+	fill.light_energy = 0.32
+	fill.shadow_enabled = false
+	world.add_child(fill)
+	var cloth := Color("#354b60")
+	var dark := Color("#263641")
+	var armor := Color("#394650")
+	var boots := Color("#202a31")
+	lower = _pivot(world, "LowerBody", Vector3.ZERO)
+	left_leg = _leg(lower, -1.0, cloth, boots)
+	right_leg = _leg(lower, 1.0, cloth, boots)
+	upper = _pivot(world, "UpperBody", Vector3.ZERO)
+	_part(upper, "Waist", Vector3(-0.01, 0.91, 0), Vector3(0.28, 0.22, 0.38), dark, true)
+	_part(upper, "Torso", Vector3(-0.025, 1.16, 0), Vector3(0.32, 0.54, 0.48), cloth, true)
+	_part(upper, "FrontVest", Vector3(0.105, 1.17, 0), Vector3(0.14, 0.42, 0.42), armor, true)
+	_part(upper, "BackPanel", Vector3(-0.155, 1.18, 0), Vector3(0.13, 0.42, 0.40), armor, true)
+	_part(upper, "Belt", Vector3(0.0, 0.96, 0), Vector3(0.32, 0.075, 0.39), boots)
+	for side in [-1.0, 1.0]:
+		var z := float(side)
+		_part(upper, "Shoulder", Vector3(-0.025, 1.36, z * 0.255), Vector3(0.25, 0.22, 0.22), cloth, true)
+		_part(upper, "Arm", Vector3(0.01, 1.18, z * 0.28), Vector3(0.20, 0.37, 0.18), cloth, true)
+		_part(upper, "Forearm", Vector3(0.15, 1.08, z * 0.25), Vector3(0.29, 0.15, 0.16), cloth, true)
+		_part(upper, "Glove", Vector3(0.27, 1.09, z * 0.22), Vector3(0.14, 0.13, 0.13), boots, true)
+		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6"))
+		_part(upper, "Pouch", Vector3(0.17, 1.05, z * 0.12), Vector3(0.12, 0.15, 0.13), dark)
+	_part(upper, "Neck", Vector3(0.02, 1.43, 0), Vector3(0.16, 0.19, 0.17), dark, true)
+	_part(upper, "Face", Vector3(0.052, 1.58, 0), Vector3(0.23, 0.29, 0.22), Color("#b7a18f"), true)
+	_part(upper, "Helmet", Vector3(0.01, 1.665, 0), Vector3(0.33, 0.27, 0.32), Color("#59656e"), true)
+	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.36, 0.085, 0.335), Color("#2b3944"), true)
+	_part(upper, "Visor", Vector3(0.166, 1.59, 0), Vector3(0.055, 0.10, 0.21), Color("#35404a"), true)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func update_pose(facing: Vector2, gait, visible_on_floor: bool) -> void:
+	if not is_instance_valid(viewport):
+		return
+	if not visible_on_floor:
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		last_pose.clear()
+		return
+	var yaw := -facing.angle()
+	var offset_l: Vector2 = gait.foot_offset(-1.0).rotated(-facing.angle())
+	var offset_r: Vector2 = gait.foot_offset(1.0).rotated(-facing.angle())
+	var lift_l: float = gait.foot_lift(-1.0)
+	var lift_r: float = gait.foot_lift(1.0)
+	var bob_value: float = gait.bob()
+	var pose := [yaw, offset_l, offset_r, lift_l, lift_r, bob_value]
+	if pose == last_pose:
+		return
+	last_pose = pose
+	upper.rotation.y = yaw
+	lower.rotation.y = yaw
+	upper.position.y = bob_value
+	left_leg.position = Vector3(offset_l.x, lift_l, -0.115 + offset_l.y)
+	right_leg.position = Vector3(offset_r.x, lift_r, 0.115 + offset_r.y)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func texture() -> Texture2D:
+	return viewport.get_texture() if is_instance_valid(viewport) else null
