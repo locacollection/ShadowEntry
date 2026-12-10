@@ -254,6 +254,8 @@ func _select(index: int) -> void:
 			if model != null:
 				current = mount
 				details.text += "\nPowered by Poly Haven / CC0. Original materials."
+				if not realistic.approved_for_scene(asset_id,asset_id):
+					details.text += "\nLIBRARY ONLY: requires suitability and orientation review."
 			else:
 				mount.free()
 		"vehicle": current = Catalog.build_vehicle(asset_id)
