@@ -4,6 +4,8 @@ extends Node
 const RESOLUTION := Vector2i(192, 192)
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
+const CAMERA_POSITION := Vector3(0.0, 4.0, 0.40)
+const CAMERA_TARGET := Vector3(0.0, 0.87, 0.0)
 var viewport: SubViewport
 var upper: Node3D
 var lower: Node3D
@@ -78,9 +80,9 @@ func build() -> void:
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = ORTHO_SIZE
-	camera.position = Vector3(0.0, 4.0, 1.05)
+	camera.position = CAMERA_POSITION
 	world.add_child(camera)
-	camera.look_at(Vector3(0.0, 0.87, 0.0), Vector3.UP)
+	camera.look_at(CAMERA_TARGET, Vector3.UP)
 	camera.current = true
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
@@ -103,7 +105,7 @@ func build() -> void:
 	world.add_child(fill)
 	var cloth := Color("#354b60")
 	var dark := Color("#263641")
-	var armor := Color("#394650")
+	var armor := Color("#48515a")
 	var boots := Color("#202a31")
 	lower = _pivot(world, "LowerBody", Vector3.ZERO)
 	left_leg = _leg(lower, -1.0, cloth, boots)
@@ -113,6 +115,8 @@ func build() -> void:
 	_part(upper, "Torso", Vector3(-0.025, 1.16, 0), Vector3(0.32, 0.54, 0.48), cloth, true)
 	_part(upper, "FrontVest", Vector3(0.105, 1.17, 0), Vector3(0.14, 0.42, 0.42), armor, true)
 	_part(upper, "BackPanel", Vector3(-0.155, 1.18, 0), Vector3(0.13, 0.42, 0.40), armor, true)
+	_part(upper, "UtilityPack", Vector3(-0.20, 1.23, 0), Vector3(0.16, 0.31, 0.30), dark, true)
+	_part(upper, "PackTop", Vector3(-0.20, 1.39, 0), Vector3(0.14, 0.035, 0.27), armor)
 	_part(upper, "Belt", Vector3(0.0, 0.96, 0), Vector3(0.32, 0.075, 0.39), boots)
 	for side in [-1.0, 1.0]:
 		var z := float(side)
@@ -122,6 +126,8 @@ func build() -> void:
 		_part(upper, "Glove", Vector3(0.27, 1.09, z * 0.22), Vector3(0.14, 0.13, 0.13), boots, true)
 		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6"))
 		_part(upper, "Pouch", Vector3(0.17, 1.05, z * 0.12), Vector3(0.12, 0.15, 0.13), dark)
+		_part(upper, "EarProtection", Vector3(0.02, 1.59, z * 0.15), Vector3(0.13, 0.15, 0.065), dark, true)
+		_part(upper, "VestStrap", Vector3(-0.035, 1.405, z * 0.125), Vector3(0.24, 0.035, 0.055), dark)
 	_part(upper, "Neck", Vector3(0.02, 1.43, 0), Vector3(0.16, 0.19, 0.17), dark, true)
 	_part(upper, "Face", Vector3(0.052, 1.58, 0), Vector3(0.23, 0.29, 0.22), Color("#b7a18f"), true)
 	_part(upper, "Helmet", Vector3(0.01, 1.665, 0), Vector3(0.33, 0.27, 0.32), Color("#59656e"), true)
