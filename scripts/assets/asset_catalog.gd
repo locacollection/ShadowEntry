@@ -898,6 +898,106 @@ const ASSETS := [
   "license": "project_original",
   "review": "preview_pending"
 }
+,
+{
+  "id": "vehicle.sedan",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "civilian",
+  "event": "sedan",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.hatchback",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "civilian",
+  "event": "hatchback",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.suv",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "civilian",
+  "event": "suv",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.pickup",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "civilian",
+  "event": "pickup",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.police_sedan",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "police",
+  "event": "police_sedan",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.police_suv",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "police",
+  "event": "police_suv",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.cargo_van",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "commercial",
+  "event": "cargo_van",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.delivery_truck",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "commercial",
+  "event": "delivery_truck",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "vehicle.abandoned_sedan",
+  "type": "procedural_model",
+  "category": "vehicle",
+  "group": "abandoned",
+  "event": "abandoned_sedan",
+  "path": "res://scripts/assets/vehicle_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
@@ -942,3 +1042,7 @@ static func build_interior(id: String) -> Node3D:
 static func build_outdoor(id: String, seed_value: int = 1) -> Node3D:
 	var factory = load("res://scripts/assets/outdoor_models.gd")
 	return factory.build(id, seed_value)
+
+static func build_vehicle(id: String) -> Node3D:
+	var factory = load("res://scripts/assets/vehicle_models.gd")
+	return factory.build(id)

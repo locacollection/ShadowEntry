@@ -1684,6 +1684,7 @@ func _run() -> void:
 	_check(asset_api.build_architecture("unknown") == null, "A0.3 unknown asset returns null")
 	_test_a04_interior_library()
 	_test_a05_outdoor_library()
+	_test_a06_vehicle_library()
 	# C0.1: campaign metadata and building plan share the current layout.
 	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
 	var building_api = load("res://scripts/world/building_plan.gd")
@@ -1830,3 +1831,28 @@ func _test_a05_outdoor_library() -> void:
 		instance.free()
 	_check(factory.solid_footprint("tree_broadleaf").size.x < 0.5 and not factory.solid_footprint("grass_patch").has_area(), "A0.5 trunk clearance and nonblocking grass")
 	_check(catalog.build_outdoor("unknown") == null, "A0.5 unknown model handled safely")
+
+
+func _test_a06_vehicle_library() -> void:
+	var catalog = load("res://scripts/assets/asset_catalog.gd")
+	var factory = load("res://scripts/assets/vehicle_models.gd")
+	_check(catalog.query("vehicle").size() == 9 and factory.ids().size() == 9, "A0.6 complete vehicle catalog")
+	_check(catalog.validate().is_empty(), "A0.6 catalog resources resolve")
+	for vehicle_id in factory.ids():
+		var instance: Node3D = catalog.build_vehicle(vehicle_id)
+		_check(is_instance_valid(instance), "A0.6 build " + String(vehicle_id))
+		if not is_instance_valid(instance):
+			continue
+		var dimensions: Vector3 = factory.specification(vehicle_id)["size"]
+		var footprint: Rect2 = factory.solid_footprint(vehicle_id)
+		_check(footprint.size.is_equal_approx(Vector2(dimensions.x, dimensions.z)) and instance.get_meta("asset_id") == vehicle_id, "A0.6 metre footprint and identity")
+		var parts := instance.find_children("*", "MeshInstance3D", true, false)
+		_check(parts.size() >= 16, "A0.6 assembled vehicle geometry")
+		var shell_found := false
+		for piece in parts:
+			var mesh_part := piece as MeshInstance3D
+			if mesh_part.mesh is ArrayMesh and mesh_part.mesh.get_aabb().size.z > dimensions.z * 0.85:
+				shell_found = true
+		_check(shell_found, "A0.6 bevelled body shell")
+		instance.free()
+	_check(catalog.build_vehicle("unknown") == null and not factory.solid_footprint("unknown").has_area(), "A0.6 unknown model handled safely")
