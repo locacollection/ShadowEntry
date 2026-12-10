@@ -29,7 +29,7 @@ func advance(displacement: Vector2, facing: Vector2, delta: float, paused: bool)
 
 
 func foot_offset(side: float) -> Vector2:
-	return travel_heading * sin(phase) * side * blend * 0.16
+	return travel_heading * sin(phase) * side * blend * 0.12
 
 
 func foot_lift(side: float) -> float:

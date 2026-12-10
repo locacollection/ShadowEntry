@@ -4,7 +4,7 @@ extends Node
 const RESOLUTION := Vector2i(192, 192)
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
-const CAMERA_POSITION := Vector3(0.0, 4.0, 0.40)
+const CAMERA_POSITION := Vector3(0.0, 4.0, 0.28)
 const CAMERA_TARGET := Vector3(0.0, 0.87, 0.0)
 var viewport: SubViewport
 var upper: Node3D
