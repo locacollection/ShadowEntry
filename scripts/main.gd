@@ -34,6 +34,7 @@ var mission_timer: Label
 const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
 const ActionStack = preload("res://scripts/tactical/action_stack.gd")
 var gate_buttons: Array[Button] = []
+var gate_panel: PanelContainer
 var gate_choice: OptionButton
 var mission_elapsed := 0.0
 var displayed_mission_second := -1
@@ -72,6 +73,8 @@ const SharedRouteGraph = preload("res://scripts/tactical/shared_route_graph.gd")
 var shared_route_graph: SharedRouteGraph = SharedRouteGraph.new()
 var group_route_button: Button
 var group_panel: PanelContainer
+var group_details: VBoxContainer
+var group_more_button: Button
 var group_mode_button: Button
 var group_slot_choice: OptionButton
 var group_save_button: Button
@@ -155,6 +158,7 @@ func _ready() -> void:
 	floor_registry.show_floor(viewed_floor)
 	_spawn_initial_operative()
 	_create_route_line()
+	_refresh_route_visual_scale()
 	_build_hud()
 	for member in operator_roster:
 		member.route_progress.connect(_on_route_progress.bind(member))
@@ -277,6 +281,7 @@ func _update_roster_hud() -> void:
 			button.text = str(member.name) + (" [1]" if member.floor_id == &"upper" else "") + (" +" if member.group_selected else "")
 	if is_instance_valid(group_label):
 		group_label.text = "GROUP %d/4" % squad_groups.members.size()
+		group_mode_button.text = "MULTI %d" % squad_groups.members.size()
 		group_mode_button.set_pressed_no_signal(group_edit_mode)
 		group_save_button.disabled = squad_groups.members.size() < 2
 		group_recall_button.disabled = not squad_groups.slots.has(group_slot_choice.selected)
@@ -565,7 +570,7 @@ func _build_hud() -> void:
 	header.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "SHADOW ENTRY | PLANNING F2 + E2.1"
+	title.text = "SHADOW ENTRY"
 	title.add_theme_font_size_override("font_size", 18)
 	header_row.add_child(title)
 
@@ -586,7 +591,8 @@ func _build_hud() -> void:
 		floor_buttons[id] = floor_button
 	header_row.add_child(_make_button("OBJECTS", _toggle_object_panel))
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
-	var gate_panel := PanelContainer.new()
+	gate_panel = PanelContainer.new()
+	gate_panel.name = "ActiveGoCodes"
 	gate_panel.anchor_left = 0.5
 	gate_panel.anchor_right = 0.5
 	gate_panel.offset_left = -248
@@ -598,10 +604,12 @@ func _build_hud() -> void:
 	gate_panel.add_child(gate_row)
 	for code in range(8):
 		var gate_button := _make_button(ActionSchema.CODES.substr(code, 1), release_go_code.bind(code))
-		gate_button.custom_minimum_size = Vector2(54, 40)
+		gate_button.custom_minimum_size = Vector2(64, 44)
 		gate_button.disabled = true
 		gate_row.add_child(gate_button)
 		gate_buttons.append(gate_button)
+		gate_button.hide()
+	gate_panel.hide()
 	var planning_panel := PanelContainer.new()
 	planning_panel.anchor_left = 0.5
 	planning_panel.anchor_right = 0.5
@@ -625,7 +633,9 @@ func _build_hud() -> void:
 	reset_plans_button = _make_button("RESET PLANS", _reset_plans)
 	planning_row.add_child(reset_plans_button)
 	pause_button = _make_button("PAUSE", _on_pause_pressed)
+	pause_button.custom_minimum_size.x = 90
 	planning_row.add_child(pause_button)
+	_refresh_pause_presentation()
 	_refresh_history_controls()
 	roster_panel = PanelContainer.new()
 	roster_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -923,18 +933,19 @@ func _build_group_panel(root: Control) -> void:
 	root.add_child(group_panel)
 	var column := VBoxContainer.new()
 	group_panel.add_child(column)
+	# Secondary controls expand upward; frequent planning tools stay visible.
+	group_details = VBoxContainer.new()
+	column.add_child(group_details)
 	var row := HBoxContainer.new()
-	column.add_child(row)
+	group_details.add_child(row)
 	group_label = Label.new()
 	group_label.text = "GROUP 0/4"
+	group_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(group_label)
-	group_mode_button = _make_button("MULTI", _toggle_group_edit)
-	group_mode_button.toggle_mode = true
-	row.add_child(group_mode_button)
 	row.add_child(_make_button("NEXT", cycle_operative))
 	row.add_child(_make_button("CLEAR", clear_group_selection))
 	var slots_row := HBoxContainer.new()
-	column.add_child(slots_row)
+	group_details.add_child(slots_row)
 	group_slot_choice = OptionButton.new()
 	for slot in range(SquadGroups.SLOT_COUNT):
 		group_slot_choice.add_item("G%d" % (slot + 1))
@@ -948,16 +959,41 @@ func _build_group_panel(root: Control) -> void:
 	group_link_button = _make_button("LINK SPEED", _toggle_group_speed)
 	group_link_button.toggle_mode = true
 	slots_row.add_child(group_link_button)
+	var primary := HBoxContainer.new()
+	column.add_child(primary)
+	group_mode_button = _make_button("MULTI 0", _toggle_group_edit)
+	group_mode_button.toggle_mode = true
+	group_mode_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	primary.add_child(group_mode_button)
 	group_route_button = _make_button("GROUP ROUTE", _toggle_group_route)
 	group_route_button.toggle_mode = true
-	column.add_child(group_route_button)
+	group_route_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	primary.add_child(group_route_button)
+	group_more_button = _make_button("MORE", _toggle_group_details)
+	group_more_button.toggle_mode = true
+	primary.add_child(group_more_button)
+	group_details.hide()
 	_update_roster_hud()
 
 
-func _apply_hud_handedness() -> void:
-	_place_bottom_panel(group_panel, not control_preferences.left_handed, 332.0)
-	group_panel.offset_top = -228.0
+func _toggle_group_details() -> void:
+	_cancel_facing_selection()
+	if gesture_candidate:
+		_cancel_route_gesture()
+	group_details.visible = not group_details.visible
+	group_more_button.set_pressed_no_signal(group_details.visible)
+	group_more_button.text = "LESS" if group_details.visible else "MORE"
+	_layout_group_panel()
+
+
+func _layout_group_panel() -> void:
+	_place_bottom_panel(group_panel, not control_preferences.left_handed, 356.0)
+	group_panel.offset_top = -244.0 if group_details.visible else -132.0
 	group_panel.offset_bottom = -74.0
+
+
+func _apply_hud_handedness() -> void:
+	_layout_group_panel()
 	_place_bottom_panel(roster_panel, not control_preferences.left_handed, 220.0)
 	_place_bottom_panel(camera_panel, control_preferences.left_handed, 200.0)
 	planning_row.move_child(pause_button, 0 if control_preferences.left_handed else -1)
@@ -1099,6 +1135,7 @@ func _zoom_camera_at(factor: float, previous_center: Vector2, new_center: Vector
 	map_camera.global_position += anchor_world - _screen_to_world(new_center)
 	_limit_camera_position()
 	map_camera.force_update_scroll()
+	_refresh_route_visual_scale()
 
 
 func _zoom_camera_center(factor: float) -> void:
@@ -1112,6 +1149,7 @@ func _reset_camera() -> void:
 	map_camera.zoom = Vector2.ONE * INITIAL_CAMERA_ZOOM
 	map_camera.global_position = operative.global_position if operative.floor_id == viewed_floor else floor_registry.origin(viewed_floor)
 	map_camera.force_update_scroll()
+	_refresh_route_visual_scale()
 
 
 func _map_touch_pressed(index: int, position_on_screen: Vector2) -> void:
@@ -1557,6 +1595,20 @@ func _commit_current_route() -> void:
 		_refresh_inactive_routes()
 
 
+func _refresh_route_visual_scale() -> void:
+	if not is_instance_valid(route_line) or not is_instance_valid(map_camera):
+		return
+	var zoom := maxf(map_camera.zoom.x, 0.01)
+	route_line.width = 5.0 / zoom
+	discarded_route_line.width = 3.0 / zoom
+	waypoint_overlay.set_visual_zoom(zoom)
+	discarded_overlay.set_visual_zoom(zoom)
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		state.inactive_line.width = 2.5 / zoom
+		state.inactive_overlay.set_visual_zoom(zoom)
+
+
 func _refresh_route() -> void:
 	if not is_instance_valid(route_line):
 		return
@@ -1585,6 +1637,13 @@ func _compiled_member_route(member: TacticalOperative) -> Array[Vector2]:
 	return shared_route_graph.compile_route(member.name, state.points, state.commands, state.floor_id)
 
 
+func _refresh_pause_presentation() -> void:
+	pause_button.text = "RESUME" if is_paused else "PAUSE"
+	var tint := Color(0.98, 0.84, 0.48) if is_paused else Color(0.55, 0.92, 0.73)
+	pause_button.add_theme_color_override("font_color", tint)
+	pause_button.add_theme_color_override("font_hover_color", tint)
+
+
 func _on_pause_pressed() -> void:
 	_cancel_facing_selection()
 	if gesture_candidate:
@@ -1602,7 +1661,7 @@ func _on_pause_pressed() -> void:
 		member.set_execution_paused(is_paused)
 	var selected_state = operator_plans[operative.name]
 	route_dirty = selected_state.dirty
-	pause_button.text = "RESUME" if is_paused else "PAUSE"
+	_refresh_pause_presentation()
 	_update_status("PAUSED • PLAN ROUTES" if is_paused else "LIVE • DRAG TO MOVE")
 
 
@@ -1627,7 +1686,7 @@ func _on_route_progress(remaining: Array[Vector2], blocked: bool, member: Tactic
 		is_paused = true
 		for squad_member in operator_roster:
 			squad_member.set_execution_paused(true)
-		pause_button.text = "RESUME"
+		_refresh_pause_presentation()
 		_refresh_history_controls()
 		_update_status(str(member.name) + " BLOCKED • EDIT ROUTE")
 	elif remaining.is_empty() and member == operative and not transferred:
@@ -1758,14 +1817,40 @@ func release_go_code(code: int) -> bool:
 	return not ready.is_empty()
 
 
+func _gate_hud_state(code: int) -> Dictionary:
+	var assigned := 0
+	var waiting := 0
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		if is_paused and state.dirty:
+			# Display the pending edit instead of an executor that will be replaced.
+			for action in state.commands.values():
+				if ActionSchema.contains_gate(action, code):
+					assigned += 1
+					break
+		elif member.has_pending_gate(code):
+			assigned += 1
+			if member.waiting_code == code:
+				waiting += 1
+	return {"assigned": assigned, "waiting": waiting}
+
+
 func _refresh_gate_hud() -> void:
+	var visible_count := 0
 	for code in range(gate_buttons.size()):
-		var state := gate_state(code)
+		var state := _gate_hud_state(code)
 		var button := gate_buttons[code]
 		var label := "%s %d/%d" % [ActionSchema.CODES.substr(code, 1), state["waiting"], state["assigned"]]
 		if button.text != label:
 			button.text = label
+		button.visible = int(state["assigned"]) > 0
 		button.disabled = is_paused or int(state["waiting"]) == 0
+		if button.visible:
+			visible_count += 1
+	gate_panel.visible = visible_count > 0
+	var half_width := float(visible_count * 68 + 20) * 0.5
+	gate_panel.offset_left = -half_width
+	gate_panel.offset_right = half_width
 
 
 func _update_auto_gates() -> void:

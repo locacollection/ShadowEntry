@@ -16,6 +16,12 @@ const POINT := Color(0.83, 0.74, 1.0)
 const DISCARDED := Color(0.96, 0.30, 0.25, 0.88)
 var inactive_style := false
 var discarded_style := false
+var visual_scale := 1.0
+
+
+func set_visual_zoom(zoom: float) -> void:
+	visual_scale = 1.0 / maxf(zoom, 0.01)
+	queue_redraw()
 
 
 func set_inactive_style(enabled: bool) -> void:
@@ -51,9 +57,9 @@ func _draw() -> void:
 	# Sampling points remain hit-testable, but do not clutter the route.
 	if points.size() >= 2:
 		var endpoint := to_local(points.back())
-		var radius := 7.0 if inactive_style else 9.0
-		draw_circle(endpoint, radius + 2.0, INK, true, -1, true)
-		draw_arc(endpoint, radius, 0.0, TAU, 32, _route_color(), 2.0, true)
+		var radius := (7.0 if inactive_style else 9.0) * visual_scale
+		draw_circle(endpoint, radius + 2.0 * visual_scale, INK, true, -1, true)
+		draw_arc(endpoint, radius, 0.0, TAU, 32, _route_color(), 2.0 * visual_scale, true)
 		draw_circle(endpoint, radius * 0.55, _route_color(), true, -1, true)
 	for cmd in markers:
 		_draw_marker(cmd, false)
@@ -61,83 +67,97 @@ func _draw() -> void:
 		_draw_marker(preview, true)
 	if not selection.is_empty():
 		var selected_point: Vector2 = selection["point"]
-		draw_arc(to_local(selected_point), 15.0, 0.0, TAU, 36, LOOK, 2.5, true)
+		draw_arc(to_local(selected_point), 15.0 * visual_scale, 0.0, TAU, 36, LOOK, 2.5 * visual_scale, true)
 	if not hold_feedback.is_empty():
 		var point: Vector2 = hold_feedback["point"]
 		var center := to_local(point)
 		var amount := float(hold_feedback["progress"])
-		draw_arc(center, 18.0, 0.0, TAU, 40, INK, 5.0, true)
-		draw_arc(center, 18.0, 0.0, TAU, 40, Color(0.82, 0.85, 0.80, 0.5), 1.5, true)
+		draw_arc(center, 18.0 * visual_scale, 0.0, TAU, 40, INK, 5.0 * visual_scale, true)
+		draw_arc(center, 18.0 * visual_scale, 0.0, TAU, 40, Color(0.82, 0.85, 0.80, 0.5), 1.5 * visual_scale, true)
 		if amount > 0.0:
-			draw_arc(center, 18.0, -PI * 0.5, -PI * 0.5 + TAU * amount, 40, LOOK, 3.0, true)
+			draw_arc(center, 18.0 * visual_scale, -PI * 0.5, -PI * 0.5 + TAU * amount, 40, LOOK, 3.0 * visual_scale, true)
+
+
+func compact_glyph(cmd: Dictionary) -> String:
+	var mode := str(cmd.get("mode", ""))
+	match mode:
+		"look_direction":
+			return "H" if float(cmd.get("duration", 0.0)) > 0.0 else "L"
+		"fixed_direction":
+			return "F"
+		"look_at_point":
+			return "P"
+		"follow_movement":
+			return "M"
+		"wait_code", "wait_sync":
+			var letter := ActionSchema.CODES.substr(clampi(int(cmd.get("code", 0)), 0, 7), 1)
+			return ("S" if mode == "wait_sync" else "") + letter
+		"group_sync":
+			return ""
+	return "?"
 
 
 func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
-	var origin_world: Vector2 = cmd["origin"]
-	var target_world: Vector2 = cmd["target"]
-	var origin := to_local(origin_world)
-	var target := to_local(target_world)
+	var origin := to_local(cmd["origin"])
+	var target := to_local(cmd["target"])
 	var mode: String = cmd["mode"]
 	var color := ActionSchema.marker_color(mode)
-	var label := ActionSchema.describe(cmd, true)
-	if mode == "group_sync" and not ghost:
-		# A small linked-circle symbol, not a permanent text banner.
-		if discarded_style:
-			color = DISCARDED
-		elif inactive_style:
-			color.a = 0.5
-		draw_circle(origin, 9.0, INK, true, -1, true)
-		draw_arc(origin + Vector2(-3, 0), 4.0, 0.0, TAU, 20, color, 2.0, true)
-		draw_arc(origin + Vector2(3, 0), 4.0, 0.0, TAU, 20, color, 2.0, true)
-		var extra := int(cmd.get("action_count", 1)) - 1
-		if extra > 0:
-			draw_circle(origin + Vector2(8, -8), 3.0, color, true, -1, true)
-		return
-	if ghost:
-		color.a = 0.85
-		var name := "PIE" if mode == "look_at_point" else ("FIXED" if mode == "fixed_direction" else "LOOK")
-		label = "%s • %.1fm" % [name, float(cmd.get("distance_m", 0.0))]
-	else:
-		var owner := str(cmd.get("owner", ""))
-		label = ("%s  " % owner if not owner.is_empty() else "") + "%02d  %s" % [int(cmd.get("sequence", 1)), label]
-		var action_count := int(cmd.get("action_count", 1))
-		if action_count > 1:
-			label += "  +%d" % (action_count - 1)
 	if discarded_style:
 		color = DISCARDED
 	elif inactive_style:
 		color = color.lerp(Color(0.70, 0.79, 0.73), 0.32)
-		color.a = 0.86
+		color.a = 0.72
+	if ghost:
+		color.a = 0.9
 	var offset := target - origin
 	var direction := offset.normalized()
-	if mode != "follow_movement" and offset.length() > 1.0:
-		draw_dashed_line(origin, target, INK, 5.0, 8.0, true)
-		draw_dashed_line(origin, target, color, 1.6 if inactive_style else 2.5, 8.0, true)
+	if offset.length() > 1.0:
+		draw_dashed_line(origin, target, INK, 4.0 * visual_scale, 8.0 * visual_scale, true)
+		draw_dashed_line(origin, target, color, (1.4 if inactive_style else 2.2) * visual_scale, 8.0 * visual_scale, true)
 		if mode == "look_at_point":
-			draw_circle(target, 7.0, INK, true, -1, true)
-			draw_arc(target, 6.0, 0.0, TAU, 24, color, 2.0, true)
-			draw_line(target - Vector2(9, 0), target + Vector2(9, 0), color, 1.0, true)
-			draw_line(target - Vector2(0, 9), target + Vector2(0, 9), color, 1.0, true)
+			draw_circle(target, 7.0 * visual_scale, INK, true, -1, true)
+			draw_arc(target, 6.0 * visual_scale, 0.0, TAU, 24, color, 2.0 * visual_scale, true)
+			draw_line(target - Vector2(9, 0) * visual_scale, target + Vector2(9, 0) * visual_scale, color, visual_scale, true)
+			draw_line(target - Vector2(0, 9) * visual_scale, target + Vector2(0, 9) * visual_scale, color, visual_scale, true)
 		else:
-			var arrow := PackedVector2Array([target, target - direction.rotated(0.55) * 13.0, target - direction.rotated(-0.55) * 13.0])
+			var arrow := PackedVector2Array([target, target - direction.rotated(0.55) * 11.0 * visual_scale, target - direction.rotated(-0.55) * 11.0 * visual_scale])
 			draw_colored_polygon(arrow, color)
-	draw_circle(origin, 10.0, INK, true, -1, true)
-	draw_circle(origin, 7.5, color, true, -1, true)
-	if mode == "fixed_direction":
-		draw_circle(origin, 3.0, INK, true, -1, true)
-	elif mode == "look_at_point":
-		draw_arc(origin, 4.5, 0.0, TAU, 20, INK, 1.5, true)
-	_draw_badge_label(origin, label, color)
+	# Screen-space glyph size is stable under map zoom, independent of route data.
+	var marker_scale := visual_scale * (0.85 if inactive_style else 1.0)
+	draw_set_transform(origin, 0.0, Vector2.ONE * marker_scale)
+	draw_circle(Vector2.ZERO, 10.0, INK, true, -1, true)
+	if mode == "group_sync":
+		draw_arc(Vector2(-3, 0), 4.0, 0.0, TAU, 20, color, 2.0, true)
+		draw_arc(Vector2(3, 0), 4.0, 0.0, TAU, 20, color, 2.0, true)
+	else:
+		draw_arc(Vector2.ZERO, 8.5, 0.0, TAU, 24, color, 1.7, true)
+		var glyph := compact_glyph(cmd)
+		var font := ThemeDB.fallback_font
+		var size := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+		draw_string(font, Vector2(-size.x * 0.5, 4), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
+	var extra := int(cmd.get("action_count", 1)) - 1
+	if extra > 0:
+		var font := ThemeDB.fallback_font
+		draw_circle(Vector2(9, -9), 6.0, INK, true, -1, true)
+		draw_circle(Vector2(9, -9), 5.0, color, true, -1, true)
+		draw_string(font, Vector2(6, -6), str(extra), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, INK)
+	draw_set_transform(Vector2.ZERO)
+	# Only the active preview needs a floating label. Committed descriptions
+	# remain available from the selected operator's waypoint menu.
+	if ghost:
+		var name := "PIE" if mode == "look_at_point" else ("FIXED" if mode == "fixed_direction" else "LOOK")
+		_draw_badge_label(origin, "%s • %.1fm" % [name, float(cmd.get("distance_m", 0.0))], color)
 
 
 func _draw_badge_label(origin: Vector2, label: String, color: Color) -> void:
 	var font := ThemeDB.fallback_font
-	var size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-	var dimensions := Vector2(size.x + 12, 23)
+	var font_size := maxi(7, roundi(14.0 * visual_scale))
+	var size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var dimensions := Vector2(size.x + 12.0 * visual_scale, 23.0 * visual_scale)
 	var offsets: Array[Vector2] = [Vector2(13, -28), Vector2(13, 11), Vector2(-dimensions.x - 13, -28), Vector2(-dimensions.x - 13, 11), Vector2(-dimensions.x * 0.5, -52), Vector2(-dimensions.x * 0.5, 35)]
-	var chosen := Rect2(origin + offsets[0], dimensions)
+	var chosen := Rect2(origin + offsets[0] * visual_scale, dimensions)
 	for offset in offsets:
-		var candidate := Rect2(origin + offset, dimensions)
+		var candidate := Rect2(origin + offset * visual_scale, dimensions)
 		var overlaps := false
 		for occupied in label_boxes:
 			if occupied.grow(3).intersects(candidate):
@@ -149,4 +169,4 @@ func _draw_badge_label(origin: Vector2, label: String, color: Color) -> void:
 	label_boxes.append(chosen)
 	draw_rect(chosen, INK)
 	draw_rect(chosen, Color(color.r, color.g, color.b, 0.75), false, 1.0)
-	draw_string(font, chosen.position + Vector2(6, 16), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color)
+	draw_string(font, chosen.position + Vector2(6, 16) * visual_scale, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
