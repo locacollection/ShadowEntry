@@ -10,6 +10,8 @@ const ROOM_SIZE := WorldScale.BUILDING_METERS * WorldScale.UNITS_PER_METER
 const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
+const FurnitureProjection = preload("res://scripts/rendering/furniture_projection.gd")
+var dining_projection: FurnitureProjection
 @export var legacy_test_layout := false
 # Small furnishing zone in the previously unused lower-right corner.
 # Each visible solid shares its exact rectangle with collision.
@@ -40,6 +42,11 @@ func _ready() -> void:
 	for spec in furniture_specs():
 		_add_solid(body, spec)
 	add_child(body)
+	if not legacy_test_layout and DisplayServer.get_name() != "headless":
+		dining_projection = FurnitureProjection.new()
+		add_child(dining_projection)
+		dining_projection.projection_ready.connect(queue_redraw)
+		dining_projection.build()
 	queue_redraw()
 
 
@@ -110,5 +117,12 @@ func _draw_solids() -> void:
 			inward = Vector2(1, 1)
 		EnvironmentVisual.draw_wall(self, EnvironmentVisual.bounds_for_shape(wall), inward)
 	for spec in furniture_specs():
-		EnvironmentVisual.draw_furniture(self, spec["bounds"], spec["kind"])
+		var bounds: Rect2 = spec["bounds"]
+		var projected_texture: Texture2D = null
+		if spec["id"] == "DiningTable" and is_instance_valid(dining_projection):
+			projected_texture = dining_projection.texture()
+		if projected_texture != null:
+			draw_texture_rect(projected_texture, bounds, false)
+		else:
+			EnvironmentVisual.draw_furniture(self, bounds, spec["kind"])
 	EnvironmentVisual.draw_stairs(self, Vector2(310, -180), floor_id == &"ground")

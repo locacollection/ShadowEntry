@@ -1547,6 +1547,19 @@ func _run() -> void:
 	var rug_end := decorated_origin + Vector2(350, 165)
 	_check(game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, rug_start, rug_end).distance_to(rug_end) < 0.1, "Decorative rug remains walkable")
 	game.free()
+	# G4.6: real imported mesh and deterministic fit, without GPU allocation.
+	var projection_api = load("res://scripts/rendering/furniture_projection.gd")
+	var imported_table = projection_api.MODEL.instantiate()
+	var table_meshes: Array[Node] = imported_table.find_children("*", "MeshInstance3D", true, false)
+	if imported_table is MeshInstance3D:
+		table_meshes.push_front(imported_table)
+	_check(table_meshes.size() == 1, "Licensed dining table imports as a single mesh")
+	if table_meshes.size() == 1:
+		var table_bounds: AABB = (table_meshes[0] as MeshInstance3D).get_aabb()
+		var scaled_bounds: Vector3 = table_bounds.size * projection_api.fit_scale(table_bounds)
+		_check(table_bounds.has_volume() and scaled_bounds.is_equal_approx(projection_api.TARGET_SIZE), "Imported mesh fits normalized footprint")
+	imported_table.free()
+	_check(projection_api.RESOLUTION == Vector2i(192, 128), "Static furniture rendering has bounded texture resolution")
 	# G4.4: default map uses real openings on both floors, not the fixture.
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
