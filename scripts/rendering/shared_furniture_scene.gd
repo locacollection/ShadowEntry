@@ -16,6 +16,8 @@ var last_origin := Vector2(INF, INF)
 var last_height := -1.0
 var mesh_cache: Dictionary = {}
 var materials: Dictionary = {}
+# Render-only volumes derived from the same original mesh parts.
+var depth_boxes: Array[AABB] = []
 
 func build(specs: Array) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
@@ -52,15 +54,29 @@ func build(specs: Array) -> void:
 	fill.light_color = Color("#c4d4df")
 	fill.light_energy = 0.22
 	world.add_child(fill)
+	build_geometry(world, specs)
+
+
+# This also runs in headless geometry tests, without creating a viewport.
+func build_geometry(parent: Node3D, specs: Array) -> void:
 	_build_materials()
 	for spec in specs:
 		var bounds: Rect2 = spec["bounds"]
 		var mount := Node3D.new()
 		mount.name = String(spec["id"])
-		world.add_child(mount)
+		parent.add_child(mount)
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		mount.position = Vector3(center.x, 0.0, center.y)
 		_build_prop(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
+	depth_boxes.clear()
+	# Mesh part AABBs retain the real vertical intervals: table tops, legs,
+	# chair backs, cushions and accessories, rather than one solid prop prism.
+	for child in parent.find_children("*", "MeshInstance3D", true, false):
+		var part := child as MeshInstance3D
+		var bounds: AABB = part.global_transform * part.get_aabb()
+		if bounds.has_volume():
+			depth_boxes.append(bounds)
+
 
 func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wall_height: float, height_ratio: float) -> bool:
 	if not is_instance_valid(camera) or screen_rect.size.x <= 0.0 or screen_rect.size.y <= 0.0:
