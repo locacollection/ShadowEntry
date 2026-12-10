@@ -1163,6 +1163,34 @@ func _run() -> void:
 	game._undo_plan()
 	game._undo_plan()
 
+	# Pending join integrity: inserting a collinear action point is not a split.
+	var mid_action_point: Vector2 = join_point.lerp(shared_target, 0.5)
+	_check(game._apply_at_anchor(mid_action_point, false, "fixed_direction", Vector2.UP), "Insert personal action along shared geometry")
+	_check(game.pending_group_links.has(join_code), "Equivalent geometry retains join despite extra sampled vertex")
+	game._undo_plan()
+	# A replacement after the join can retain the old gate index but no longer
+	# represents a shared suffix. Both stale markers must disappear atomically.
+	_check(game.set_waypoint_facing(follower_index, "fixed_direction", Vector2.UP), "Personal action queued at join")
+	var before_split: Dictionary = game.get_operator_plan(shared_other.name)
+	var split_points: Array[Vector2] = game.planned_route.slice(0, follower_index + 1)
+	split_points.append(join_point + Vector2(0, 45))
+	split_points.append(shared_target)
+	game.planned_route = split_points
+	game._commit_current_route()
+	_check(not game.pending_group_links.has(join_code) and not game.get_operator_plan(actor.name)["commands"].has(leader_index), "Divergent geometry with same endpoint removes stale leader join")
+	_check(game.waypoint_facing[follower_index]["mode"] == "fixed_direction", "Disconnect preserves queued personal action")
+	game._undo_plan()
+	_check(game.get_operator_plan(shared_other.name) == before_split and game.pending_group_links.has(join_code), "Undo restores join topology and personal actions")
+	game._undo_plan()
+	# Clear just one selected member; partner route remains, its stale gate is removed.
+	game._toggle_group_edit()
+	game._reset_plans()
+	_check(not game.pending_group_links.has(join_code) and game.get_operator_plan(actor.name)["points"] == joined_a["points"] and not game.get_operator_plan(actor.name)["commands"].has(leader_index), "Scoped reset cleans partner synchronization without deleting geometry")
+	game._undo_plan()
+	_check(game.pending_group_links.has(join_code), "Undo scoped reset restores both connected plans")
+	game.clear_group_selection()
+	game.set_group_route_mode(true)
+
 	game._undo_plan()
 	_check(game.get_operator_plan(actor.name) == shared_a and game.get_operator_plan(shared_other.name)["points"].size() <= 1, "Undo removes only follower route")
 	var far_target := shared_other.global_position + Vector2(100, 0)

@@ -47,14 +47,7 @@ func set_display(route: Array[Vector2], commands: Array[Dictionary], ghost: Dict
 
 func _draw() -> void:
 	label_boxes.clear()
-	# Each sampled route vertex has a quiet marker; command points have larger badges.
-	for node in node_hud:
-		if inactive_style or node["endpoint"] or not str(node["mode"]).is_empty():
-			continue
-		var origin: Vector2 = node["origin"]
-		var pos := to_local(origin)
-		draw_circle(pos, 3.1, INK, true, -1, true)
-		draw_circle(pos, 1.9, ROUTE_COLOR, true, -1, true)
+	# Sampling points remain hit-testable, but do not clutter the route.
 	if points.size() >= 2:
 		var endpoint := to_local(points.back())
 		var radius := 7.0 if inactive_style else 9.0
@@ -103,6 +96,19 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 		"wait_code", "wait_sync":
 			color = Color(0.65, 0.83, 1.0)
 			label = ("SYNC " if mode == "wait_sync" else "WAIT ") + "ABCDEFGH".substr(clampi(int(cmd.get("code", 0)), 0, 7), 1)
+	if mode == "group_sync" and not ghost:
+		# A small linked-circle symbol, not a permanent text banner.
+		if discarded_style:
+			color = DISCARDED
+		elif inactive_style:
+			color.a = 0.5
+		draw_circle(origin, 9.0, INK, true, -1, true)
+		draw_arc(origin + Vector2(-3, 0), 4.0, 0.0, TAU, 20, color, 2.0, true)
+		draw_arc(origin + Vector2(3, 0), 4.0, 0.0, TAU, 20, color, 2.0, true)
+		var extra := int(cmd.get("action_count", 1)) - 1
+		if extra > 0:
+			draw_circle(origin + Vector2(8, -8), 3.0, color, true, -1, true)
+		return
 	if ghost:
 		color.a = 0.85
 		var name := "PIE" if mode == "look_at_point" else ("FIXED" if mode == "fixed_direction" else "LOOK")

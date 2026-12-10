@@ -68,6 +68,8 @@ var gesture_selected_other := false
 var gesture_multi_member: StringName = &""
 var group_join: Dictionary = {}
 var next_group_sync_id := 8
+const GroupRouteLinks = preload("res://scripts/tactical/group_route_links.gd")
+var pending_group_links: Dictionary = {}
 var group_route_button: Button
 var group_panel: PanelContainer
 var group_mode_button: Button
@@ -480,6 +482,7 @@ func _commit_group_join() -> void:
 	route_dirty = true
 	operative.set_planned_route(planned_route)
 	_store_selected_plan()
+	_reconcile_pending_group_links()
 	_refresh_route()
 	_refresh_inactive_routes()
 
@@ -1695,16 +1698,40 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 	_cancel_route_gesture()
 
 
+func _reconcile_pending_group_links() -> void:
+	# Do not infer membership from matching destinations or path crossings.
+	var plans: Dictionary = {}
+	var protected_ids: Array[int] = []
+	for member in operator_roster:
+		var state = operator_plans[member.name]
+		plans[member.name] = {"points": state.points, "commands": state.commands, "floor_id": state.floor_id}
+		if member.waiting_code >= 8 and not state.dirty:
+			protected_ids.append(member.waiting_code)
+	var result := GroupRouteLinks.reconcile(plans, protected_ids)
+	pending_group_links = result["links"]
+	for id in result["updates"]:
+		var state = operator_plans[id]
+		state.capture(state.points, result["updates"][id], true)
+	var selected_state = operator_plans[operative.name]
+	waypoint_facing = selected_state.commands.duplicate(true)
+	route_dirty = selected_state.dirty
+
+
 func _commit_current_route() -> void:
 	if is_paused:
 		_record_plan_history()
 	route_dirty = true
 	operative.set_planned_route(planned_route)
+	_store_selected_plan()
+	if is_paused:
+		_reconcile_pending_group_links()
 	if not is_paused:
 		operative.assign_route(planned_route, waypoint_facing, operative.route_executing)
 		route_dirty = false
 	_store_selected_plan()
 	_refresh_route()
+	if is_paused:
+		_refresh_inactive_routes()
 
 
 func _refresh_route() -> void:
@@ -1813,6 +1840,8 @@ func _undo_plan() -> void:
 		state.capture(restored, old["commands"], true)
 		member.set_planned_route(restored)
 	_reload_selected_plan()
+	_reconcile_pending_group_links()
+	_reload_selected_plan()
 	_refresh_history_controls()
 	_update_status("PLAN EDIT UNDONE")
 
@@ -1830,6 +1859,8 @@ func _reset_plans() -> void:
 		var stopped: Array[Vector2] = [member.global_position]
 		state.capture(stopped, {}, true)
 		member.set_planned_route(stopped)
+	_reload_selected_plan()
+	_reconcile_pending_group_links()
 	_reload_selected_plan()
 	_refresh_history_controls()
 	_update_status("SELECTED PLANS CLEARED • UNDO AVAILABLE" if group_edit_mode else "ALL PENDING PLANS CLEARED • UNDO AVAILABLE")
