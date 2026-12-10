@@ -79,6 +79,123 @@ var look_hold_total := 0.0
 var look_arrived := false
 
 
+# Render-only wall depth mask. Body and ground indicators remain independent
+# canvases; neither can paint through the projected solid wall silhouette.
+const OCCLUSION_RECT_LIMIT := 64
+const WALL_OCCLUSION_CODE := """
+shader_type canvas_item;
+uniform int wall_count = 0;
+uniform vec4 wall_rects[64];
+uniform vec2 optical_origin = vec2(0.0);
+uniform float wall_height_ratio = 0.0;
+varying vec2 world_point;
+
+void vertex() {
+	world_point = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+}
+
+bool hit_wall(vec2 ray, vec4 box) {
+	// Ray parameter 1 is the ground plane. The cutaway top is 1-h.
+	// Intersect the visible ray interval with the actual wall prism footprint.
+	float lo = 1.0 - wall_height_ratio;
+	float hi = 1.0;
+	if (abs(ray.x) < 0.00001) {
+		if (optical_origin.x < box.x || optical_origin.x > box.z) {
+			return false;
+		}
+	} else {
+		float x0 = (box.x - optical_origin.x) / ray.x;
+		float x1 = (box.z - optical_origin.x) / ray.x;
+		lo = max(lo, min(x0, x1));
+		hi = min(hi, max(x0, x1));
+	}
+	if (abs(ray.y) < 0.00001) {
+		if (optical_origin.y < box.y || optical_origin.y > box.w) {
+			return false;
+		}
+	} else {
+		float y0 = (box.y - optical_origin.y) / ray.y;
+		float y1 = (box.w - optical_origin.y) / ray.y;
+		lo = max(lo, min(y0, y1));
+		hi = min(hi, max(y0, y1));
+	}
+	return lo <= hi;
+}
+
+void fragment() {
+	if (wall_count > 0 && wall_height_ratio > 0.0 && COLOR.a > 0.001) {
+		vec2 ray = world_point - optical_origin;
+		for (int i = 0; i < 64; i++) {
+			if (i >= wall_count) {
+				break;
+			}
+			if (hit_wall(ray, wall_rects[i])) {
+				discard;
+			}
+		}
+	}
+}
+"""
+static var shared_wall_shader: Shader
+var visual_floors: Dictionary = {}
+var body_visual: Node2D
+var wall_mask_material: ShaderMaterial
+var last_occlusion_boxes := PackedVector4Array()
+var last_occlusion_count := -1
+
+
+func _ready() -> void:
+	body_visual = Node2D.new()
+	body_visual.name = "OperatorBodyVisual"
+	add_child(body_visual)
+	body_visual.draw.connect(draw_style_body)
+	# Legacy regression fixtures may instantiate operators without a floor.
+	if visual_floors.is_empty():
+		return
+	if shared_wall_shader == null:
+		shared_wall_shader = Shader.new()
+		shared_wall_shader.code = WALL_OCCLUSION_CODE
+	wall_mask_material = ShaderMaterial.new()
+	wall_mask_material.shader = shared_wall_shader
+	material = wall_mask_material
+	body_visual.material = wall_mask_material
+
+
+func _process(_delta: float) -> void:
+	if not is_visible_in_tree() or not is_instance_valid(wall_mask_material):
+		return
+	var camera := get_viewport().get_camera_2d()
+	var floor_node: TacticalFloor = visual_floors.get(floor_id) as TacticalFloor
+	if not is_instance_valid(camera) or not is_instance_valid(floor_node):
+		wall_mask_material.set_shader_parameter("wall_count", 0)
+		last_occlusion_count = -1
+		return
+	var viewport_size := get_viewport_rect().size
+	var optical_origin := TacticalFloor.perspective_camera_origin(camera, viewport_size)
+	var ratio := TacticalFloor.perspective_height_ratio(camera.zoom.y, viewport_size.y)
+	var factor := 1.0 / (1.0 - ratio)
+	# Broad-phase against the projected silhouette. Include the facing fan
+	# and focus labels; distant route editing remains on its own UI layer.
+	var near_actor := Rect2(global_position - Vector2.ONE * 145.0, Vector2.ONE * 290.0)
+	var boxes := PackedVector4Array()
+	for rect in floor_node.wall_occlusion_rects():
+		var top := Rect2(TacticalFloor.project_wall_top(rect.position, optical_origin, factor), rect.size * factor)
+		if not rect.merge(top).intersects(near_actor):
+			continue
+		boxes.append(Vector4(rect.position.x, rect.position.y, rect.end.x, rect.end.y))
+		if boxes.size() == OCCLUSION_RECT_LIMIT:
+			break
+	var count := boxes.size()
+	boxes.resize(OCCLUSION_RECT_LIMIT)
+	if boxes != last_occlusion_boxes or count != last_occlusion_count:
+		wall_mask_material.set_shader_parameter("wall_rects", boxes)
+		wall_mask_material.set_shader_parameter("wall_count", count)
+		last_occlusion_boxes = boxes
+		last_occlusion_count = count
+	wall_mask_material.set_shader_parameter("optical_origin", optical_origin)
+	wall_mask_material.set_shader_parameter("wall_height_ratio", ratio)
+
+
 func _clear_spacing_stall() -> void:
 	spacing_blocker = &""
 	spacing_stall_seconds = 0.0
@@ -95,6 +212,8 @@ func set_detailed_characters(enabled: bool) -> void:
 		character_rig.queue_free()
 		character_rig = null
 	queue_redraw()
+	if is_instance_valid(body_visual):
+		body_visual.queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
@@ -107,6 +226,8 @@ func _physics_process(delta: float) -> void:
 		character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree(), compact_pose.amount)
 	if is_visible_in_tree():
 		queue_redraw()
+		if is_instance_valid(body_visual):
+			body_visual.queue_redraw()
 
 
 func _step_simulation(delta: float) -> void:
@@ -633,7 +754,8 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, CharacterVisual.SELECTION_RADIUS, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
 	if group_selected:
 		draw_arc(Vector2.ZERO, CharacterVisual.GROUP_RADIUS, 0.0, TAU, 40, Color(0.59, 0.76, 1.0, 0.85), 1.8, true)
-	draw_style_body()
+	if not is_instance_valid(body_visual):
+		draw_style_body()
 	if not active_focus.is_empty():
 		_draw_active_focus(active_focus)
 	if waiting_code >= 0:
@@ -646,10 +768,11 @@ func _draw() -> void:
 
 
 func draw_style_body() -> void:
+	var canvas: Node2D = body_visual if is_instance_valid(body_visual) else self
 	if detailed_characters and is_instance_valid(character_rig):
 		var texture := character_rig.texture()
 		if texture != null:
-			CharacterVisual.draw_shadow(self)
-			draw_texture_rect(texture, Rect2(Vector2.ONE * -CharacterVisual.DETAILED_SIZE * 0.5, Vector2.ONE * CharacterVisual.DETAILED_SIZE), false)
+			CharacterVisual.draw_shadow(canvas)
+			canvas.draw_texture_rect(texture, Rect2(Vector2.ONE * -CharacterVisual.DETAILED_SIZE * 0.5, Vector2.ONE * CharacterVisual.DETAILED_SIZE), false)
 			return
-	CharacterVisual.draw_body(self, facing_direction, facing_direction, character_gait, compact_pose.amount)
+	CharacterVisual.draw_body(canvas, facing_direction, facing_direction, character_gait, compact_pose.amount)
