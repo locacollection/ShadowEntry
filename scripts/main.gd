@@ -32,6 +32,7 @@ var camera_panel: PanelContainer
 var planning_row: HBoxContainer
 var mission_timer: Label
 const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
+const ActionStack = preload("res://scripts/tactical/action_stack.gd")
 var gate_buttons: Array[Button] = []
 var gate_choice: OptionButton
 var mission_elapsed := 0.0
@@ -437,15 +438,7 @@ func _find_group_join(path: Array[Vector2], pointer_world: Vector2, radius: floa
 
 
 func _group_sync_command(code: int, existing: Dictionary) -> Dictionary:
-	var command := {"mode": "group_sync", "value": Vector2(code, 0), "duration": 0.0}
-	if not existing.is_empty():
-		var first := existing.duplicate(true)
-		var queued: Array = first.get("queued", [])
-		first.erase("queued")
-		var actions: Array = [first]
-		actions.append_array(queued)
-		command["queued"] = actions
-	return command
+	return ActionStack.group_join(code, existing)
 
 
 func _commit_group_join() -> void:
@@ -688,10 +681,10 @@ func _build_hud() -> void:
 	for code in range(8):
 		gate_choice.add_item("SYNC " + ActionSchema.CODES.substr(code, 1))
 	context_menu.add_child(gate_choice)
-	_radial_button("LOOK DIRECTION", _choose_context_command.bind("look_direction"), Vector2(103, 9), Vector2(124, 48))
-	_radial_button("FIXED FACING", _choose_context_command.bind("fixed_direction"), Vector2(215, 75), Vector2(113, 48))
-	_radial_button("SLICE THE PIE", _choose_context_command.bind("look_at_point"), Vector2(210, 184), Vector2(118, 48))
-	_radial_button("FOLLOW MOVE", _choose_context_command.bind("follow_movement"), Vector2(104, 243), Vector2(122, 48))
+	_radial_button(ActionSchema.label_for("look_direction"), _choose_context_command.bind("look_direction"), Vector2(103, 9), Vector2(124, 48))
+	_radial_button(ActionSchema.label_for("fixed_direction"), _choose_context_command.bind("fixed_direction"), Vector2(215, 75), Vector2(113, 48))
+	_radial_button(ActionSchema.label_for("look_at_point"), _choose_context_command.bind("look_at_point"), Vector2(210, 184), Vector2(118, 48))
+	_radial_button(ActionSchema.label_for("follow_movement"), _choose_context_command.bind("follow_movement"), Vector2(104, 243), Vector2(122, 48))
 	remove_action_button = _radial_button("REMOVE ACTION", _remove_context_command, Vector2(2, 184), Vector2(120, 48))
 	_radial_button("CLOSE", _cancel_facing_selection, Vector2(2, 75), Vector2(100, 48))
 	context_title = _radial_label("WAYPOINT", Vector2(101, 77), Vector2(128, 25), 16)
@@ -1812,10 +1805,7 @@ func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: flo
 	if action.is_empty():
 		return false
 	var existing: Dictionary = waypoint_facing.get(index, {})
-	if existing.get("mode", "") == "group_sync":
-		# The rendezvous is structural; individual actions execute after it.
-		action = _group_sync_command(int(existing["value"].x), action)
-	waypoint_facing[index] = action
+	waypoint_facing[index] = ActionStack.replace_personal(existing, action)
 	_commit_current_route()
 	_refresh_waypoint_overlay()
 	return true
@@ -1830,11 +1820,7 @@ func append_waypoint_action(index: int, mode: String, value: Vector2, duration: 
 	var action := _make_waypoint_action(mode, value, duration)
 	if action.is_empty():
 		return false
-	var stack: Dictionary = existing.duplicate(true)
-	var queue: Array = stack.get("queued", [])
-	queue.append(action)
-	stack["queued"] = queue
-	waypoint_facing[index] = stack
+	waypoint_facing[index] = ActionStack.append_action(existing, action)
 	_commit_current_route()
 	_refresh_waypoint_overlay()
 	return true
@@ -1865,27 +1851,13 @@ func _update_context_details(anchor: Dictionary) -> void:
 	context_title.text = str(operative.name)
 	context_title.tooltip_text = "OPERATOR" if anchor["actor"] else ("NEW POINT" if anchor["insert"] else "POINT %02d" % index)
 	var existing: Dictionary = waypoint_facing.get(index, {}) if not anchor["insert"] else {}
-	remove_action_button.disabled = existing.is_empty() or (existing.get("mode", "") == "group_sync" and existing.get("queued", []).is_empty())
+	remove_action_button.disabled = not ActionStack.can_remove_personal(existing)
 	queue_action_button.disabled = not _can_append_action(existing)
 	var queued: Array = existing.get("queued", [])
 	var chosen_duration := default_look_duration
-	if existing.is_empty():
-		context_detail.text = "NO ACTION"
-	else:
-		match str(existing["mode"]):
-			"look_direction":
-				chosen_duration = float(existing.get("duration", default_look_duration))
-				context_detail.text = "LOOK • MOVE" if chosen_duration == 0.0 else "HOLD %.2fs" % chosen_duration
-			"fixed_direction":
-				context_detail.text = "FIXED FACING"
-			"look_at_point":
-				context_detail.text = "SLICE THE PIE"
-			"group_sync":
-				context_detail.text = "GROUP JOIN • AUTO WAIT"
-			"wait_code", "wait_sync":
-				context_detail.text = ("SYNC " if existing["mode"] == "wait_sync" else "WAIT ") + ActionSchema.CODES.substr(int(existing["value"].x), 1)
-			_:
-				context_detail.text = "FOLLOW MOVE"
+	context_detail.text = ActionSchema.describe(existing, false, default_look_duration)
+	if existing.get("mode", "") == "look_direction":
+		chosen_duration = float(existing.get("duration", default_look_duration))
 	if not queued.is_empty():
 		context_detail.text = "%d ACTIONS" % (queued.size() + 1)
 	var nearest := 0
@@ -1927,12 +1899,13 @@ func remove_waypoint_command(index: int) -> bool:
 	if index < 0 or index >= planned_route.size() or not waypoint_facing.has(index):
 		return false
 	var existing: Dictionary = waypoint_facing[index]
-	if existing.get("mode", "") == "group_sync":
-		if existing.get("queued", []).is_empty():
-			return false
-		waypoint_facing[index] = _group_sync_command(int(existing["value"].x), {})
-	else:
+	if not ActionStack.can_remove_personal(existing):
+		return false
+	var remaining := ActionStack.remove_personal(existing)
+	if remaining.is_empty():
 		waypoint_facing.erase(index)
+	else:
+		waypoint_facing[index] = remaining
 	_commit_current_route()
 	_refresh_waypoint_overlay()
 	return true
@@ -1975,7 +1948,8 @@ func _apply_at_anchor(point: Vector2, actor_anchor: bool, mode: String, value: V
 	var index: int = anchor["index"]
 	if append_action:
 		return not anchor["insert"] and append_waypoint_action(index, mode, value, duration)
-	if mode in ["look_direction", "fixed_direction"] and value.length_squared() < 0.000001:
+	# Validate before inserting geometry or shifting action indices.
+	if _make_waypoint_action(mode, value, duration).is_empty():
 		return false
 	if planned_route.is_empty():
 		planned_route.append(operative.global_position)
@@ -2015,11 +1989,7 @@ func _markers_for_plan(route: Array[Vector2], actions: Dictionary, owner: String
 		var cmd: Dictionary = actions[key]
 		var value: Vector2 = cmd["value"]
 		var mode := str(cmd["mode"])
-		var target := origin
-		if mode == "look_at_point":
-			target = value
-		elif mode != "follow_movement" and not ActionSchema.is_gate(mode):
-			target = origin + value.normalized() * 70.0
+		var target := ActionSchema.marker_target(mode, origin, value)
 		markers.append({"index": index, "display_index": index, "sequence": markers.size() + 1, "origin": origin, "target": target, "mode": mode, "duration": float(cmd.get("duration", default_look_duration)), "code": int(value.x) if ActionSchema.is_gate(mode) else -1, "action_count": 1 + cmd.get("queued", []).size(), "owner": owner})
 	return markers
 

@@ -1,4 +1,5 @@
 extends RefCounted
+const ActionStack = preload("res://scripts/tactical/action_stack.gd")
 # Pending join topology. Geometry remains operator-owned for this migration.
 # A matching private ID is necessary but not sufficient for a valid join.
 const EPSILON := 0.1
@@ -44,15 +45,11 @@ static func _same_geometry(a: Dictionary, b: Dictionary) -> bool:
 
 
 static func _remove_group_command(commands: Dictionary, index: int) -> void:
-	var action: Dictionary = commands[index]
-	var queued: Array = action.get("queued", []).duplicate(true)
-	if queued.is_empty():
+	var remaining := ActionStack.detach_group(commands[index])
+	if remaining.is_empty():
 		commands.erase(index)
-		return
-	var next: Dictionary = queued.pop_front()
-	if not queued.is_empty():
-		next["queued"] = queued
-	commands[index] = next
+	else:
+		commands[index] = remaining
 
 
 # Input is a snapshot: no mutation of plans until the caller commits all edits.
