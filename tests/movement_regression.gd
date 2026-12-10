@@ -1666,6 +1666,18 @@ func _run() -> void:
 	_check(lighting_api.INDOOR != lighting_api.OUTDOOR, "G6.1 separate indoor and outdoor ambient profiles")
 	shared_furniture.free()
 	model_root.free()
+	# C0.1: campaign metadata and building plan share the current layout.
+	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
+	var building_api = load("res://scripts/world/building_plan.gd")
+	var campaign_context: Dictionary = campaign_api.initial_context()
+	var campaign_plan: Dictionary = campaign_context["building"]
+	var campaign_errors: PackedStringArray = building_api.validate(campaign_plan)
+	_check(campaign_errors.is_empty() and campaign_plan["floors"].size() == 2, "C0.1 existing two-floor building plan validates")
+	_check(campaign_api.can_launch("training_01", []) and not campaign_api.can_launch("training_02", ["training_01"]) and not campaign_api.can_launch("unknown", []), "C0.1 unavailable and unknown missions cannot launch")
+	var broken_plan: Dictionary = campaign_plan.duplicate(true)
+	broken_plan["floors"][0]["deployment"] = [Vector2(-250, 120)]
+	var blocked_errors: PackedStringArray = building_api.validate(broken_plan)
+	_check(not blocked_errors.is_empty(), "C0.1 plan rejects blocked deployment")
 	# G4.4: default map uses real openings on both floors, not the fixture.
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
