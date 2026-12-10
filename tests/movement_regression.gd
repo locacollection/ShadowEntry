@@ -1503,7 +1503,7 @@ func _run() -> void:
 	_check(game.control_preferences.detailed_characters and actor.detailed_characters and actor.get_node("CollisionShape2D") == body_shape, "Detailed option leaves collision and executor untouched")
 	# The graphical viewport is intentionally not allocated under headless CI.
 	var rig_api = load("res://scripts/rendering/character_rig.gd")
-	_check(rig_api.RESOLUTION == Vector2i(192, 192), "Detailed renderer uses bounded viewport resolution")
+	_check(rig_api.RESOLUTION == Vector2i(320, 320), "Detailed renderer uses bounded viewport resolution")
 	_check(absf(rig_api.CAMERA_POSITION.z - rig_api.CAMERA_TARGET.z) / (rig_api.CAMERA_POSITION.y - rig_api.CAMERA_TARGET.y) < 0.15, "Detailed operator camera uses near-vertical projection")
 	# G3: rendered wall geometry and furniture use their actual collision bounds.
 	var environment_api = load("res://scripts/rendering/environment_visual.gd")
