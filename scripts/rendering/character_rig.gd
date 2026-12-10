@@ -24,6 +24,11 @@ var right_leg: Node3D
 var last_pose: Array = []
 var materials: Dictionary = {}
 var arm_joints: Array[Dictionary] = []
+var leg_joints: Array[Dictionary] = []
+const THIGH_LENGTH := 0.425
+const SHIN_LENGTH := 0.405
+const HIP_HEIGHT := 0.89
+const ANKLE_HEIGHT := 0.11
 const DEPTH_BOX_LIMIT := 96
 const BODY_DEPTH_CODE := """
 shader_type spatial;
@@ -170,17 +175,50 @@ func _pivot(parent: Node3D, name_value: String, at: Vector3) -> Node3D:
 	return n
 
 
+# Solve a two-segment leg in the actor's local frame. Hip stays attached
+# to pelvis; the ankle follows actual movement, not the planned route.
+static func solve_leg(hip: Vector3, desired_ankle: Vector3) -> Dictionary:
+	var delta := desired_ankle - hip
+	var distance := clampf(delta.length(), absf(THIGH_LENGTH - SHIN_LENGTH) + 0.001, THIGH_LENGTH + SHIN_LENGTH - 0.001)
+	var axis := delta.normalized() if delta.length_squared() > 0.000001 else Vector3.DOWN
+	var bend := Vector3.RIGHT - axis * axis.dot(Vector3.RIGHT)
+	if bend.length_squared() < 0.000001:
+		bend = Vector3.BACK - axis * axis.dot(Vector3.BACK)
+	bend = bend.normalized()
+	var along := (THIGH_LENGTH * THIGH_LENGTH - SHIN_LENGTH * SHIN_LENGTH + distance * distance) / (2.0 * distance)
+	var out := sqrt(maxf(0.0, THIGH_LENGTH * THIGH_LENGTH - along * along))
+	return {"knee": hip + axis * along + bend * out, "ankle": hip + axis * distance}
+
 func _leg(parent: Node3D, side: float, color: Color, boots: Color) -> Node3D:
 	var leg := _pivot(parent, "LeftLeg" if side < 0.0 else "RightLeg", Vector3(0.0, 0.0, side * 0.115))
-	_part(leg, "Thigh", Vector3(0.0, 0.69, 0.0), Vector3(0.195, 0.38, 0.17), color, true)
-	_part(leg, "Shin", Vector3(0.01, 0.36, 0.0), Vector3(0.155, 0.42, 0.145), color, true)
-	_part(leg, "KneePanel", Vector3(0.075, 0.48, 0.0), Vector3(0.075, 0.14, 0.16), boots, true)
-	_part(leg, "Boot", Vector3(0.055, 0.10, 0.0), Vector3(0.31, 0.20, 0.18), boots, true)
-	_part(leg, "Sole", Vector3(0.055, 0.035, 0.0), Vector3(0.30, 0.055, 0.18), Color("#151c22"))
-	# Narrow seams and boot ankle cuff break up the uniform silhouette.
-	_part(leg, "TrouserSeam", Vector3(0.012, 0.68, side * 0.083), Vector3(0.025, 0.23, 0.009), Color("#48535b"), true)
-	_part(leg, "AnkleCuff", Vector3(0.015, 0.20, 0), Vector3(0.16, 0.055, 0.15), color, true)
+	var hip := _pivot(leg, "HipJoint", Vector3(0, HIP_HEIGHT, 0))
+	var knee := _pivot(leg, "KneeJoint", Vector3(0, HIP_HEIGHT - THIGH_LENGTH, 0))
+	var foot := _pivot(leg, "AnkleJoint", Vector3(0, ANKLE_HEIGHT, 0))
+	_part(hip, "Thigh", Vector3(0, -THIGH_LENGTH * 0.5, 0), Vector3(0.188, THIGH_LENGTH + 0.045, 0.17), color, true)
+	_part(hip, "TrouserSeam", Vector3(0.008, -THIGH_LENGTH * 0.47, side * 0.082), Vector3(0.025, 0.24, 0.009), Color("#48535b"), true)
+	_part(knee, "Shin", Vector3(0, -SHIN_LENGTH * 0.48, 0), Vector3(0.148, SHIN_LENGTH + 0.035, 0.145), color, true)
+	_part(knee, "KneePanel", Vector3(0.074, -0.02, 0), Vector3(0.072, 0.13, 0.15), boots, true)
+	_part(foot, "Boot", Vector3(0.055, -0.01, 0), Vector3(0.29, 0.18, 0.17), boots, true)
+	_part(foot, "Sole", Vector3(0.055, -0.083, 0), Vector3(0.28, 0.05, 0.17), Color("#151c22"))
+	_part(foot, "AnkleCuff", Vector3(0.01, 0.085, 0), Vector3(0.145, 0.075, 0.145), color, true)
+	leg_joints.append({"hip": hip, "knee": knee, "foot": foot, "side": side})
 	return leg
+
+func _pose_leg(joint: Dictionary, offset: Vector2, lift: float, bob: float, compact: float) -> void:
+	var hip: Node3D = joint["hip"]
+	var knee: Node3D = joint["knee"]
+	var foot: Node3D = joint["foot"]
+	var step := offset * (1.0 - compact * 0.4)
+	var hip_point := Vector3(0, HIP_HEIGHT + bob, 0)
+	var ankle_target := Vector3(step.x, ANKLE_HEIGHT + lift, step.y)
+	var solved := solve_leg(hip_point, ankle_target)
+	var knee_point: Vector3 = solved["knee"]
+	var ankle_point: Vector3 = solved["ankle"]
+	hip.position = hip_point
+	knee.position = knee_point
+	foot.position = ankle_point
+	hip.quaternion = Quaternion(Vector3.DOWN, (knee_point - hip_point).normalized())
+	knee.quaternion = Quaternion(Vector3.DOWN, (ankle_point - knee_point).normalized())
 
 
 func build() -> void:
@@ -269,6 +307,8 @@ func build() -> void:
 		var z := float(side)
 		_part(upper, "PackWebbing", Vector3(-0.30, 1.28, z * 0.085), Vector3(0.02, 0.22, 0.035), dark, true)
 		_part(upper, "BeltPouch", Vector3(-0.04, 0.94, z * 0.22), Vector3(0.13, 0.13, 0.085), armor, true)
+	for joint in leg_joints:
+		_pose_leg(joint, Vector2.ZERO, 0.0, 0.0, 0.0)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -336,8 +376,11 @@ func update_pose(facing: Vector2, gait, visible_on_floor: bool, compact: float =
 	upper.rotation.y = yaw
 	lower.rotation.y = yaw
 	upper.position.y = bob_value
-	left_leg.position = Vector3(offset_l.x * (1.0 - compact * 0.4), lift_l, -0.115 + offset_l.y * (1.0 - compact * 0.4))
-	right_leg.position = Vector3(offset_r.x * (1.0 - compact * 0.4), lift_r, 0.115 + offset_r.y * (1.0 - compact * 0.4))
+	# Small visual torso lean, never applied to the physics body.
+	upper.rotation.z = -0.025 * gait.blend * cos(gait.phase)
+	for joint in leg_joints:
+		var left: bool = float(joint["side"]) < 0.0
+		_pose_leg(joint, offset_l if left else offset_r, lift_l if left else lift_r, bob_value, compact)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
