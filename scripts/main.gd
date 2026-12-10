@@ -3,6 +3,9 @@ extends Node2D
 const OPERATIVE_SCENE: PackedScene = preload("res://scenes/actors/operative.tscn")
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
+const CampaignCatalog = preload("res://scripts/campaign/campaign_catalog.gd")
+const BuildingPlanData = preload("res://scripts/world/building_plan.gd")
+var mission_context: Dictionary = {}
 const ROUTE_ANCHOR_RADIUS := 38.0
 const DRAG_START_THRESHOLD := 12.0
 const WAYPOINT_SPACING := 12.0
@@ -167,6 +170,7 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		control_preferences.load_saved()
 	if not legacy_test_map:
+		mission_context = CampaignCatalog.initial_context()
 		route_validator = RouteValidator.new(WorldScale.OPERATOR_BODY_RADIUS)
 	floor_registry.build($World)
 	map_objects.build(floor_registry.floors)
@@ -187,8 +191,9 @@ func _spawn_initial_operative() -> void:
 	var second := Vector2(-250.0, 215.0)
 	if not legacy_test_map:
 		var clearance := WorldScale.OPERATOR_BODY_RADIUS + 2.0
-		first = InteriorLayout.find_clear_spawn(InteriorLayout.START_POINTS[0], false, clearance)
-		second = InteriorLayout.find_clear_spawn(InteriorLayout.START_POINTS[1], false, clearance, [first])
+		var points := BuildingPlanData.deployment_points(mission_context["building"], "ground")
+		first = InteriorLayout.find_clear_spawn(points[0], false, clearance)
+		second = InteriorLayout.find_clear_spawn(points[1], false, clearance, [first])
 		# A broken layout must not silently place an operator inside a solid.
 		assert(first.is_finite() and second.is_finite(), "Interior requires two clear operator spawns")
 	operative = _spawn_member("Alpha01", first, true)
