@@ -1,7 +1,8 @@
 extends Node
 # Original articulated 3D character, rendered through an off-axis perspective
 # camera aligned to the overhead map. Physics remains on the 2D ground plane.
-const RESOLUTION := Vector2i(320, 320)
+# Keep the established mobile GPU budget; perspective is independent of raster resolution.
+const RESOLUTION := Vector2i(192, 192)
 const PERSPECTIVE_EXTENT_METERS := 2.8
 const PROJECTION_ANCHOR_HEIGHT := 0.90
 const PROJECTION_NEAR := 0.1
