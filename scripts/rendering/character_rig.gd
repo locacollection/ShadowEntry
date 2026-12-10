@@ -22,30 +22,30 @@ var right_leg: Node3D
 var last_pose: Array = []
 var materials: Dictionary = {}
 var arm_joints: Array[Dictionary] = []
-const DEPTH_BOX_LIMIT := 64
+const DEPTH_BOX_LIMIT := 96
 const BODY_DEPTH_CODE := """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform vec4 cloth_color : source_color = vec4(0.3, 0.35, 0.4, 1.0);
-uniform int wall_count = 0;
-uniform vec4 wall_boxes[64];
+uniform int depth_count = 0;
+uniform vec4 depth_boxes[96];
+uniform vec4 depth_heights[96];
 uniform vec3 eye_position = vec3(0.0, 5.0, 0.0);
-uniform float wall_height = 1.4;
 varying vec3 local_world;
 
 void vertex() {
 	local_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
-bool blocked(vec3 ray, vec4 box) {
+bool blocked(vec3 ray, vec4 box, vec2 heights) {
 	// Intersect camera-to-surface segment, not camera-to-ground.
 	float lo = 0.0;
 	float hi = 0.9999;
 	if (abs(ray.y) < 0.00001) {
-		if (eye_position.y < 0.0 || eye_position.y > wall_height) { return false; }
+		if (eye_position.y < heights.x || eye_position.y > heights.y) { return false; }
 	} else {
-		float t0 = -eye_position.y / ray.y;
-		float t1 = (wall_height - eye_position.y) / ray.y;
+		float t0 = (heights.x - eye_position.y) / ray.y;
+		float t1 = (heights.y - eye_position.y) / ray.y;
 		lo = max(lo, min(t0, t1));
 		hi = min(hi, max(t0, t1));
 	}
@@ -70,9 +70,9 @@ bool blocked(vec3 ray, vec4 box) {
 
 void fragment() {
 	vec3 ray = local_world - eye_position;
-	for (int i = 0; i < 64; i++) {
-		if (i >= wall_count) { break; }
-		if (blocked(ray, wall_boxes[i])) { discard; }
+	for (int i = 0; i < 96; i++) {
+		if (i >= depth_count) { break; }
+		if (blocked(ray, depth_boxes[i], depth_heights[i].xy)) { discard; }
 	}
 	ALBEDO = cloth_color.rgb;
 	ROUGHNESS = 0.88;
@@ -83,7 +83,7 @@ static var body_depth_shader: Shader
 var last_depth_boxes := PackedVector4Array()
 var last_depth_eye := Vector3(INF, INF, INF)
 var last_depth_count := -1
-var last_depth_height := -1.0
+var last_depth_heights := PackedVector4Array()
 
 
 func _material(color: Color) -> ShaderMaterial:
@@ -98,28 +98,34 @@ func _material(color: Color) -> ShaderMaterial:
 	return materials[color]
 
 
-func update_wall_depth(boxes: PackedVector4Array, count: int, actor_origin: Vector2, height: float) -> void:
+# World-space boxes and independent vertical intervals are in map units.
+# Convert them to the character viewport's metre coordinates before the
+# fragment shader intersects the camera-to-body segment.
+func update_scene_depth(boxes: PackedVector4Array, heights: PackedVector4Array, actor_origin: Vector2) -> void:
 	if not perspective_active or not is_instance_valid(view_camera):
 		return
+	var count := mini(mini(boxes.size(), heights.size()), DEPTH_BOX_LIMIT)
 	var local_boxes := PackedVector4Array()
+	var local_heights := PackedVector4Array()
 	for i in range(count):
 		var b := boxes[i]
 		local_boxes.append(Vector4(b.x - actor_origin.x, b.y - actor_origin.y, b.z - actor_origin.x, b.w - actor_origin.y) / WorldScale.UNITS_PER_METER)
+		local_heights.append(heights[i] / WorldScale.UNITS_PER_METER)
 	local_boxes.resize(DEPTH_BOX_LIMIT)
+	local_heights.resize(DEPTH_BOX_LIMIT)
 	var eye := view_camera.position
-	var height_m := height / WorldScale.UNITS_PER_METER
-	if local_boxes == last_depth_boxes and count == last_depth_count and eye == last_depth_eye and is_equal_approx(height_m, last_depth_height):
+	if local_boxes == last_depth_boxes and local_heights == last_depth_heights and count == last_depth_count and eye == last_depth_eye:
 		return
 	for value in materials.values():
 		var m: ShaderMaterial = value
-		m.set_shader_parameter("wall_boxes", local_boxes)
-		m.set_shader_parameter("wall_count", count)
+		m.set_shader_parameter("depth_boxes", local_boxes)
+		m.set_shader_parameter("depth_heights", local_heights)
+		m.set_shader_parameter("depth_count", count)
 		m.set_shader_parameter("eye_position", eye)
-		m.set_shader_parameter("wall_height", height_m)
 	last_depth_boxes = local_boxes
+	last_depth_heights = local_heights
 	last_depth_count = count
 	last_depth_eye = eye
-	last_depth_height = height_m
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
