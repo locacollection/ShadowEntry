@@ -13,6 +13,11 @@ const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
 const FurnitureProjection = preload("res://scripts/rendering/furniture_projection.gd")
 var furniture_projections: Dictionary = {}
 var wall_visual_cache: Dictionary = {}
+# Overhead perspective: floor coordinates remain the gameplay plane (height 0).
+const WALL_RENDER_HEIGHT := 52.0
+const VERTICAL_FOV := 36.0
+var wall_camera_center := Vector2.ZERO
+var wall_projection_scale := 1.0
 @export var legacy_test_layout := false
 # Small furnishing zone in the previously unused lower-right corner.
 # Each visible solid shares its exact rectangle with collision.
@@ -62,7 +67,37 @@ func _ready() -> void:
 				if not projection.projection_ready.is_connected(queue_redraw):
 					projection.projection_ready.connect(queue_redraw)
 	_build_wall_visual_cache()
+	_update_wall_camera()
 	queue_redraw()
+
+
+func _process(_delta: float) -> void:
+	if is_visible_in_tree():
+		_update_wall_camera()
+
+
+func _update_wall_camera() -> void:
+	var camera := get_viewport().get_camera_2d()
+	if not is_instance_valid(camera):
+		return
+	var center := to_local(camera.get_screen_center_position())
+	var focal_pixels := get_viewport_rect().size.y * 0.5 / tan(deg_to_rad(VERTICAL_FOV * 0.5))
+	var height_ratio := clampf(WALL_RENDER_HEIGHT * camera.zoom.y / maxf(focal_pixels, 1.0), 0.0, 0.16)
+	var factor := 1.0 / (1.0 - height_ratio)
+	if center.distance_squared_to(wall_camera_center) > 0.0025 or not is_equal_approx(factor, wall_projection_scale):
+		wall_camera_center = center
+		wall_projection_scale = factor
+		queue_redraw()
+
+
+# Perspective projection of a vertex at the cutaway height. No collision or
+# camera input coordinates are transformed; only the wall surface is projected.
+static func project_wall_top(point: Vector2, center: Vector2, factor: float) -> Vector2:
+	return center + (point - center) * factor
+
+
+func _wall_top(point: Vector2) -> Vector2:
+	return project_wall_top(point, wall_camera_center, wall_projection_scale)
 
 
 func _add_solid(parent: Node, spec: Dictionary) -> void:
@@ -207,17 +242,20 @@ func _build_wall_visual_cache() -> void:
 		if child is CollisionShape2D and child.shape is RectangleShape2D:
 			rects.append(EnvironmentVisual.bounds_for_shape(child))
 	var base := _wall_grid(rects)
-	# Fixed camera-facing bevel, in world units, entirely within the solids.
-	var margin := Vector4(2.0, 2.0, 5.0, 10.0)
-	var base_cells: Array[Rect2] = base["cells"]
-	var cap := _wall_grid(base_cells, margin)
 	var shadows: Array = []
 	for step in range(4, 0, -1):
 		var expanded: Array[Rect2] = []
 		for rect in rects:
 			expanded.append(rect.grow(3.0 * step))
 		shadows.append(_wall_grid(expanded)["strips"])
-	wall_visual_cache = {"base": base, "cap": cap, "margin": margin, "shadows": shadows}
+	var hatch := PackedVector2Array()
+	for bounds in base["strips"]:
+		_append_wall_hatching(hatch, bounds)
+	var outlines := PackedVector2Array()
+	for edge in base["edges"]:
+		outlines.append(edge[0])
+		outlines.append(edge[1])
+	wall_visual_cache = {"base": base, "shadows": shadows, "hatch": hatch, "outlines": outlines}
 
 
 func _draw_joined_wall_shadows() -> void:
@@ -239,9 +277,8 @@ func _draw_wall_surface_cell(bounds: Rect2, tint: Color) -> void:
 	draw_colored_polygon(points, tint, uv, EnvironmentVisual.WALL)
 
 
-func _draw_wall_hatching(bounds: Rect2) -> void:
-	# World-anchored diagonal pattern clipped to each disjoint cap cell.
-	# x + 0.55*y = constant; no pattern restart at an L, T or cross.
+static func _append_wall_hatching(lines: PackedVector2Array, bounds: Rect2) -> void:
+	# Continuous hatch on the common top plane, cached once in floor units.
 	var first := floori((bounds.position.x + 0.55 * bounds.position.y) / 5.5)
 	var last := ceili((bounds.end.x + 0.55 * bounds.end.y) / 5.5)
 	for i in range(first, last + 1):
@@ -249,33 +286,47 @@ func _draw_wall_hatching(bounds: Rect2) -> void:
 		var y0 := maxf(bounds.position.y, (intercept - bounds.end.x) / 0.55)
 		var y1 := minf(bounds.end.y, (intercept - bounds.position.x) / 0.55)
 		if y1 > y0:
-			draw_line(Vector2(intercept - 0.55 * y0, y0), Vector2(intercept - 0.55 * y1, y1), Color("#aaa294"), 0.9, false)
+			lines.append(Vector2(intercept - 0.55 * y0, y0))
+			lines.append(Vector2(intercept - 0.55 * y1, y1))
 
 
 func _draw_joined_walls() -> void:
 	var base: Dictionary = wall_visual_cache["base"]
-	var cap: Dictionary = wall_visual_cache["cap"]
-	var margin: Vector4 = wall_visual_cache["margin"]
-	for bounds in base["strips"]:
-		_draw_wall_surface_cell(bounds, Color("#667c85"))
-	# Only exposed contour edges have side faces; internal joins never do.
-	for edge in cap["edges"]:
+	var visible_edges: Array = []
+	# Each exterior edge is extruded vertically. The overhead camera sees
+	# only the faces oriented toward its ground-plane position.
+	for edge in base["edges"]:
 		var a: Vector2 = edge[0]
 		var b: Vector2 = edge[1]
 		var normal: Vector2 = edge[2]
-		var depth := margin.x if normal == Vector2.LEFT else margin.y if normal == Vector2.UP else margin.z if normal == Vector2.RIGHT else margin.w
-		var offset := normal * depth
-		var points := PackedVector2Array([a, b, b + offset, a + offset])
-		var uv := PackedVector2Array()
-		for point in points:
-			uv.append(point / 180.0)
-		var tint := Color("#637d8b") if normal == Vector2.DOWN else Color("#526975") if normal == Vector2.RIGHT else Color("#83949a")
+		if (wall_camera_center - (a + b) * 0.5).dot(normal) > 0.01:
+			visible_edges.append(edge)
+	# Painter ordering for the vertical mesh; the top plane is drawn last.
+	visible_edges.sort_custom(func(left, right): return wall_camera_center.distance_squared_to((left[0] + left[1]) * 0.5) > wall_camera_center.distance_squared_to((right[0] + right[1]) * 0.5))
+	for edge in visible_edges:
+		var a: Vector2 = edge[0]
+		var b: Vector2 = edge[1]
+		var normal: Vector2 = edge[2]
+		var top_a := _wall_top(a)
+		var top_b := _wall_top(b)
+		var points := PackedVector2Array([a, b, top_b, top_a])
+		# Continuous coordinates along the wall and independent vertical UV.
+		var along_a := a.x if absf(normal.y) > 0.5 else a.y
+		var along_b := b.x if absf(normal.y) > 0.5 else b.y
+		var uv := PackedVector2Array([Vector2(along_a / 180.0, 0.0), Vector2(along_b / 180.0, 0.0), Vector2(along_b / 180.0, WALL_RENDER_HEIGHT / 180.0), Vector2(along_a / 180.0, WALL_RENDER_HEIGHT / 180.0)])
+		var tint := Color("#b1a99a") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#828e92")
 		draw_colored_polygon(points, tint, uv, EnvironmentVisual.WALL)
-	for bounds in cap["strips"]:
+		draw_line(a, b, Color(0.08, 0.10, 0.10, 0.55), 1.0)
+	# All joined caps share one perspective transform. Door apertures stay
+	# cut out of the same union; no fake internal seams or overlapping boxes.
+	var shift := wall_camera_center * (1.0 - wall_projection_scale)
+	draw_set_transform(shift, 0.0, Vector2.ONE * wall_projection_scale)
+	for bounds in base["strips"]:
 		draw_rect(bounds, Color("#716e66"))
-	for bounds in cap["strips"]:
-		_draw_wall_hatching(bounds)
-	for edge in cap["edges"]:
-		draw_line(edge[0], edge[1], Color("#d8cdb6"), 2.0, false)
-	for edge in base["edges"]:
-		draw_line(edge[0], edge[1], Color(0.12, 0.19, 0.22, 0.60), 0.8, false)
+	var hatch: PackedVector2Array = wall_visual_cache["hatch"]
+	if hatch.size() >= 2:
+		draw_multiline(hatch, Color("#aaa294"), 0.9, false)
+	var outlines: PackedVector2Array = wall_visual_cache["outlines"]
+	if outlines.size() >= 2:
+		draw_multiline(outlines, Color("#ded2bb"), 2.4, false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
