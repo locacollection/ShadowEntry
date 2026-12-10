@@ -18,6 +18,7 @@ var render_height_ratio := 0.0
 const DOOR_ANIMATION_SECONDS := 0.24
 var visual_open_fraction := 0.0
 var shared_opening_registered := false
+var shared_opening_visible := false
 const DOOR_LEAF_HALF_THICKNESS := 2.1
 const DOOR_JAMB_WIDTH := 2.5
 const DOOR_SEAT_OVERLAP := 0.85
@@ -98,8 +99,11 @@ func _process(delta: float) -> void:
 		queue_redraw()
 	if not shared_opening_registered:
 		_sync_shared_opening()
-	if _uses_shared_opening():
+	var uses_shared := _uses_shared_opening()
+	if uses_shared != shared_opening_visible:
+		shared_opening_visible = uses_shared
 		queue_redraw()
+	if uses_shared:
 		return
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
