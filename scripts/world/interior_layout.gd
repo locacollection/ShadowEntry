@@ -46,15 +46,57 @@ static func _add_segment(result: Array, prefix: String, index: int, horizontal: 
 	var bounds := Rect2(first, fixed - WALL * 0.5, last - first, WALL) if horizontal else Rect2(fixed - WALL * 0.5, first, WALL, last - first)
 	result.append({"id": prefix + str(index), "bounds": bounds})
 
+# Dimensions in metres; original meshes, collision and depth bounds share these
+# footprints. The legacy fixture remains unchanged in TacticalFloor.
+const BED_METERS := Vector2(1.60, 2.10)
+const SOFA_METERS := Vector2(0.95, 2.10)
+const COFFEE_TABLE_METERS := Vector2(1.35, 0.75)
+const DINING_TABLE_METERS := Vector2(1.60, 0.90)
+const CHAIR_METERS := Vector2(0.70, 0.70)
+const CABINET_METERS := Vector2(1.80, 0.65)
+const BEDROOM_CABINET_METERS := Vector2(1.60, 0.60)
+const COUNTER_METERS := Vector2(2.00, 0.65)
+const START_POINTS := [Vector2(-105, 75), Vector2(-105, 220)]
+
 static func furniture_specs(upper: bool) -> Array:
 	var u := WorldScale.UNITS_PER_METER
 	return [
-		{"id": "Bed", "kind": "bed", "bounds": Rect2(Vector2(-414, -272), Vector2(1.5, 2.0) * u)},
-		{"id": "BedroomCabinet", "kind": "cabinet", "bounds": Rect2(Vector2(-75, -276), WorldScale.CABINET_METERS * u)},
-		{"id": "KitchenCounter", "kind": "counter", "bounds": Rect2(Vector2(112, -280), Vector2(1.7, 0.60) * u)},
-		{"id": "Sofa", "kind": "sofa", "bounds": Rect2(Vector2(-418, 38), Vector2(0.85, 1.85) * u)},
-		{"id": "CoffeeTable", "kind": "table", "bounds": Rect2(Vector2(-280, 115), Vector2(1.10, 0.60) * u)},
-		{"id": "Cabinet", "kind": "cabinet", "bounds": Rect2(Vector2(300, 224), WorldScale.CABINET_METERS * u)},
-		{"id": "DiningTable", "kind": "table", "bounds": Rect2(Vector2(308 if upper else 288, 22), Vector2(1.40, 0.80) * u)},
-		{"id": "DiningChair", "kind": "chair", "bounds": Rect2(Vector2(248 if upper else 228, 34), Vector2(0.55, 0.55) * u)}
+		{"id": "Bed", "kind": "bed", "bounds": Rect2(Vector2(-414, -272), BED_METERS * u)},
+		{"id": "BedroomCabinet", "kind": "cabinet", "bounds": Rect2(Vector2(-90, -276), BEDROOM_CABINET_METERS * u)},
+		{"id": "KitchenCounter", "kind": "counter", "bounds": Rect2(Vector2(112, -280), COUNTER_METERS * u)},
+		{"id": "Sofa", "kind": "sofa", "bounds": Rect2(Vector2(-418, 38), SOFA_METERS * u)},
+		{"id": "CoffeeTable", "kind": "table", "bounds": Rect2(Vector2(-280, 115), COFFEE_TABLE_METERS * u)},
+		{"id": "Cabinet", "kind": "cabinet", "bounds": Rect2(Vector2(280, 224), CABINET_METERS * u)},
+		{"id": "DiningTable", "kind": "table", "bounds": Rect2(Vector2(308 if upper else 300, 30), DINING_TABLE_METERS * u)},
+		{"id": "DiningChair", "kind": "chair", "bounds": Rect2(Vector2(232 if upper else 224, 38), CHAIR_METERS * u)}
 	]
+
+# Conservative clearance for spawn placement: reserve the swept body margin
+# from every solid footprint on the floor, not only its center.
+static func spawn_is_clear(point: Vector2, upper: bool, radius: float, reserved: Array = []) -> bool:
+	var room := Rect2(-HALF_ROOM, HALF_ROOM * 2.0).grow(-radius - WALL * 0.5)
+	if not room.has_point(point):
+		return false
+	for spec in wall_specs() + furniture_specs(upper):
+		var bounds: Rect2 = spec["bounds"]
+		if bounds.grow(radius).has_point(point):
+			return false
+	for other in reserved:
+		if point.distance_to(other) < radius * 2.0 + 8.0:
+			return false
+	return true
+
+static func find_clear_spawn(preferred: Vector2, upper: bool, radius: float, reserved: Array = []) -> Vector2:
+	if spawn_is_clear(preferred, upper, radius, reserved):
+		return preferred
+	var best := Vector2(INF, INF)
+	var best_distance := INF
+	# Search the whole playable floor on a 0.2 m grid, in stable order.
+	for y in range(-272, 273, 16):
+		for x in range(-416, 417, 16):
+			var candidate := Vector2(x, y)
+			var distance := candidate.distance_squared_to(preferred)
+			if distance < best_distance and spawn_is_clear(candidate, upper, radius, reserved):
+				best = candidate
+				best_distance = distance
+	return best
