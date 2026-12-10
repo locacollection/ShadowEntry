@@ -4,6 +4,14 @@ extends RefCounted
 const ROOT := "res://assets/environment/realistic/"
 const KEYS := {"sofa":"sofa","chair":"chair","cabinet":"cabinet","outdoor_shrub":"outdoor_shrub","outdoor_tree":"outdoor_tree","outdoor_bench":"outdoor_bench","bed":"bed","electric_stove":"electric_stove","nightstand":"nightstand","cutting_board":"cutting_board","television":"television","alarm_clock":"alarm_clock","tea_set":"tea_set"}
 
+# Catalog membership is not scene approval. These models stay available
+# for inspection, but are not suitable replacements for the current room.
+const REVIEW_ONLY := ["bed", "cabinet", "electric_stove", "television", "tea_set", "nightstand"]
+
+static func approved_for_scene(kind: String, id: String) -> bool:
+	var key := key_for(kind, id)
+	return not key.is_empty() and key not in REVIEW_ONLY
+
 static func key_for(kind: String, id: String) -> String:
 	if kind == "table":
 		return "coffee_table" if id == "CoffeeTable" else "dining_table"
@@ -29,7 +37,7 @@ static func _bounds(root: Node3D, reference: Node3D) -> AABB:
 		found = true
 	return result
 
-static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2) -> Node3D:
+static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2, fixed_yaw: float = INF) -> Node3D:
 	var path := path_for(kind,id)
 	if path.is_empty() or not ResourceLoader.exists(path) or footprint.x <= 0.0 or footprint.y <= 0.0:
 		return null
@@ -51,7 +59,10 @@ static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2)
 		return null
 	var direct := minf(footprint.x / bounds.size.x,footprint.y / bounds.size.z)
 	var turned := minf(footprint.x / bounds.size.z,footprint.y / bounds.size.x)
-	if turned > direct:
+	if is_finite(fixed_yaw):
+		pivot.rotation.y = fixed_yaw
+		bounds = _bounds(model,wrapper)
+	elif turned > direct:
 		pivot.rotation.y = PI * 0.5
 		bounds = _bounds(model,wrapper)
 	var fit := minf(footprint.x / bounds.size.x,footprint.y / bounds.size.z)

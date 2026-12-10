@@ -150,83 +150,49 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		# appearance with a professionally sourced mesh when available.
 		var proxy_parts := mount.find_children("*", "MeshInstance3D", true, false)
 		var realistic = preload("res://scripts/assets/realistic_visuals.gd")
-		var imported: Node3D = realistic.attach(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
-		if imported == null and String(spec["kind"]) == "counter":
-			imported = _build_licensed_kitchen(mount, bounds.size / Scale.UNITS_PER_METER)
+		var imported: Node3D = null
+		if realistic.approved_for_scene(String(spec["kind"]), String(spec["id"])):
+			imported = realistic.attach(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
 		if imported != null:
 			for proxy in proxy_parts:
 				(proxy as MeshInstance3D).visible = false
-			_attach_household_details(mount, imported, String(spec["id"]))
 			for child in imported.find_children("*", "MeshInstance3D", true, false):
 				var imported_part := child as MeshInstance3D
 				_apply_zone(imported_part, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
 				var imported_bounds: AABB = imported_part.global_transform * imported_part.get_aabb()
 				tallest_scene_point = maxf(tallest_scene_point, imported_bounds.end.y)
+		if imported == null:
+			_attach_reviewed_surface_detail(mount, String(spec["id"]), bounds.size / Scale.UNITS_PER_METER, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
 		var shadow := GroundShadow.mesh_parts(parts, Scale.UNITS_PER_METER)
 		if shadow.size() >= 3:
 			ground_shadows.append(shadow)
 
 
-# Small independent models sit on existing imported furniture, rather than
-# creating new floor blockers. Use the fitted surface bounds, not guessed
-# source mesh units; skip when a supporting model is absent or too narrow.
-func _attach_household_details(mount: Node3D, imported: Node3D, id: String) -> void:
+# Author-defined surface sockets, in local metres. No automatic rotation
+# or placement based on the tallest point of unrelated model geometry.
+func _attach_reviewed_surface_detail(mount: Node3D, id: String, footprint: Vector2, layer: int) -> void:
 	var profiles := {
-		"Cabinet": {"kind":"television", "size":Vector2(0.48,0.34)},
-		"BedroomCabinet": {"kind":"alarm_clock", "size":Vector2(0.16,0.12)},
-		"DiningTable": {"kind":"tea_set", "size":Vector2(0.48,0.32)}
+		"BedroomCabinet": {"kind":"alarm_clock","position":Vector3(0.0,0.793,0.05),"size":Vector2(0.16,0.12),"yaw":PI},
+		"KitchenCounter": {"kind":"cutting_board","position":Vector3(0.0,0.913,0.0),"size":Vector2(0.25,0.22),"yaw":0.0}
 	}
 	if not profiles.has(id):
 		return
 	var profile: Dictionary = profiles[id]
 	var realistic = preload("res://scripts/assets/realistic_visuals.gd")
-	var bounds: AABB = realistic._bounds(imported,mount)
 	var size: Vector2 = profile["size"]
-	if not bounds.has_volume() or bounds.size.x < size.x + 0.04 or bounds.size.z < size.y + 0.04:
+	var at: Vector3 = profile["position"]
+	if not realistic.approved_for_scene(String(profile["kind"]),id) or absf(at.x) + size.x * 0.5 > footprint.x * 0.5 or absf(at.z) + size.y * 0.5 > footprint.y * 0.5:
 		return
 	var support := Node3D.new()
-	support.name = "HouseholdDetail"
-	imported.add_child(support)
-	# Convert the measured top into the imported model's local space.
-	support.global_position = mount.to_global(Vector3(bounds.get_center().x, bounds.end.y + 0.003, bounds.get_center().z))
-	# Cancel the imported wrapper's uniform fit so accessory sizes use metres.
-	var world_scale := imported.global_transform.basis.get_scale()
-	if world_scale.x <= 0.0001 or world_scale.y <= 0.0001 or world_scale.z <= 0.0001:
-		support.free()
-		return
-	support.scale = Vector3.ONE / world_scale
-	var detail: Node3D = realistic.attach(support,String(profile["kind"]),id + "Detail",size)
+	support.name = "SurfaceSocket_" + String(profile["kind"])
+	mount.add_child(support)
+	support.position = at
+	var detail: Node3D = realistic.attach(support,String(profile["kind"]),id + "Detail",size,float(profile["yaw"]))
 	if detail == null:
 		support.free()
-
-# The original complete counter remains the collision/occlusion proxy and
-# the visible fallback. The alternate kitchen fits inside that same footprint.
-func _build_licensed_kitchen(parent: Node3D, footprint: Vector2) -> Node3D:
-	if footprint.x < 1.5 or footprint.y < 0.60:
-		return null
-	var alternate := Node3D.new()
-	alternate.name = "LicensedKitchen"
-	parent.add_child(alternate)
-	var stove_mount := Node3D.new()
-	alternate.add_child(stove_mount)
-	var stove_width := 0.62
-	var gap := 0.025
-	stove_mount.position.x = (footprint.x - stove_width) * 0.5
-	var realistic = preload("res://scripts/assets/realistic_visuals.gd")
-	var stove: Node3D = realistic.attach(stove_mount, "electric_stove", "Stove", Vector2(stove_width, footprint.y))
-	if stove == null:
-		alternate.free()
-		return null
-	var sink_mount := Node3D.new()
-	alternate.add_child(sink_mount)
-	sink_mount.position.x = -(stove_width + gap) * 0.5
-	_build_prop(sink_mount, "counter", "SinkCounter", Vector2(footprint.x - stove_width - gap, footprint.y), false)
-	# Place a small real accessory on the available worktop, not on the floor.
-	var board_mount := Node3D.new()
-	sink_mount.add_child(board_mount)
-	board_mount.position = Vector3((footprint.x - stove_width - gap) * 0.26, 0.911, 0.0)
-	realistic.attach(board_mount, "cutting_board", "Board", Vector2(0.34, 0.25))
-	return alternate
+		return
+	for child in detail.find_children("*","MeshInstance3D",true,false):
+		_apply_zone(child as MeshInstance3D, layer)
 
 # Shared 3D depth/lighting pass. Wall strips come from the same joined,
 # inset footprint as the 2D fallback and actor occlusion mask.
