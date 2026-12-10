@@ -42,7 +42,8 @@ func object_at(floor_key: StringName, point: Vector2, padding: float = 0.0) -> P
 	var best_distance := INF
 	for id in objects_on_floor(floor_key):
 		var prop: Prop = objects[id]
-		var bounds := Rect2(-Prop.BODY_SIZE * 0.5, Prop.BODY_SIZE).grow(padding)
+		var size := prop.body_size()
+		var bounds := Rect2(-size * 0.5, size).grow(padding)
 		var local := prop.to_local(point)
 		if bounds.has_point(local) and local.length_squared() < best_distance:
 			best = prop
@@ -51,8 +52,12 @@ func object_at(floor_key: StringName, point: Vector2, padding: float = 0.0) -> P
 
 
 func occupied(prop: Prop, actors: Array[TacticalOperative]) -> bool:
-	var bounds := Rect2(-Prop.BODY_SIZE * 0.5, Prop.BODY_SIZE).grow(14)
+	var half_size := prop.body_size() * 0.5
 	for actor in actors:
-		if actor.floor_id == prop.floor_id and bounds.has_point(prop.to_local(actor.global_position)):
+		if actor.floor_id != prop.floor_id:
+			continue
+		var local := prop.to_local(actor.global_position)
+		var closest := local.clamp(-half_size, half_size)
+		if local.distance_to(closest) <= actor.body_clearance_radius + 2.0:
 			return true
 	return false

@@ -165,6 +165,8 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		control_preferences.load_saved()
+	if not legacy_test_map:
+		route_validator = RouteValidator.new(WorldScale.OPERATOR_BODY_RADIUS)
 	floor_registry.build($World)
 	map_objects.build(floor_registry.floors)
 	floor_registry.show_floor(viewed_floor)
@@ -194,6 +196,7 @@ func _spawn_member(member_id: String, spawn_position: Vector2, initially_selecte
 	member.name = member_id
 	member.position = spawn_position
 	member.selected = initially_selected
+	member.configure_world_clearance(not legacy_test_map)
 	var camera := member.get_node("Camera2D") as Camera2D
 	camera.enabled = initially_selected
 	operatives.add_child(member)
@@ -1179,6 +1182,11 @@ func _try_floor_transfer(member: TacticalOperative) -> bool:
 	if not get_world_2d().direct_space_state.intersect_shape(query, 1).is_empty():
 		_update_status("STAIRS • LANDING BLOCKED")
 		return false
+	if not legacy_test_map:
+		for peer in operator_roster:
+			if peer != member and peer.floor_id == destination and peer.global_position.distance_to(landing) < member.group_body_spacing:
+				_update_status("STAIRS • LANDING OCCUPIED")
+				return false
 	member.floor_id = destination
 	member.global_position = landing
 	member.reset_physics_interpolation()

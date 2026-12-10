@@ -1,6 +1,6 @@
 extends RefCounted
 # Shared design scale for map, props and projected 3D artwork.
-# Keep gameplay clearance separately tunable until the navigation migration.
+# Default maps use a common body clearance; legacy regression fixture keeps its historical dimensions.
 const UNITS_PER_METER := 80.0
 const BUILDING_METERS := Vector2(11.5, 7.75)
 const DOOR_METERS := Vector2(0.20, 0.80)
@@ -10,7 +10,12 @@ const WALL_METERS := 0.35
 const OPERATOR_ORTHO_METERS := 1.85
 const OPERATOR_ART_METERS := 1.0
 const OPERATOR_MARKER_METERS := 0.44
-const ACTOR_HIT_METERS := 0.36
+const ACTOR_HIT_METERS := 0.44
+const OPERATOR_BODY_METERS := 0.45
+const OPERATOR_BODY_RADIUS := OPERATOR_BODY_METERS * UNITS_PER_METER
+const OPERATOR_GROUP_SPACING := OPERATOR_BODY_RADIUS * 2.0 + 4.0
+const INTEGRATED_DOOR_METERS := Vector2(0.20, 1.05)
+const INTEGRATED_DOOR_SIZE := INTEGRATED_DOOR_METERS * UNITS_PER_METER
 
 static func meters(value: float) -> float:
 	return value * UNITS_PER_METER

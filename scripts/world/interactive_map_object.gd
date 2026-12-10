@@ -14,6 +14,9 @@ var locked := false
 var state := CLOSED
 var integrated := false
 
+func body_size() -> Vector2:
+	return WorldScale.INTEGRATED_DOOR_SIZE if integrated else BODY_SIZE
+
 func configure(id: StringName, floor_key: StringName, label_text: String, prop_kind: String, is_locked: bool) -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -25,7 +28,7 @@ func configure(id: StringName, floor_key: StringName, label_text: String, prop_k
 	collision_mask = 0
 	var shape_node := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	rect.size = BODY_SIZE
+	rect.size = body_size()
 	shape_node.shape = rect
 	add_child(shape_node)
 	_apply_state()
@@ -56,6 +59,8 @@ func _apply_state() -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	# Scale the established artwork to match the wider integrated opening.
+	draw_set_transform(Vector2.ZERO, 0.0, body_size() / BODY_SIZE)
 	var bounds := Rect2(-BODY_SIZE * 0.5, BODY_SIZE)
 	var tint := Color(0.47, 0.73, 0.85) if kind == "window" else Color(0.69, 0.54, 0.35)
 	# G4.2: recessed jamb, bevels, glass and photographic timber.
@@ -95,6 +100,7 @@ func _draw() -> void:
 		draw_line(Vector2(-5, -25), Vector2(5, -25), frame, 1.0)
 	if locked:
 		draw_circle(Vector2.ZERO, 5, Color(0.94, 0.65, 0.30))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if not integrated:
 		draw_string(ThemeDB.fallback_font, Vector2(15, -5), object_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tint)
 		draw_string(ThemeDB.fallback_font, Vector2(15, 10), state_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.85, 0.91, 0.87))

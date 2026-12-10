@@ -2,7 +2,7 @@ extends RefCounted
 # Fictional game layout. All wall openings and prop transforms share these data.
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const WALL := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
-const OPENING := WorldScale.DOOR_METERS.y * WorldScale.UNITS_PER_METER
+const OPENING := WorldScale.INTEGRATED_DOOR_SIZE.y
 const HALF_OPENING := OPENING * 0.5
 const HALF_ROOM := WorldScale.BUILDING_METERS * WorldScale.UNITS_PER_METER * 0.5
 const ROOM_SPECS := [

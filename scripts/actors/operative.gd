@@ -22,8 +22,24 @@ var selected := true
 var floor_id: StringName = &"ground"
 var group_selected := false
 var group_speed_limit := -1.0
-# Screen-space game body clearance: collision diameter is 24 world units.
+# The default map follows visual scale; legacy fixture retains old spacing.
 const GROUP_BODY_SPACING := 34.0
+var body_clearance_radius := 12.0
+var group_body_spacing := GROUP_BODY_SPACING
+var enforce_independent_spacing := false
+
+
+func configure_world_clearance(use_scaled_body: bool) -> void:
+	if not use_scaled_body:
+		return
+	body_clearance_radius = WorldScale.OPERATOR_BODY_RADIUS
+	group_body_spacing = WorldScale.OPERATOR_GROUP_SPACING
+	enforce_independent_spacing = true
+	var body_shape := get_node("CollisionShape2D") as CollisionShape2D
+	var unique_shape := body_shape.shape.duplicate() as CircleShape2D
+	unique_shape.radius = body_clearance_radius
+	body_shape.shape = unique_shape
+
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
 const CharacterVisual = preload("res://scripts/rendering/character_visual.gd")
 const CharacterGait = preload("res://scripts/rendering/character_gait.gd")
@@ -155,7 +171,7 @@ func _collect_group_ids(action: Dictionary) -> void:
 func _spacing_limit(direction: Vector2, distance: float) -> Dictionary:
 	var limit := distance
 	var blocker: TacticalOperative = null
-	if group_route_ids.is_empty():
+	if group_route_ids.is_empty() and not enforce_independent_spacing:
 		return {"distance": limit, "peer": blocker}
 	for node in get_parent().get_children():
 		if node == self or not node is TacticalOperative:
@@ -163,23 +179,25 @@ func _spacing_limit(direction: Vector2, distance: float) -> Dictionary:
 		var peer := node as TacticalOperative
 		if peer.floor_id != floor_id:
 			continue
-		var linked := false
-		for code in group_route_ids:
-			if peer.group_route_ids.has(code) and (peer.waiting_code == code or (not has_pending_gate(code) and not peer.has_pending_gate(code))):
-				linked = true
-				break
-		if not linked:
+		if not enforce_independent_spacing and not _has_spacing_link(peer):
 			continue
 		# Continuous body clearance along this actual movement segment.
-		var entry := GroupSpacing.allowed_distance(peer.global_position - global_position, direction, limit, GROUP_BODY_SPACING)
+		var entry := GroupSpacing.allowed_distance(peer.global_position - global_position, direction, limit, group_body_spacing)
 		if entry < limit:
 			limit = entry
 			blocker = peer
 	return {"distance": limit, "peer": blocker}
 
 
+func _has_spacing_link(peer: TacticalOperative) -> bool:
+	for code in group_route_ids:
+		if peer.group_route_ids.has(code) and (peer.waiting_code == code or (not has_pending_gate(code) and not peer.has_pending_gate(code))):
+			return true
+	return false
+
+
 func _try_spaced_arrival(peer: TacticalOperative) -> bool:
-	if peer == null:
+	if peer == null or not _has_spacing_link(peer):
 		return false
 	# Count a connected character waiting immediately behind the occupied
 	# join as arrived, but retain the remaining geometric path for movement.
@@ -189,7 +207,7 @@ func _try_spaced_arrival(peer: TacticalOperative) -> bool:
 		for i in range(route_index, active_route.size()):
 			walked += previous.distance_to(active_route[i])
 			previous = active_route[i]
-			if walked > GROUP_BODY_SPACING * 2.0:
+			if walked > group_body_spacing * 2.0:
 				break
 			var action: Dictionary = active_facing_commands.get(i, {})
 			if action.get("mode", "") == "group_sync" and int(action["value"].x) == peer.waiting_code:
@@ -199,7 +217,7 @@ func _try_spaced_arrival(peer: TacticalOperative) -> bool:
 				break
 	# A completed peer occupies the common endpoint. Stop behind it,
 	# preserving any remaining personal endpoint command.
-	if not peer.route_executing and peer.waiting_code < 0 and peer.group_route_destination.distance_to(group_route_destination) < 0.1 and _remaining_distance() <= GROUP_BODY_SPACING * float(get_parent().get_child_count()):
+	if not peer.route_executing and peer.waiting_code < 0 and peer.group_route_destination.distance_to(group_route_destination) < 0.1 and _remaining_distance() <= group_body_spacing * float(get_parent().get_child_count()):
 		for i in range(route_index, active_route.size() - 1):
 			if active_facing_commands.has(i):
 				return false
@@ -253,8 +271,15 @@ func _follow_route(delta: float) -> void:
 			# Yielding is normal group movement, not a wall collision.
 			travel_speed = 0.0
 			velocity = Vector2.ZERO
-			if not _try_spaced_arrival(spacing["peer"]):
-				stalled_on = spacing["peer"]
+			var peer: TacticalOperative = spacing["peer"]
+			# Independent plans must not silently consume another actor's endpoint.
+			if enforce_independent_spacing and not _has_spacing_link(peer) and not peer.route_executing:
+				_clear_spacing_stall()
+				route_executing = false
+				route_progress.emit(_remaining_points(), true)
+				return
+			if not _try_spaced_arrival(peer):
+				stalled_on = peer
 			break
 		if step >= distance - ARRIVAL_EPSILON:
 			_activate_waypoint(route_index)

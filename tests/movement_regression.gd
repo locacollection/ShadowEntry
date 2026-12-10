@@ -1559,13 +1559,23 @@ func _run() -> void:
 		var scaled_bounds: Vector3 = table_bounds.size * projection_api.fit_scale(table_bounds)
 		_check(table_bounds.has_volume() and scaled_bounds.is_equal_approx(projection_api.TARGET_SIZE), "Imported mesh fits normalized footprint")
 	imported_table.free()
-	_check(projection_api.RESOLUTION == Vector2i(192, 128), "Static furniture rendering has bounded texture resolution")
+	_check(projection_api.RESOLUTION == Vector2i(192, 128), "Static furniture rendering baseline has bounded texture resolution")
+	for id in ["DiningTable", "CoffeeTable", "Bed", "Sofa", "Cabinet"]:
+		var source: PackedScene = projection_api.source_for(id)
+		var instance := source.instantiate()
+		_check(instance is Node3D and (instance is MeshInstance3D or not instance.find_children("*", "MeshInstance3D", true, false).is_empty()), "Sourced furniture model imports with mesh geometry")
+		instance.free()
+	_check(projection_api.source_for("KitchenCounter") == null, "Custom sink and stove retain existing fallback")
 	# G4.4: default map uses real openings on both floors, not the fixture.
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
 	await process_frame
 	await physics_frame
 	await physics_frame
+	_check(is_equal_approx(game.route_validator.shape.radius, world_scale.OPERATOR_BODY_RADIUS + 2.0), "Default route sweep uses scaled operator clearance")
+	for member in game.operator_roster:
+		var shape_node := member.get_node("CollisionShape2D") as CollisionShape2D
+		_check(is_equal_approx((shape_node.shape as CircleShape2D).radius, world_scale.OPERATOR_BODY_RADIUS) and member.group_body_spacing >= world_scale.OPERATOR_BODY_RADIUS * 2.0, "Default physical body and actor spacing share visual scale")
 	for floor_key in game.floor_registry.floors:
 		var current_floor: TacticalFloor = game.floor_registry.floors[floor_key]
 		_check(not current_floor.legacy_test_layout and current_floor.furniture_specs().size() == 7, "Default floor uses furnished interior")
@@ -1578,6 +1588,7 @@ func _run() -> void:
 			_check(is_equal_approx(top.end.y, apron.position.y) and top.size.x == apron.size.x, "Furniture top and apron meet without a visual gap")
 		var door = game.map_objects.get_object(StringName(str(floor_key) + ":door"))
 		var origin: Vector2 = door.global_position
+		_check(door.body_size().y > game.route_validator.shape.radius * 2.0, "Integrated doorway fits the scaled swept body")
 		_check(game.map_objects.object_at(floor_key, origin, 0.0) == door and game.map_objects.object_at(floor_key, origin + Vector2(0, 55), 0.0) == null, "Rotated integrated door hit test follows its footprint")
 		var from := origin + Vector2(0, 55)
 		var to := origin - Vector2(0, 55)
@@ -1589,7 +1600,8 @@ func _run() -> void:
 		_check(game.route_validator.reachable_endpoint(space, from, to).distance_to(to) < 0.1, "Integrated open door permits movement through the wall gap")
 		var side_start := from + Vector2(70, 0)
 		var side_end := to + Vector2(70, 0)
-		_check(game.route_validator.reachable_endpoint(space, side_start, side_end).distance_to(side_end) > 1.0, "Wall next to opening remains solid")
+		var wall_stop: Vector2 = game.route_validator.reachable_endpoint(space, side_start, side_end)
+		_check(wall_stop.distance_to(side_end) > 1.0 and wall_stop.y >= origin.y + TacticalFloor.WALL_THICKNESS * 0.5 + world_scale.OPERATOR_BODY_RADIUS, "Wall next to opening preserves visible body clearance")
 	var tap_door = game.map_objects.get_object(&"ground:door")
 	var tap_position: Vector2 = root.get_canvas_transform() * tap_door.global_position
 	_check(game._try_map_object_tap(tap_position) and game.object_panel.visible and game._selected_map_object() == tap_door, "Direct map tap selects the correct object panel")
