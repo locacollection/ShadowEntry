@@ -15,3 +15,7 @@ User requirement: tap one character, highlight its whole remaining route includi
 
 ## Group body spacing (2026-12-10)
 User requests a default visible gap between game characters. Use 34 game world units center-to-center (body collision diameter 24), a provisional visual tuning value, not a real-world measurement. Limit connected actors' actual movement segment when an occupied join or shared route peer would overlap. A queued actor counts as arrived behind a waiting peer, then follows the original path after release. At a common occupied endpoint, finish behind the completed peer rather than overlap; preserve endpoint action. No wall collision changes, route offsets or automatic routing. Tests update both arrival orders and endpoint clearance. Complex short shared paths and Android visual feel require further verification.
+
+
+## Independent Multi-Select and Group Route tools
+Group Route is now available with at least two roster characters and does not require or modify Multi-Select membership. It joins explicitly drawn same-floor paths only. Multi-Select is a separate selection editing mode: map taps and roster buttons toggle membership without replacing the primary route editor; save/load and link speed are retained. RESET MULTI clears only selected pending plans and can be undone; normal RESET PLANS retains its all-plan behavior. Activating either editing tool exits the other, without deleting stored selection. Tests cover no-preselection joins, map selection and scoped reset. Android touch/layout check remains necessary.
