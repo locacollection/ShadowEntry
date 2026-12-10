@@ -53,7 +53,7 @@ static func validate(plan: Dictionary) -> PackedStringArray:
 					errors.append("Invalid solid: " + id + "/" + prop_id)
 				props[prop_id] = true
 		for point in floor.get("deployment", []):
-			if not Layout.spawn_is_clear(point, id == "upper", Scale.OPERATOR_BODY_RADIUS + 2.0):
+			if not spawn_is_clear(plan, floor, point, Scale.OPERATOR_BODY_RADIUS + 2.0):
 				errors.append("Blocked deployment on " + id)
 	if ids.is_empty():
 		errors.append("Plan requires at least one floor")
@@ -67,3 +67,15 @@ static func deployment_points(plan: Dictionary, floor_id: String) -> Array:
 		if floor.get("id") == floor_id:
 			return floor.get("deployment", []).duplicate()
 	return []
+
+# Validate against the supplied plan, not the training layout constants.
+static func spawn_is_clear(plan: Dictionary, floor: Dictionary, point: Vector2, radius: float) -> bool:
+	var bounds: Rect2 = plan.get("bounds", Rect2())
+	if not bounds.grow(-radius).has_point(point):
+		return false
+	for category in ["walls", "furniture"]:
+		for entry in floor.get(category, []):
+			var solid: Rect2 = entry["bounds"]
+			if solid.grow(radius).has_point(point):
+				return false
+	return true
