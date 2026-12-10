@@ -1429,7 +1429,8 @@ func _run() -> void:
 	game._on_pause_pressed()
 	_check(actor.waiting_code == 1 and actor.pending_waypoint_actions.size() == 1, "Future edit preserves manual wait")
 	game._on_pause_pressed()
-	game.planned_route = [actor.global_position, actor.global_position + Vector2(0, 45)]
+	var recovery_detour: Array[Vector2] = [actor.global_position, actor.global_position + Vector2(0, 45)]
+	game.planned_route = recovery_detour
 	game.waypoint_facing.clear()
 	game._commit_current_route()
 	game._on_pause_pressed()
@@ -1444,7 +1445,8 @@ func _run() -> void:
 			break
 	_check(not actor.route_executing and actor.get_look_hold_remaining() == 0.0 and game.planned_route.is_empty(), "Stationary hold completes and clears planned route")
 	game._on_pause_pressed()
-	game.planned_route = [actor.global_position]
+	var endpoint_plan: Array[Vector2] = [actor.global_position]
+	game.planned_route = endpoint_plan
 	game.set_waypoint_facing(0, "wait_code", Vector2(2, 0))
 	game._on_pause_pressed()
 	_check(actor.waiting_code == 2 and actor.route_executing, "Stationary wait can be released or reset")
