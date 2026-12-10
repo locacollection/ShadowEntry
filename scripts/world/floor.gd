@@ -22,6 +22,7 @@ func furniture_specs() -> Array:
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var body := StaticBody2D.new()
 	body.name = "Furniture"
 	body.collision_layer = 1
@@ -43,7 +44,7 @@ func _draw() -> void:
 	var room := Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE)
 	draw_rect(room.grow(44), Color("#343e3d"))
 	draw_rect(room.grow(12), Color("#252d2e"))
-	EnvironmentVisual.draw_surface(self, room, EnvironmentVisual.CONCRETE)
+	EnvironmentVisual.draw_surface(self, room, EnvironmentVisual.CONCRETE, Color("#b9c2c0"), 256.0)
 	# Material zones are decorative, not walls or new navigation regions.
 	var partition := get_node("Geometry/Partition") as CollisionShape2D
 	var edge := partition.position.x + WALL_THICKNESS * 0.5
