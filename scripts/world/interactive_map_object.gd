@@ -12,6 +12,7 @@ var object_label: String
 var kind := "door"
 var locked := false
 var state := CLOSED
+var integrated := false
 
 func configure(id: StringName, floor_key: StringName, label_text: String, prop_kind: String, is_locked: bool) -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
@@ -94,5 +95,6 @@ func _draw() -> void:
 		draw_line(Vector2(-5, -25), Vector2(5, -25), frame, 1.0)
 	if locked:
 		draw_circle(Vector2.ZERO, 5, Color(0.94, 0.65, 0.30))
-	draw_string(ThemeDB.fallback_font, Vector2(15, -5), object_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tint)
-	draw_string(ThemeDB.fallback_font, Vector2(15, 10), state_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.85, 0.91, 0.87))
+	if not integrated:
+		draw_string(ThemeDB.fallback_font, Vector2(15, -5), object_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tint)
+		draw_string(ThemeDB.fallback_font, Vector2(15, 10), state_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.85, 0.91, 0.87))
