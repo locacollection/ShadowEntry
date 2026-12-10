@@ -71,8 +71,12 @@ def download_terrain(directory):
     directory.mkdir()
     for key, asset_id in TERRAIN.items():
         files = json.loads(request("https://api.polyhaven.com/files/" + urllib.parse.quote(asset_id, safe="")))
-        for channel in ("diff", "nor_gl", "rough"):
-            record = files[channel]["1k"]["jpg"]
+        # API map labels differ from the downloaded filename suffixes.
+        for channel, api_names in {"diff": ("Diffuse", "diff", "diffuse"), "nor_gl": ("nor_gl",), "rough": ("Rough", "rough", "roughness")}.items():
+            normalized = {name.casefold(): value for name, value in files.items()}
+            record = next((normalized[name.casefold()].get("1k", {}).get("jpg") for name in api_names if isinstance(normalized.get(name.casefold()), dict) and normalized[name.casefold()].get("1k", {}).get("jpg")), None)
+            if not isinstance(record, dict) or "url" not in record:
+                raise ValueError(f"{asset_id}: missing 1k JPG {channel}; available API labels: {sorted(files)}")
             data = fetch(record)
             (directory / f"{key}_{channel}.jpg").write_bytes(data)
             records.append({"id": key, "channel": channel, "source": "https://polyhaven.com/a/" + asset_id, "license": "CC0-1.0", "sha256": hashlib.sha256(data).hexdigest()})
