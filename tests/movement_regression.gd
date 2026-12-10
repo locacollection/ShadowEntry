@@ -1686,6 +1686,7 @@ func _run() -> void:
 	_test_a05_outdoor_library()
 	_test_a06_vehicle_library()
 	_test_a07_character_library()
+	_test_a08_effect_library()
 	# C0.1: campaign metadata and building plan share the current layout.
 	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
 	var building_api = load("res://scripts/world/building_plan.gd")
@@ -1888,3 +1889,37 @@ func _test_a07_character_library() -> void:
 				_check(preview.has_node(NodePath(target_path)), "A0.7 animation track resolves")
 		preview.free()
 	_check(catalog.build_character("unknown") == null and catalog.build_animation("unknown") == null, "A0.7 unknown assets handled safely")
+
+
+func _test_a08_effect_library() -> void:
+	var catalog = load("res://scripts/assets/asset_catalog.gd")
+	var effects = load("res://scripts/assets/effect_library.gd")
+	_check(catalog.query("effect").size() == 10 and catalog.validate().is_empty(), "A0.8 effect catalog resolves")
+	for effect_id in effects.ids():
+		var full: Node3D = catalog.build_effect(effect_id)
+		var reduced: Node3D = catalog.build_effect(effect_id, 0.5)
+		_check(is_instance_valid(full) and is_instance_valid(reduced), "A0.8 build " + String(effect_id))
+		if full == null or reduced == null:
+			if full != null:
+				full.free()
+			if reduced != null:
+				reduced.free()
+			continue
+		var full_count := 0
+		var reduced_count := 0
+		var emitters_valid := true
+		for child in full.get_children():
+			var emitter := child as CPUParticles3D
+			if emitter == null:
+				emitters_valid = false
+				continue
+			full_count += emitter.amount
+			emitters_valid = emitters_valid and emitter.mesh != null and emitter.lifetime > 0.0 and not emitter.emitting
+		for child in reduced.get_children():
+			var emitter := child as CPUParticles3D
+			if emitter != null:
+				reduced_count += emitter.amount
+		_check(emitters_valid and full_count == effects.particle_count(effect_id) and full_count <= effects.MAX_PARTICLES_PER_EFFECT and reduced_count <= full_count, "A0.8 bounded emitters and quality")
+		full.free()
+		reduced.free()
+	_check(catalog.build_effect("rain", 1.0, false) == null and catalog.build_effect("unknown") == null, "A0.8 outdoor rain rule and unknown effect")
