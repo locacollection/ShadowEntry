@@ -53,6 +53,8 @@ jobs:
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
         run: python3 tools/fetch_realistic_assets.py
+      - name: Fetch pinned licensed skeletal character
+        run: python3 tools/fetch_licensed_character.py
       - name: Import project and smoke-test startup
         shell: bash
         run: |
