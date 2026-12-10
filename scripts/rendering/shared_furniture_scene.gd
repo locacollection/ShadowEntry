@@ -167,9 +167,12 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 				tallest_scene_point = maxf(tallest_scene_point, imported_bounds.end.y)
 		if imported == null:
 			_attach_reviewed_surface_detail(mount, String(spec["id"]), bounds.size / Scale.UNITS_PER_METER, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
-		var shadow := GroundShadow.mesh_parts(parts, Scale.UNITS_PER_METER)
-		if shadow.size() >= 3:
-			ground_shadows.append(shadow)
+		# Generated meshes cast their own directional shadow in the shared
+		# viewport. Do not overlay a rectangular proxy shadow on their floor.
+		if imported == null or not imported.has_meta("semantic_id"):
+			var shadow := GroundShadow.mesh_parts(parts, Scale.UNITS_PER_METER)
+			if shadow.size() >= 3:
+				ground_shadows.append(shadow)
 
 
 # Author-defined surface sockets, in local metres. No automatic rotation
@@ -461,7 +464,7 @@ func _zone_material(base: StandardMaterial3D, outside: bool) -> StandardMaterial
 		var mat := base.duplicate() as StandardMaterial3D
 		mat.emission_enabled = true
 		mat.emission = base.albedo_color * Color(ambient["color"])
-		mat.emission_energy_multiplier = float(ambient["energy"])
+		mat.emission_energy_multiplier = float(ambient["energy"]) * float(base.get_meta("generated_ambient_scale",1.0))
 		if base.albedo_texture != null:
 			mat.emission_texture = base.albedo_texture
 			mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
