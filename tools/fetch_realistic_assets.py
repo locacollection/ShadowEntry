@@ -21,6 +21,10 @@ ASSETS = {
     "outdoor_shrub": "shrub_02",
     "outdoor_tree": "quiver_tree_01",
     "outdoor_bench": "painted_wooden_bench",
+    "bed": "vintage_day_bed",
+    "electric_stove": "electric_stove",
+    "nightstand": "painted_wooden_nightstand",
+    "cutting_board": "wooden_cutting_board",
 }
 TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass"}
 AGENT = "ShadowEntry-AssetBuild/1.5"
