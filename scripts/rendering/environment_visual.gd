@@ -26,13 +26,76 @@ static func draw_surface(canvas: Node2D, bounds: Rect2, material: Texture2D, tin
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-static func draw_wall(canvas: Node2D, bounds: Rect2) -> void:
-	# Cutaway cap and inset edge stay inside the exact collision rectangle.
+# G4.1: an orthographic-looking cutaway profile inside the actual footprint.
+# Inward direction selects the prominent room-facing edge; the end faces
+# remain visible, so horizontal and vertical walls share one rendering rule.
+static func wall_profile(bounds: Rect2, inward: Vector2 = Vector2(1, 1)) -> Dictionary:
+	var depth := minf(12.0, minf(bounds.size.x, bounds.size.y) * 0.43)
+	var trim := minf(3.0, depth * 0.25)
+	var left := depth if inward.x < 0.0 else trim
+	var right := depth if inward.x >= 0.0 else trim
+	var top := depth if inward.y < 0.0 else trim
+	var bottom := depth if inward.y >= 0.0 else trim
+	var cap := Rect2(bounds.position + Vector2(left, top), bounds.size - Vector2(left + right, top + bottom))
+	var a := bounds.position
+	var b := Vector2(bounds.end.x, bounds.position.y)
+	var c := bounds.end
+	var d := Vector2(bounds.position.x, bounds.end.y)
+	var e := cap.position
+	var f := Vector2(cap.end.x, cap.position.y)
+	var g := cap.end
+	var h := Vector2(cap.position.x, cap.end.y)
+	return {"base": bounds, "cap": cap, "faces": [
+		PackedVector2Array([a, b, f, e]),
+		PackedVector2Array([b, c, g, f]),
+		PackedVector2Array([c, d, h, g]),
+		PackedVector2Array([d, a, e, h])
+	]}
+
+
+static func draw_contact_shadow(canvas: Node2D, bounds: Rect2, width: float = 12.0) -> void:
+	# Static contact shading only; no collision changes, dynamic light passes,
+	# or extra render targets. Draw all shadows before any solid geometry.
+	for step in range(4, 0, -1):
+		var spread := width * float(step) / 4.0
+		canvas.draw_rect(bounds.grow(spread), Color(0.025, 0.044, 0.052, 0.055 + (4 - step) * 0.021))
+
+
+static func _draw_wall_face(canvas: Node2D, quad: PackedVector2Array, tint: Color) -> void:
+	# Texture coordinates use world-scale distances, not source pixel size.
+	var uv := PackedVector2Array()
+	var span := quad[0].distance_to(quad[1]) / 180.0
+	var depth := quad[0].distance_to(quad[3]) / 90.0
+	uv.append(Vector2.ZERO)
+	uv.append(Vector2(span, 0))
+	uv.append(Vector2(span, depth))
+	uv.append(Vector2(0, depth))
+	canvas.draw_colored_polygon(quad, tint, uv, WALL)
+
+
+static func draw_wall(canvas: Node2D, bounds: Rect2, inward: Vector2 = Vector2(1, 1)) -> void:
+	var profile := wall_profile(bounds, inward)
+	var cap: Rect2 = profile["cap"]
+	var faces: Array = profile["faces"]
 	canvas.draw_rect(bounds, INK)
-	canvas.draw_rect(bounds.grow(-2.0), Color("#646b69"))
-	draw_surface(canvas, bounds.grow(-5.0), WALL, Color("#c4c8be"), 180.0)
-	canvas.draw_line(bounds.position + Vector2(3, 3), Vector2(bounds.end.x - 3, bounds.position.y + 3), Color("#c1c5b9"), 2.0)
-	canvas.draw_line(Vector2(bounds.position.x + 3, bounds.end.y - 4), bounds.end - Vector2(3, 4), Color("#494f4d"), 3.0)
+	var tints := [Color("#819097"), Color("#687779"), Color("#c1bbaa"), Color("#a7b4b4")]
+	for i in range(faces.size()):
+		_draw_wall_face(canvas, faces[i], tints[i])
+	# Raised cut edge: narrow, brighter photographic top with restrained
+	# cross-section lines. These are geometry markings, not generated textures.
+	draw_surface(canvas, cap, WALL, Color("#e1ddd0"), 128.0)
+	canvas.draw_rect(cap, Color("#c9c5b7"), false, 1.0)
+	if cap.size.x > cap.size.y:
+		var x := cap.position.x + 4.0
+		while x + 4.0 < cap.end.x:
+			canvas.draw_line(Vector2(x, cap.end.y - 1.0), Vector2(x + 4.0, cap.position.y + 1.0), Color(0.18, 0.22, 0.23, 0.30), 0.8, true)
+			x += 7.0
+	else:
+		var y := cap.position.y + 4.0
+		while y + 4.0 < cap.end.y:
+			canvas.draw_line(Vector2(cap.position.x + 1.0, y + 4.0), Vector2(cap.end.x - 1.0, y), Color(0.18, 0.22, 0.23, 0.30), 0.8, true)
+			y += 7.0
+	canvas.draw_rect(bounds.grow(-0.5), Color("#39413e"), false, 1.0)
 
 
 static func draw_rug(canvas: Node2D, bounds: Rect2, tint: Color) -> void:

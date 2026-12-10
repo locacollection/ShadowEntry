@@ -1504,6 +1504,20 @@ func _run() -> void:
 		var decorated_partition := decorated_floor.get_node("Geometry/Partition") as CollisionShape2D
 		var partition_bounds: Rect2 = environment_api.bounds_for_shape(decorated_partition)
 		_check(partition_bounds.get_center() == decorated_partition.position and partition_bounds.size == Vector2(28, 210), "Wall rendering follows each floor collision geometry")
+		for wall_shape in decorated_floor.get_node("Geometry").get_children():
+			if wall_shape is CollisionShape2D and wall_shape.shape is RectangleShape2D:
+				var wall_bounds: Rect2 = environment_api.bounds_for_shape(wall_shape)
+				var profile: Dictionary = environment_api.wall_profile(wall_bounds, -wall_shape.position.sign())
+				var cap_bounds: Rect2 = profile["cap"]
+				_check(profile["base"] == wall_bounds and wall_bounds.encloses(cap_bounds) and cap_bounds.size.x > 0 and cap_bounds.size.y > 0 and profile["faces"].size() == 4, "Cutaway cap and side faces remain inside physical wall")
+				var all_inside := true
+				for face in profile["faces"]:
+					for vertex in face:
+						all_inside = all_inside and wall_bounds.grow(0.01).has_point(vertex)
+				_check(all_inside, "Projected wall vertices do not cover adjacent walkable space")
+		var east_face: Rect2 = environment_api.wall_profile(partition_bounds, Vector2.RIGHT)["cap"]
+		var west_face: Rect2 = environment_api.wall_profile(partition_bounds, Vector2.LEFT)["cap"]
+		_check(east_face.position.x < west_face.position.x and east_face.size == west_face.size, "Wall face profile mirrors toward room side")
 		var furniture_body := decorated_floor.get_node("Furniture") as StaticBody2D
 		_check(furniture_body.collision_layer == 1 and furniture_body.get_child_count() == decorated_floor.furniture_specs().size(), "Furniture participates in existing route collision mask")
 		for spec in decorated_floor.furniture_specs():
