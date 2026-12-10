@@ -1493,6 +1493,27 @@ func _run() -> void:
 	# The graphical viewport is intentionally not allocated under headless CI.
 	var rig_api = load("res://scripts/rendering/character_rig.gd")
 	_check(rig_api.RESOLUTION == Vector2i(192, 192), "Detailed renderer uses bounded viewport resolution")
+	# G3: rendered wall geometry and furniture use their actual collision bounds.
+	var environment_api = load("res://scripts/rendering/environment_visual.gd")
+	_check(environment_api.WOOD.get_size() == Vector2(128, 128) and environment_api.TILE.get_size() == Vector2(128, 128) and environment_api.CONCRETE.get_size() == Vector2(128, 128), "Original material textures imported")
+	for floor_key in game.floor_registry.floors:
+		var decorated_floor: TacticalFloor = game.floor_registry.floors[floor_key]
+		var decorated_partition := decorated_floor.get_node("Geometry/Partition") as CollisionShape2D
+		var partition_bounds: Rect2 = environment_api.bounds_for_shape(decorated_partition)
+		_check(partition_bounds.get_center() == decorated_partition.position and partition_bounds.size == Vector2(28, 210), "Wall rendering follows each floor collision geometry")
+		var furniture_body := decorated_floor.get_node("Furniture") as StaticBody2D
+		_check(furniture_body.collision_layer == 1 and furniture_body.get_child_count() == decorated_floor.furniture_specs().size(), "Furniture participates in existing route collision mask")
+		for spec in decorated_floor.furniture_specs():
+			var furniture_shape := furniture_body.get_node(str(spec["id"])) as CollisionShape2D
+			_check(environment_api.bounds_for_shape(furniture_shape) == spec["bounds"], "Furniture collision and art share exact bounds")
+	var decorated_origin: Vector2 = game.floor_registry.origin(&"ground")
+	var furniture_start := decorated_origin + Vector2(260, 244)
+	var furniture_end := decorated_origin + Vector2(425, 244)
+	var furniture_tip: Vector2 = game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, furniture_start, furniture_end)
+	_check(furniture_tip.x < decorated_origin.x + 287.0 and furniture_tip.x > furniture_start.x, "Route cannot cross solid cabinet")
+	var rug_start := decorated_origin + Vector2(260, 165)
+	var rug_end := decorated_origin + Vector2(350, 165)
+	_check(game.route_validator.reachable_endpoint(game.get_world_2d().direct_space_state, rug_start, rug_end).distance_to(rug_end) < 0.1, "Decorative rug remains walkable")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
