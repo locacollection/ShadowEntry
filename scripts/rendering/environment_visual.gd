@@ -1,9 +1,10 @@
 extends RefCounted
-# Original static environment rendering. Uses imported small repeating textures;
-# no per-frame procedural noise, dynamic lights, or modifications to collision.
-const CONCRETE: Texture2D = preload("res://assets/environment/concrete.svg")
-const WOOD: Texture2D = preload("res://assets/environment/wood.svg")
-const TILE: Texture2D = preload("res://assets/environment/tile.svg")
+# Licensed photographic diffuse maps from Poly Haven (CC0). See asset credits.
+# Static canvas rendering; texture scale is separate from collision geometry.
+const CONCRETE: Texture2D = preload("res://assets/environment/licensed/concrete_floor.jpg")
+const WOOD: Texture2D = preload("res://assets/environment/licensed/wood_floor_worn.jpg")
+const TILE: Texture2D = preload("res://assets/environment/licensed/floor_tiles_06.jpg")
+const WALL: Texture2D = preload("res://assets/environment/licensed/concrete_wall_003.jpg")
 const INK := Color("#20292b")
 
 
@@ -12,15 +13,24 @@ static func bounds_for_shape(shape_node: CollisionShape2D) -> Rect2:
 	return Rect2(shape_node.position - shape.size * 0.5, shape.size)
 
 
-static func draw_surface(canvas: Node2D, bounds: Rect2, material: Texture2D, tint: Color = Color.WHITE) -> void:
-	canvas.draw_texture_rect(material, bounds, true, tint)
+static func material_scale(material: Texture2D, repeat_size: float = 200.0) -> Vector2:
+	# Source pixels are not world units. Scale both axes consistently so
+	# importing a higher-resolution photo does not enlarge the pattern.
+	return Vector2.ONE * repeat_size / float(maxi(material.get_width(), 1))
+
+
+static func draw_surface(canvas: Node2D, bounds: Rect2, material: Texture2D, tint: Color = Color.WHITE, repeat_size: float = 200.0) -> void:
+	var scale := material_scale(material, repeat_size)
+	canvas.draw_set_transform(bounds.position, 0.0, scale)
+	canvas.draw_texture_rect(material, Rect2(Vector2.ZERO, bounds.size / scale), true, tint)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 static func draw_wall(canvas: Node2D, bounds: Rect2) -> void:
 	# Cutaway cap and inset edge stay inside the exact collision rectangle.
 	canvas.draw_rect(bounds, INK)
 	canvas.draw_rect(bounds.grow(-2.0), Color("#646b69"))
-	canvas.draw_rect(bounds.grow(-5.0), Color("#9ca19a"))
+	draw_surface(canvas, bounds.grow(-5.0), WALL, Color("#c4c8be"), 180.0)
 	canvas.draw_line(bounds.position + Vector2(3, 3), Vector2(bounds.end.x - 3, bounds.position.y + 3), Color("#c1c5b9"), 2.0)
 	canvas.draw_line(Vector2(bounds.position.x + 3, bounds.end.y - 4), bounds.end - Vector2(3, 4), Color("#494f4d"), 3.0)
 
@@ -41,7 +51,7 @@ static func draw_furniture(canvas: Node2D, bounds: Rect2, kind: String) -> void:
 	canvas.draw_rect(bounds, INK)
 	var inside := bounds.grow(-2.0)
 	if kind == "cabinet":
-		draw_surface(canvas, inside, WOOD, Color("#b9a68f"))
+		draw_surface(canvas, inside, WOOD, Color("#e0c8ad"), 90.0)
 		canvas.draw_rect(inside.grow(-3.0), Color("#a38a6d"), false, 2.0)
 		for i in range(3):
 			var x := inside.position.x + inside.size.x * float(i) / 3.0

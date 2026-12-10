@@ -2,6 +2,9 @@
 ## Reference-first consistency
 Door Kickers 2 is the primary reference for gameplay feel and interaction consistency. Shadow Entry remains an original police-themed, top-down, Android-first Godot game. Match verified behavior and usability rather than copying proprietary source, assets, branding, or exact artwork.
 
+## Graphics asset standard
+User direction (2026-12-10): prefer professionally made, externally sourced photographic textures and models over generated placeholder artwork. Choose CC0 or other verified game-compatible licenses; record original asset page, license, acquisition source and content hash in docs/ASSET_CREDITS.md before bundling. Keep DK2 as visual/reference material unless specific redistribution and reuse permission is established. Preserve collision and maintain adjustable performance settings. Actual device rendering must be tested separately from headless CI.
+
 For every gameplay, UI, input, animation, camera, AI, or environment feature and bug:
 1. Reopen the relevant user-uploaded DK2 configurations, localization, tutorial/gameplay recordings, or logs. Inspect surrounding interactions, not merely the named feature. Prefer direct evidence over earlier summaries. Use official documentation or current public sources where useful, separating community wishes from verified existing behavior.
 2. Record evidence and uncertainty in the feature notes: configuration-confirmed, visually observed, user requirement, inferred design decision, or unknown. Do not present guessed native logic or parameters as recovered source.
