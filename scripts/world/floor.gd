@@ -62,7 +62,7 @@ func _ready() -> void:
 		furniture_scene = SharedFurnitureScene.new()
 		add_child(furniture_scene)
 		furniture_scene.projection_ready.connect(_on_shared_scene_ready)
-		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT)
+		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT, ground_surface_specs())
 	_build_directional_shadows()
 	# Keep the continuous top plane above props, below operator markers.
 	wall_cap_layer = Node2D.new()
@@ -82,6 +82,38 @@ func _on_shared_scene_ready() -> void:
 
 func _shared_walls_ready() -> bool:
 	return is_instance_valid(furniture_scene) and furniture_scene.walls_in_scene and furniture_scene.ready_image
+
+
+func _shared_ground_ready() -> bool:
+	return _shared_walls_ready() and furniture_scene.ground_in_scene
+
+# Every ground material uses the same map coordinates as the 2D fallback.
+# Heights in metres are intentionally tiny; no new physical blockers.
+func ground_surface_specs() -> Array:
+	var specs: Array = [
+		{"id": "Foundation", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE), "material": "concrete", "tint": Color("#b9c2c0"), "repeat": 256.0, "height": -0.008}
+	]
+	for index in range(InteriorLayout.ROOM_SPECS.size()):
+		var room: Dictionary = InteriorLayout.ROOM_SPECS[index]
+		var tiled: bool = room["material"] == "tile"
+		specs.append({"id": "Room" + str(index), "bounds": room["bounds"], "material": room["material"], "tint": Color("#b7c5c5") if tiled else Color("#c0b6a6"), "repeat": 200.0, "height": 0.0})
+	var rugs := [
+		{"bounds": Rect2(-408, 49, 246, 180), "tint": Color("#798a7e")},
+		{"bounds": Rect2(177, 119, 211, 91), "tint": Color("#a28e80")}
+	]
+	for index in range(rugs.size()):
+		var rug: Dictionary = rugs[index]
+		var bounds: Rect2 = rug["bounds"]
+		var tint: Color = rug["tint"]
+		specs.append({"id": "RugBorder" + str(index), "bounds": bounds, "material": "solid", "tint": tint.darkened(0.35), "repeat": 180.0, "height": 0.006})
+		specs.append({"id": "Rug" + str(index), "bounds": bounds.grow(-3.0), "material": "carpet", "tint": tint.lightened(0.4), "repeat": 180.0, "height": 0.009})
+	for opening in InteriorLayout.OPENINGS:
+		if opening["id"] == "window":
+			continue
+		var center: Vector2 = opening["position"]
+		var size := Vector2(InteriorLayout.OPENING, WALL_THICKNESS) if opening["horizontal"] else Vector2(WALL_THICKNESS, InteriorLayout.OPENING)
+		specs.append({"id": "Threshold_" + String(opening["id"]), "bounds": Rect2(center - size * 0.5, size), "material": "wood", "tint": Color("#b6a58e"), "repeat": 120.0, "height": 0.002})
+	return specs
 
 func _process(_delta: float) -> void:
 	if is_visible_in_tree():
@@ -159,9 +191,11 @@ func _draw() -> void:
 	var room := Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE)
 	draw_rect(room.grow(44), Color("#263338"))
 	draw_rect(room.grow(12), Color("#252d2e"))
-	EnvironmentVisual.draw_surface(self, room, EnvironmentVisual.CONCRETE, Color("#b9c2c0"), 256.0)
+	if not _shared_ground_ready():
+		EnvironmentVisual.draw_surface(self, room, EnvironmentVisual.CONCRETE, Color("#b9c2c0"), 256.0)
 	if not legacy_test_layout:
-		_draw_connected_rooms()
+		if not _shared_ground_ready():
+			_draw_connected_rooms()
 		_draw_solids()
 		return
 	# Material zones are decorative, not walls or new navigation regions.
@@ -195,13 +229,14 @@ func _draw_connected_rooms() -> void:
 
 
 func _draw_solids() -> void:
-	_draw_joined_wall_shadows()
-	for polygon in directional_wall_shadows:
-		draw_colored_polygon(polygon, Color(0.075, 0.085, 0.10, 0.14))
-	for polygon in directional_prop_shadows:
-		draw_colored_polygon(polygon, Color(0.055, 0.065, 0.08, 0.18))
-	for spec in furniture_specs():
-		EnvironmentVisual.draw_contact_shadow(self, spec["bounds"], 9.0)
+	if not _shared_ground_ready():
+		_draw_joined_wall_shadows()
+		for polygon in directional_wall_shadows:
+			draw_colored_polygon(polygon, Color(0.075, 0.085, 0.10, 0.14))
+		for polygon in directional_prop_shadows:
+			draw_colored_polygon(polygon, Color(0.055, 0.065, 0.08, 0.18))
+		for spec in furniture_specs():
+			EnvironmentVisual.draw_contact_shadow(self, spec["bounds"], 9.0)
 	var projected_texture: Texture2D = furniture_scene.texture() if is_instance_valid(furniture_scene) else null
 	if projected_texture != null:
 		draw_texture_rect(projected_texture, furniture_scene.composite_rect, false)
