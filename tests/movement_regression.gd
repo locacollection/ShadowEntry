@@ -1685,6 +1685,7 @@ func _run() -> void:
 	_test_a04_interior_library()
 	_test_a05_outdoor_library()
 	_test_a06_vehicle_library()
+	_test_a07_character_library()
 	# C0.1: campaign metadata and building plan share the current layout.
 	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
 	var building_api = load("res://scripts/world/building_plan.gd")
@@ -1856,3 +1857,29 @@ func _test_a06_vehicle_library() -> void:
 		_check(shell_found, "A0.6 bevelled body shell")
 		instance.free()
 	_check(catalog.build_vehicle("unknown") == null and not factory.solid_footprint("unknown").has_area(), "A0.6 unknown model handled safely")
+
+
+func _test_a07_character_library() -> void:
+	var catalog = load("res://scripts/assets/asset_catalog.gd")
+	var characters = load("res://scripts/assets/character_models.gd")
+	var animations = load("res://scripts/assets/character_animations.gd")
+	_check(catalog.query("character").size() == 7 and catalog.query("animation").size() == 6 and catalog.validate().is_empty(), "A0.7 character and animation catalog resolves")
+	for character_id in characters.ids():
+		var preview: Node3D = catalog.build_character(character_id)
+		_check(is_instance_valid(preview), "A0.7 build " + String(character_id))
+		if not is_instance_valid(preview):
+			continue
+		var player := preview.get_node_or_null("PreviewAnimations") as AnimationPlayer
+		_check(player != null and player.get_animation_list().size() == 6, "A0.7 shared animation player")
+		_check(preview.find_children("*", "MeshInstance3D", true, false).size() >= 18, "A0.7 articulated body mesh")
+		_check(is_equal_approx(float(preview.get_meta("height_metres")), float(characters.specification(character_id)["height"])), "A0.7 height metadata")
+		for clip_id in animations.ids():
+			var clip: Animation = player.get_animation(clip_id)
+			_check(clip != null and clip.length > 0.0, "A0.7 valid animation " + String(clip_id))
+			if clip == null:
+				continue
+			for track in range(clip.get_track_count()):
+				var target_path := String(clip.track_get_path(track)).get_slice(":", 0)
+				_check(preview.has_node(NodePath(target_path)), "A0.7 animation track resolves")
+		preview.free()
+	_check(catalog.build_character("unknown") == null and catalog.build_animation("unknown") == null, "A0.7 unknown assets handled safely")
