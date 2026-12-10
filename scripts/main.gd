@@ -2,6 +2,7 @@ extends Node2D
 
 const OPERATIVE_SCENE: PackedScene = preload("res://scenes/actors/operative.tscn")
 const WorldScale = preload("res://scripts/world/world_scale.gd")
+const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
 const ROUTE_ANCHOR_RADIUS := 38.0
 const DRAG_START_THRESHOLD := 12.0
 const WAYPOINT_SPACING := 12.0
@@ -182,8 +183,16 @@ func _ready() -> void:
 
 
 func _spawn_initial_operative() -> void:
-	operative = _spawn_member("Alpha01", Vector2(-250.0, 120.0), true)
-	_spawn_member("Alpha02", Vector2(-250.0, 215.0), false)
+	var first := Vector2(-250.0, 120.0)
+	var second := Vector2(-250.0, 215.0)
+	if not legacy_test_map:
+		var clearance := WorldScale.OPERATOR_BODY_RADIUS + 2.0
+		first = InteriorLayout.find_clear_spawn(InteriorLayout.START_POINTS[0], false, clearance)
+		second = InteriorLayout.find_clear_spawn(InteriorLayout.START_POINTS[1], false, clearance, [first])
+		# A broken layout must not silently place an operator inside a solid.
+		assert(first.is_finite() and second.is_finite(), "Interior requires two clear operator spawns")
+	operative = _spawn_member("Alpha01", first, true)
+	_spawn_member("Alpha02", second, false)
 	# Keep a single camera independent of operator selection and movement.
 	map_camera = operative.get_node("Camera2D") as Camera2D
 	map_camera.reparent(self, true)
