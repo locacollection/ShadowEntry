@@ -57,7 +57,7 @@ func _ready() -> void:
 	if not legacy_test_layout and DisplayServer.get_name() != "headless":
 		for spec in furniture_specs():
 			var id: String = spec["id"]
-			var key := "Cabinet" if id == "BedroomCabinet" else id
+			var key := id
 			if FurnitureProjection.source_for(id) == null:
 				continue
 			if not furniture_projections.has(key):
@@ -87,6 +87,32 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if is_visible_in_tree():
 		_update_wall_camera()
+		_update_furniture_camera()
+
+
+func _update_furniture_camera() -> void:
+	if furniture_projections.is_empty():
+		return
+	var camera := get_viewport().get_camera_2d()
+	if not is_instance_valid(camera):
+		return
+	var viewport_size := get_viewport_rect().size
+	var origin := perspective_camera_origin(camera, viewport_size)
+	var ratio := perspective_height_ratio(camera.zoom.y, viewport_size.y)
+	var screen_world := Rect2(camera.get_screen_center_position() - viewport_size / camera.zoom * 0.5, viewport_size / camera.zoom).grow(140.0)
+	var changed := false
+	for spec in furniture_specs():
+		var projection: FurnitureProjection = furniture_projections.get(spec["id"])
+		if not is_instance_valid(projection):
+			continue
+		var bounds: Rect2 = spec["bounds"]
+		var center := to_global(bounds.get_center())
+		if not screen_world.has_point(center):
+			continue
+		if projection.update_view(origin, center, WALL_RENDER_HEIGHT, ratio):
+			changed = true
+	if changed:
+		queue_redraw()
 
 
 func _update_wall_camera() -> void:
@@ -185,12 +211,12 @@ func _draw_solids() -> void:
 	for spec in furniture_specs():
 		var bounds: Rect2 = spec["bounds"]
 		var projected_texture: Texture2D = null
-		var key: String = "Cabinet" if spec["id"] == "BedroomCabinet" else spec["id"]
+		var key: String = spec["id"]
 		var projection: FurnitureProjection = furniture_projections.get(key)
 		if is_instance_valid(projection):
 			projected_texture = projection.texture()
 		if projected_texture != null:
-			draw_texture_rect(projected_texture, bounds, false)
+			draw_texture_rect(projected_texture, projection.composite_bounds(bounds), false)
 		else:
 			EnvironmentVisual.draw_furniture(self, bounds, spec["kind"])
 	EnvironmentVisual.draw_stairs(self, Vector2(310, -180), floor_id == &"ground")
