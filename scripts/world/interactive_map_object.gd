@@ -66,7 +66,7 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
 		return
-	var center := to_local(camera.get_screen_center_position())
+	var center := to_local(TacticalFloor.perspective_camera_origin(camera, get_viewport_rect().size))
 	var ratio := TacticalFloor.perspective_height_ratio(camera.zoom.y, get_viewport_rect().size.y)
 	if center.distance_squared_to(render_camera_center) > 0.0025 or not is_equal_approx(ratio, render_height_ratio):
 		render_camera_center = center
@@ -93,7 +93,7 @@ func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_co
 				continue
 			var points := PackedVector2Array([corners[i], corners[j], top[j], top[i]])
 			var span := corners[i].distance_to(corners[j]) / 100.0
-			var uv := PackedVector2Array([Vector2.ZERO, Vector2(span, 0), Vector2(span, height * 0.52), Vector2(0, height * 0.52)])
+			var uv := PackedVector2Array([Vector2.ZERO, Vector2(span, 0), Vector2(span, height * TacticalFloor.WALL_RENDER_HEIGHT / 180.0), Vector2(0, height * TacticalFloor.WALL_RENDER_HEIGHT / 180.0)])
 			draw_colored_polygon(points, face_color, uv, material)
 	draw_colored_polygon(top, top_color)
 	var outline := top.duplicate()
@@ -121,7 +121,7 @@ func _draw_integrated_prop() -> void:
 	elif state != OPEN:
 		var length := span if state == CLOSED else span * 0.72
 		var leaf := Rect2(-2.4, start, 4.8, length)
-		_draw_extruded_prop(leaf, 0.92, Color("#b6a28a"), Color("#9d8061"), EnvironmentVisual.WOOD)
+		_draw_extruded_prop(leaf, 0.92, Color("#b6a28a"), Color("#786c5d"), EnvironmentVisual.WOOD)
 		var handle := Vector2(3.2, start + length - 4.0)
 		draw_circle(_prop_top(handle, 0.5), 1.7, Color("#d8d4c7"))
 	# Project only the narrow top trim, not an opaque floor-to-ceiling box.
