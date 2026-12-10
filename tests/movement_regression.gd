@@ -1314,6 +1314,8 @@ func _run() -> void:
 	game.shared_route_graph.restore({join_code: segment_record})
 	game.operator_plans[actor.name].capture(joined_a["points"], first_commands, false)
 	game.operator_plans[shared_other.name].capture(shared_b["points"], shared_b["commands"], false)
+	# Direct fixture setup bypasses the normal editor; reload its selected cache.
+	game._reload_selected_plan()
 	actor.assign_route(joined_a["points"], first_commands)
 	shared_other.assign_route(shared_b["points"], shared_b["commands"])
 	actor.set_execution_paused(false)
