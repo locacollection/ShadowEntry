@@ -303,6 +303,20 @@ func wall_occlusion_rects() -> Array[Rect2]:
 	return result
 
 
+# The furniture renderer lives in a metre-based 3D world; export its actual
+# part bounds in the same global map units as the operator and wall mask.
+func furniture_depth_boxes() -> Array[AABB]:
+	var result: Array[AABB] = []
+	if not is_instance_valid(furniture_scene):
+		return result
+	for part in furniture_scene.depth_boxes:
+		var p := part.position * WorldScale.UNITS_PER_METER
+		var size := part.size * WorldScale.UNITS_PER_METER
+		var ground := to_global(Vector2(p.x, p.z))
+		result.append(AABB(Vector3(ground.x, p.y, ground.y), size))
+	return result
+
+
 func _draw_joined_wall_shadows() -> void:
 	if wall_visual_cache.is_empty():
 		_build_wall_visual_cache()
