@@ -401,6 +401,127 @@ const ASSETS := [
   "loop": true,
   "review": "audition_pending"
 }
+,
+{
+  "id": "architecture.door_wood",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "door_wood",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.door_metal",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "door_metal",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.door_glass",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "door_glass",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.window_single",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "window_single",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.window_double",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "window_double",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.wall_plaster",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "wall_plaster",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.wall_concrete",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "wall_concrete",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.stairs_straight",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "stairs_straight",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.railing_metal",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "railing_metal",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.fence_panel",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "fence_panel",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.roof_flat",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "roof_flat",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "architecture.gate_metal",
+  "type": "procedural_model",
+  "category": "architecture",
+  "event": "gate_metal",
+  "path": "res://scripts/assets/architecture_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
@@ -432,3 +553,8 @@ static func validate() -> PackedStringArray:
 		if not ResourceLoader.exists(String(entry["path"])):
 			errors.append("Missing asset resource: " + id)
 	return errors
+
+# Model factory is deliberately independent of the map's physics.
+static func build_architecture(id: String) -> Node3D:
+	var factory = load("res://scripts/assets/architecture_models.gd")
+	return factory.build(id)
