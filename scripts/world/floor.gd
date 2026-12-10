@@ -5,14 +5,15 @@ class_name TacticalFloor
 @export var floor_label: String = "Ground Floor"
 @export var floor_elevation: float = 0.0
 
-const ROOM_SIZE := Vector2(920.0, 620.0)
-const WALL_THICKNESS := 28.0
+const WorldScale = preload("res://scripts/world/world_scale.gd")
+const ROOM_SIZE := WorldScale.BUILDING_METERS * WorldScale.UNITS_PER_METER
+const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 # Small furnishing zone in the previously unused lower-right corner.
 # Each visible solid shares its exact rectangle with collision.
 const FURNITURE := [
-	{"id": "Cabinet", "kind": "cabinet", "bounds": Rect2(300, 224, 112, 40)},
-	{"id": "Sofa", "kind": "sofa", "bounds": Rect2(386, 100, 48, 92)}
+	{"id": "Cabinet", "kind": "cabinet", "bounds": Rect2(Vector2(300, 224), WorldScale.CABINET_METERS * WorldScale.UNITS_PER_METER)},
+	{"id": "Sofa", "kind": "sofa", "bounds": Rect2(Vector2(370, 80), WorldScale.SOFA_METERS * WorldScale.UNITS_PER_METER)}
 ]
 
 
@@ -52,6 +53,10 @@ func _draw() -> void:
 	EnvironmentVisual.draw_surface(self, Rect2(Vector2(edge, -296), Vector2(446.0 - edge, 256)), EnvironmentVisual.TILE)
 	EnvironmentVisual.draw_surface(self, Rect2(256, 70, 190, 226), EnvironmentVisual.WOOD, Color("#d1c6b5"))
 	EnvironmentVisual.draw_rug(self, Rect2(274, 117, 100, 94), Color("#586b68") if floor_id == &"ground" else Color("#77635b"))
+	# Soft room lighting is static and does not modify the physics geometry.
+	EnvironmentVisual.draw_room_light(self, Rect2(-446, -296, partition.position.x + 432.0, 256.0), Color(1.0, 0.89, 0.72, 0.10))
+	EnvironmentVisual.draw_room_light(self, Rect2(edge, -296, 446.0 - edge, 256.0), Color(0.83, 0.91, 1.0, 0.09))
+	EnvironmentVisual.draw_room_light(self, Rect2(-446, -40, 892, 336), Color(1.0, 0.93, 0.81, 0.055))
 	# Separate contact shading pass avoids painting shadows over wall caps
 	# or furniture. Drawn only with the static floor canvas.
 	var walls: Array[CollisionShape2D] = []
