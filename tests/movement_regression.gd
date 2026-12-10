@@ -1505,6 +1505,15 @@ func _run() -> void:
 	var rig_api = load("res://scripts/rendering/character_rig.gd")
 	_check(rig_api.RESOLUTION == Vector2i(320, 320), "Detailed renderer uses bounded viewport resolution")
 	_check(absf(rig_api.CAMERA_POSITION.z - rig_api.CAMERA_TARGET.z) / (rig_api.CAMERA_POSITION.y - rig_api.CAMERA_TARGET.y) < 0.15, "Detailed operator camera uses near-vertical projection")
+	# G5.7: visual two-segment gait preserves bone lengths and hip anchor.
+	var gait_hip := Vector3(0.0, rig_api.HIP_HEIGHT, 0.0)
+	for gait_target in [Vector3(0.0, 0.11, 0.0), Vector3(0.12, 0.16, 0.0), Vector3(-0.12, 0.11, 0.0), Vector3(0.0, 0.14, 0.12), Vector3(0.0, -1.0, 0.0)]:
+		var gait_solution: Dictionary = rig_api.solve_leg(gait_hip, gait_target)
+		var gait_knee: Vector3 = gait_solution["knee"]
+		var gait_ankle: Vector3 = gait_solution["ankle"]
+		_check(is_equal_approx(gait_hip.distance_to(gait_knee), rig_api.THIGH_LENGTH) and is_equal_approx(gait_knee.distance_to(gait_ankle), rig_api.SHIN_LENGTH), "G5.7 articulated gait retains both segment lengths")
+		if gait_hip.distance_to(gait_target) < rig_api.THIGH_LENGTH + rig_api.SHIN_LENGTH - 0.001:
+			_check(gait_ankle.is_equal_approx(gait_target), "G5.7 foot follows reachable gait target")
 	# G3: rendered wall geometry and furniture use their actual collision bounds.
 	var environment_api = load("res://scripts/rendering/environment_visual.gd")
 	for material in [environment_api.WOOD, environment_api.TILE, environment_api.CONCRETE, environment_api.WALL]:
