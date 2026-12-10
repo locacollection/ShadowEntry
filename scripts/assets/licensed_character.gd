@@ -1,0 +1,76 @@
+extends RefCounted
+# Licensed artist-authored mesh and imported skeletal animation.
+const MODEL := "res://assets/characters/licensed/soldier.glb"
+const HEIGHT := 1.80
+const CREDIT := "FREE [Military Soldier] RIGGED by BAMEN (CC BY 4.0); animations Quaternius (CC0) and 100STYLE: Ian Mason, Sebastian Starke, Taku Komura (CC BY 4.0); adapted via cktang88/3d-fps."
+const SOURCE := "https://github.com/cktang88/3d-fps/blob/130ac2a5c856401ec36e7d35afcfefe40c5801f4/README.md"
+const CLIPS := {"idle":"ready_idle","walk":"mocap_walk_F","walk_b":"mocap_walk_B","strafe_l":"mocap_walk_L","strafe_r":"mocap_walk_R"}
+
+static func animation_player(model: Node3D) -> AnimationPlayer:
+	for node in model.find_children("*","AnimationPlayer",true,false):
+		return node as AnimationPlayer
+	return null
+
+static func clip_for(player: AnimationPlayer, mode: String) -> StringName:
+	var prefix := String(CLIPS.get(mode,"ready_idle"))
+	for name_value in player.get_animation_list():
+		if String(name_value).get_file().begins_with(prefix):
+			return StringName(name_value)
+	return &""
+
+static func attach(parent: Node3D) -> Node3D:
+	if not ResourceLoader.exists(MODEL):
+		return null
+	var scene := load(MODEL) as PackedScene
+	if scene == null:
+		return null
+	var model := scene.instantiate() as Node3D
+	if model == null:
+		return null
+	var wrapper := Node3D.new()
+	wrapper.name = "LicensedCharacter"
+	parent.add_child(wrapper)
+	var pivot := Node3D.new()
+	wrapper.add_child(pivot)
+	pivot.add_child(model)
+	var player := animation_player(wrapper)
+	if player == null or model.find_children("*","Skeleton3D",true,false).is_empty():
+		wrapper.free()
+		return null
+	for mode in CLIPS.keys():
+		if clip_for(player,mode).is_empty():
+			wrapper.free()
+			return null
+	# Source faces +Z; the game uses +X as the unrotated facing direction.
+	pivot.rotation.y = PI * 0.5
+	var bounds := AABB()
+	var first := true
+	for node in model.find_children("*","MeshInstance3D",true,false):
+		var part := node as MeshInstance3D
+		if part.mesh == null:
+			continue
+		var box: AABB = (wrapper.global_transform.affine_inverse() * part.global_transform) * part.get_aabb()
+		bounds = box if first else bounds.merge(box)
+		first = false
+	if not bounds.has_volume() or bounds.size.y < 0.001:
+		wrapper.free()
+		return null
+	pivot.position = Vector3(-bounds.get_center().x,-bounds.position.y,-bounds.get_center().z)
+	wrapper.scale = Vector3.ONE * HEIGHT / bounds.size.y
+	wrapper.set_meta("source",SOURCE)
+	wrapper.set_meta("credit",CREDIT)
+	player.speed_scale = 0.0
+	sample(wrapper,"idle",0.0)
+	return wrapper
+
+static func sample(model: Node3D, mode: String, fraction: float) -> void:
+	var player := animation_player(model)
+	if player == null:
+		return
+	var clip := clip_for(player,mode)
+	if clip.is_empty():
+		return
+	if player.current_animation != clip:
+		player.play(clip)
+	var animation := player.get_animation(clip)
+	player.seek(fposmod(fraction,1.0) * animation.length,true)

@@ -1618,6 +1618,21 @@ func _run() -> void:
 			var fitted: AABB = licensed_api._bounds(visual,mount)
 			_check(fitted.has_volume() and fitted.size.x <= 1.501 and fitted.size.z <= 1.001 and absf(fitted.position.y) <= 0.001, "A1.0 uniform fit and grounded mesh")
 		mount.free()
+	# A1.1 source skeleton and all directional clips must resolve in CI.
+	var licensed_character = load("res://scripts/assets/licensed_character.gd")
+	if ResourceLoader.exists(licensed_character.MODEL):
+		var character_mount := Node3D.new()
+		model_root.add_child(character_mount)
+		var real_character: Node3D = licensed_character.attach(character_mount)
+		_check(real_character != null, "A1.1 imported skeletal character instantiates")
+		if real_character != null:
+			var player: AnimationPlayer = licensed_character.animation_player(real_character)
+			for mode in ["idle","walk","walk_b","strafe_l","strafe_r"]:
+				licensed_character.sample(real_character,mode,0.4)
+				_check(player.current_animation == licensed_character.clip_for(player,mode), "A1.1 directional animation samples " + mode)
+		character_mount.free()
+	else:
+		_check(OS.get_environment("CI") != "true", "A1.1 CI includes licensed character resource")
 	# G5.6 shadows use actual height and preserve room boundaries.
 	var ground_shadow_api = load("res://scripts/rendering/ground_shadow.gd")
 	var shadow_hull: PackedVector2Array = ground_shadow_api.wall(Rect2(0, 0, 20, 40), 100.0)
