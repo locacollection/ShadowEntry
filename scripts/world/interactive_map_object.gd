@@ -160,7 +160,7 @@ func integrated_door_geometry(fraction: float) -> Dictionary:
 	var hinge := Vector2((half_wall + DOOR_LEAF_HALF_THICKNESS + 0.35) * 0.5, start)
 	var t := clampf(fraction, 0.0, 1.0)
 	var angle := -lerpf(0.0, PI * 0.25, t * 2.0) if t <= 0.5 else -lerpf(PI * 0.25, deg_to_rad(DOOR_OPEN_DEGREES), (t - 0.5) * 2.0)
-	return {"leaf":leaf, "hinge":hinge, "angle":angle, "half_wall":half_wall, "half_span":half_span, "jamb":DOOR_JAMB_WIDTH, "inset":TacticalFloor.WALL_VISUAL_INSET, "leaf_height":DOOR_LEAF_HEIGHT, "fraction":t, "start":start, "end":end}
+	return {"leaf":leaf, "hinge":hinge, "angle":angle, "half_wall":half_wall, "half_span":half_span, "jamb":DOOR_JAMB_WIDTH, "inset":TacticalFloor.WALL_VISUAL_INSET, "leaf_height":DOOR_LEAF_HEIGHT, "fraction":t, "locked":locked, "start":start, "end":end}
 
 func _draw_integrated_prop() -> void:
 	var half_span := body_size().y * 0.5
