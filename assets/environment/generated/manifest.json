@@ -1,0 +1,26 @@
+[
+  {
+    "asset": "SE-BED-001.glb",
+    "original": "SE-BED-001.glb",
+    "sha256": "a728cb08b1440acaae1c679d17b0f1ba52ddcd5a6e7d6b30743b205f46d43485",
+    "size": 804796
+  },
+  {
+    "asset": "SE-WARDROBE-001.glb",
+    "original": "tmpjq960a80.glb",
+    "sha256": "25e4c913d03a7595d1346eb00ca5d7d8b78bc92c4a8cb6850c0f2e9d0ae8e910",
+    "size": 1295492
+  },
+  {
+    "asset": "SE-CABINET-001.glb",
+    "original": "tmpsjww6qy7.glb",
+    "sha256": "ac9fdb5235a6d6a7e31dd83d3be7602deb8df3a8d65e3313dbdc2cb12109fbce",
+    "size": 848404
+  },
+  {
+    "asset": "SE-COUNTER-001.glb",
+    "original": "tmpg3t5ucex.glb",
+    "sha256": "a1902c9b028ed590272a26a17a030450c0dc22806de9dd32e10125ea37bc3777",
+    "size": 993692
+  }
+]
