@@ -1780,10 +1780,13 @@ func _run() -> void:
 		var leaf: Rect2 = closed_geometry["leaf"]
 		var hinge: Vector2 = closed_geometry["hinge"]
 		_check(is_zero_approx(float(closed_geometry["angle"])) and leaf.position.y < float(closed_geometry["start"]) and leaf.end.y > float(closed_geometry["end"]), "A1.7.1 closed leaf seats into both jambs")
-		_check(is_equal_approx(float(partial_geometry["angle"]), -PI * 0.25) and is_equal_approx(float(open_geometry["angle"]), -PI), "A1.7.1 partial pose and fully folded open pose")
-		var folded_center: Vector2 = hinge + (leaf.get_center() - hinge).rotated(float(open_geometry["angle"]))
+		_check(is_equal_approx(float(partial_geometry["angle"]), -PI * 0.25) and is_equal_approx(float(open_geometry["angle"]), -deg_to_rad(168.0)), "A1.7.2 partial pose and angled fully open pose")
+		var open_angle: float = open_geometry["angle"]
+		var near_edge := hinge + (Vector2(leaf.end.x, leaf.position.y) - hinge).rotated(open_angle)
+		var far_edge := hinge + (Vector2(leaf.end.x, leaf.end.y) - hinge).rotated(open_angle)
 		var wall_face: float = closed_geometry["half_wall"]
-		_check(folded_center.x - leaf.size.x * 0.5 >= wall_face and folded_center.x - leaf.size.x * 0.5 <= wall_face + 0.5, "A1.7.1 folded door rests immediately beside wall")
+		_check(near_edge.x >= wall_face - 0.5 and far_edge.x - near_edge.x > 12.0, "A1.7.2 open door maintains a widening angled wall gap")
+		_check(hinge.is_equal_approx(open_geometry["hinge"]), "A1.7.2 hinge stays fixed throughout the swing")
 		_check(door.body_size().y > game.route_validator.shape.radius * 2.0, "Integrated doorway fits the scaled swept body")
 		_check(game.map_objects.object_at(floor_key, origin, 0.0) == door and game.map_objects.object_at(floor_key, origin + Vector2(0, 55), 0.0) == null, "Rotated integrated door hit test follows its footprint")
 		var from := origin + Vector2(0, 55)
