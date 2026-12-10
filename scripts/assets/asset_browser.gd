@@ -210,7 +210,16 @@ func _select(index: int) -> void:
 			furniture_builder = factory.new()
 			furniture_builder.call("_build_materials")
 			current = Node3D.new()
-			furniture_builder.call("_build_prop",current,asset_id,asset_id.capitalize(),FURNITURE.get(asset_id,Vector2.ONE))
+			# Use the same imported art as the live map when present.
+			stage.add_child(current)
+			var realistic = preload("res://scripts/assets/realistic_visuals.gd")
+			var licensed: Node3D = realistic.attach(current,asset_id,asset_id.capitalize(),FURNITURE.get(asset_id,Vector2.ONE))
+			if licensed == null:
+				furniture_builder.call("_build_prop",current,asset_id,asset_id.capitalize(),FURNITURE.get(asset_id,Vector2.ONE))
+				details.text += "\nTemporary procedural placeholder."
+			else:
+				details.text += "\nSource: Poly Haven / CC0 (Powered by Poly Haven)"
+			stage.remove_child(current)
 	if current == null:
 		details.text += "\nPreview unavailable."
 		return
