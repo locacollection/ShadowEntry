@@ -261,6 +261,7 @@ func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2
 		opening_materials["metal"] = _material(Color("#aeb2b1"), 0.48)
 		opening_materials["glass"] = _material(Color("#8eacb9"), 0.30)
 		opening_materials["sill"] = _material(Color("#a7a397"), 0.94)
+		opening_materials["lock"] = _material(Color("#e9b76c"), 0.75)
 	for y in [-half_span - inset, half_span - jamb]:
 		var frame_bounds := Rect2(-half_wall, float(y), half_wall * 2.0, inset + jamb)
 		_opening_box(mount, frame_bounds, 0.0, h, opening_materials["frame"])
@@ -283,6 +284,8 @@ func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2
 		_opening_box(pivot, Rect2(3.0 - hinge.x, end - 10.0 - hinge.y, 3.0, 6.0), h * 0.48, h * 0.52, opening_materials["metal"])
 		for y in [0.22, 0.73]:
 			_opening_box(mount, Rect2(hinge.x - 1.1, hinge.y - 1.5, 2.2, 3.0), h * float(y), h * (float(y) + 0.035), opening_materials["metal"])
+	if bool(geometry.get("locked", false)):
+		_opening_box(mount, Rect2(-1.5, -1.5, 3.0, 3.0), h * 0.99, h * 1.02, opening_materials["lock"])
 	update_opening_model(mount, kind, geometry)
 	return mount
 
