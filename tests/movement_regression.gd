@@ -1683,6 +1683,7 @@ func _run() -> void:
 	_check(not architecture_api.solid_footprint("door_wood").has_area() and not architecture_api.solid_footprint("stairs_straight").has_area(), "A0.3 openings and floor links need explicit map interaction")
 	_check(asset_api.build_architecture("unknown") == null, "A0.3 unknown asset returns null")
 	_test_a04_interior_library()
+	_test_a05_outdoor_library()
 	# C0.1: campaign metadata and building plan share the current layout.
 	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
 	var building_api = load("res://scripts/world/building_plan.gd")
@@ -1807,3 +1808,25 @@ func _test_a04_interior_library() -> void:
 		_check(interior_instance.find_children("*", "MeshInstance3D", true, false).size() >= 3, "A0.4 visual mesh parts")
 		interior_instance.free()
 	_check(catalog.build_interior("unknown") == null, "A0.4 unknown model handled safely")
+
+
+func _test_a05_outdoor_library() -> void:
+	var catalog = load("res://scripts/assets/asset_catalog.gd")
+	var factory = load("res://scripts/assets/outdoor_models.gd")
+	_check(catalog.query("outdoor").size() == 16 and factory.ids().size() == 16, "A0.5 complete outdoor catalog")
+	_check(catalog.validate().is_empty(), "A0.5 catalog resources resolve")
+	for outdoor_id in factory.ids():
+		var instance: Node3D = catalog.build_outdoor(outdoor_id, 42)
+		_check(is_instance_valid(instance), "A0.5 build " + String(outdoor_id))
+		if not is_instance_valid(instance):
+			continue
+		var declared: Vector2 = factory.specification(outdoor_id)["footprint"]
+		_check(factory.solid_footprint(outdoor_id).size.is_equal_approx(declared), "A0.5 footprint matches metadata")
+		_check(instance.get_meta("asset_id") == outdoor_id and not instance.find_children("*", "MeshInstance3D", true, false).is_empty(), "A0.5 visual geometry and identity")
+		if outdoor_id == "streetlight":
+			_check(instance.get_node_or_null("LightSocket") is Marker3D, "A0.5 streetlight placement socket")
+		if outdoor_id == "grass_patch":
+			_check(instance.get_child_count() == 1, "A0.5 grass batched into one mesh")
+		instance.free()
+	_check(factory.solid_footprint("tree_broadleaf").size.x < 0.5 and not factory.solid_footprint("grass_patch").has_area(), "A0.5 trunk clearance and nonblocking grass")
+	_check(catalog.build_outdoor("unknown") == null, "A0.5 unknown model handled safely")

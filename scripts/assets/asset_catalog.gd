@@ -721,6 +721,183 @@ const ASSETS := [
   "license": "project_original",
   "review": "preview_pending"
 }
+,
+{
+  "id": "outdoor.tree_broadleaf",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "vegetation",
+  "event": "tree_broadleaf",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.tree_pine",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "vegetation",
+  "event": "tree_pine",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.tree_palm",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "vegetation",
+  "event": "tree_palm",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.shrub",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "vegetation",
+  "event": "shrub",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.hedge",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "vegetation",
+  "event": "hedge",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.grass_patch",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "vegetation",
+  "event": "grass_patch",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.planter",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "garden",
+  "event": "planter",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.streetlight",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "street",
+  "event": "streetlight",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.park_bench",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "street",
+  "event": "park_bench",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.wheelie_bin",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "street",
+  "event": "wheelie_bin",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.dumpster",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "street",
+  "event": "dumpster",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.bollard",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "street",
+  "event": "bollard",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.concrete_barrier",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "street",
+  "event": "concrete_barrier",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.wood_pallet",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "industrial",
+  "event": "wood_pallet",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.curb",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "terrain",
+  "event": "curb",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "outdoor.paving_tile",
+  "type": "procedural_model",
+  "category": "outdoor",
+  "group": "terrain",
+  "event": "paving_tile",
+  "path": "res://scripts/assets/outdoor_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
@@ -761,3 +938,7 @@ static func build_architecture(id: String) -> Node3D:
 static func build_interior(id: String) -> Node3D:
 	var factory = load("res://scripts/assets/interior_models.gd")
 	return factory.build(id)
+
+static func build_outdoor(id: String, seed_value: int = 1) -> Node3D:
+	var factory = load("res://scripts/assets/outdoor_models.gd")
+	return factory.build(id, seed_value)
