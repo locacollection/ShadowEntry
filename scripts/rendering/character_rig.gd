@@ -7,6 +7,8 @@ const PERSPECTIVE_EXTENT_METERS := 2.8
 const PROJECTION_ANCHOR_HEIGHT := 0.90
 const PROJECTION_NEAR := 0.1
 const WorldScale = preload("res://scripts/world/world_scale.gd")
+const MaterialCache = preload("res://scripts/rendering/shared_furniture_scene.gd")
+const CLOTH_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
 const CAMERA_POSITION := Vector3(0.0, 4.0, 0.28)
 const CAMERA_TARGET := Vector3(0.0, 0.87, 0.0)
@@ -27,6 +29,8 @@ const BODY_DEPTH_CODE := """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform vec4 cloth_color : source_color = vec4(0.3, 0.35, 0.4, 1.0);
+uniform sampler2D cloth_weave : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float weave_strength = 0.0;
 uniform int depth_count = 0;
 uniform vec4 depth_boxes[96];
 uniform vec4 depth_heights[96];
@@ -75,6 +79,10 @@ void fragment() {
 		if (blocked(ray, depth_boxes[i], depth_heights[i].xy)) { discard; }
 	}
 	ALBEDO = cloth_color.rgb;
+	if (weave_strength > 0.0) {
+		NORMAL_MAP = texture(cloth_weave, UV * 2.0).rgb;
+		NORMAL_MAP_DEPTH = weave_strength;
+	}
 	ROUGHNESS = 0.88;
 	METALLIC = 0.02;
 }
@@ -94,6 +102,9 @@ func _material(color: Color) -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = body_depth_shader
 		m.set_shader_parameter("cloth_color", color)
+		m.set_shader_parameter("cloth_weave", MaterialCache.mipmapped(CLOTH_NORMAL, true))
+		var woven := color == Color("#343e49") or color == Color("#242d34") or color == Color("#454b49")
+		m.set_shader_parameter("weave_strength", 0.18 if woven else 0.0)
 		materials[color] = m
 	return materials[color]
 
@@ -166,6 +177,9 @@ func _leg(parent: Node3D, side: float, color: Color, boots: Color) -> Node3D:
 	_part(leg, "KneePanel", Vector3(0.075, 0.48, 0.0), Vector3(0.075, 0.14, 0.16), boots, true)
 	_part(leg, "Boot", Vector3(0.055, 0.10, 0.0), Vector3(0.31, 0.20, 0.18), boots, true)
 	_part(leg, "Sole", Vector3(0.055, 0.035, 0.0), Vector3(0.30, 0.055, 0.18), Color("#151c22"))
+	# Narrow seams and boot ankle cuff break up the uniform silhouette.
+	_part(leg, "TrouserSeam", Vector3(0.012, 0.68, side * 0.083), Vector3(0.025, 0.23, 0.009), Color("#48535b"), true)
+	_part(leg, "AnkleCuff", Vector3(0.015, 0.20, 0), Vector3(0.16, 0.055, 0.15), color, true)
 	return leg
 
 
