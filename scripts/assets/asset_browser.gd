@@ -43,6 +43,11 @@ func _ready() -> void:
 		entries.append({"id":"licensed." + key,"type":"licensed_model","category":"licensed_outdoor","event":key,"author":"Poly Haven","license":"CC0","review":"preview_pending","path":"res://scripts/assets/realistic_visuals.gd"})
 	for key in ["bed", "electric_stove", "nightstand", "cutting_board", "television", "alarm_clock", "tea_set"]:
 		entries.append({"id":"licensed." + key,"type":"licensed_model","category":"licensed_interior","event":key,"author":"Poly Haven","license":"CC0","review":"preview_pending","path":"res://scripts/assets/realistic_visuals.gd"})
+	# Generated models are preview-only until geometry and orientation are approved.
+	for key in ["BED","WARDROBE","CABINET","COUNTER"]:
+		var path := "res://assets/environment/generated/SE-" + key + "-001.glb"
+		if ResourceLoader.exists(path):
+			entries.append({"id":"generated." + key.to_lower(),"type":"generated_model","category":"generated_interior","event":key,"author":"Shadow Entry / Stable Fast 3D","license":"review pending","review":"LIBRARY ONLY","path":path})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -258,6 +263,11 @@ func _select(index: int) -> void:
 					details.text += "\nLIBRARY ONLY: requires suitability and orientation review."
 			else:
 				mount.free()
+		"generated_interior":
+			var model_scene := load(String(selected["path"])) as PackedScene
+			if model_scene != null:
+				current = model_scene.instantiate() as Node3D
+				details.text += "\nOriginal imported geometry; scale and orientation not yet approved."
 		"vehicle": current = Catalog.build_vehicle(asset_id)
 		"licensed_character":
 			stage.add_child(Node3D.new())
