@@ -1,12 +1,19 @@
 extends Node
-# Small offscreen original 3D character, composited into the 2D map.
-# No collision, gameplay logic, environment shadows or proprietary resources.
-const RESOLUTION := Vector2i(192, 192)
+# Original articulated 3D character, rendered through an off-axis perspective
+# camera aligned to the overhead map. Physics remains on the 2D ground plane.
+const RESOLUTION := Vector2i(320, 320)
+const PERSPECTIVE_EXTENT_METERS := 2.8
+const PROJECTION_ANCHOR_HEIGHT := 0.90
+const PROJECTION_NEAR := 0.1
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
 const CAMERA_POSITION := Vector3(0.0, 4.0, 0.28)
 const CAMERA_TARGET := Vector3(0.0, 0.87, 0.0)
 var viewport: SubViewport
+var view_camera: Camera3D
+var last_view := Vector3(INF, INF, INF)
+var projected_center := Vector2.ZERO
+var perspective_active := false
 var upper: Node3D
 var lower: Node3D
 var left_leg: Node3D
@@ -79,6 +86,7 @@ func build() -> void:
 	var world := Node3D.new()
 	viewport.add_child(world)
 	var camera := Camera3D.new()
+	view_camera = camera
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = ORTHO_SIZE
 	camera.position = CAMERA_POSITION
@@ -141,6 +149,37 @@ func build() -> void:
 	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.36, 0.085, 0.335), Color("#2b3944"), true)
 	_part(upper, "Visor", Vector3(0.166, 1.59, 0), Vector3(0.055, 0.10, 0.21), Color("#35404a"), true)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+# A crop of the same conceptual overhead camera used to project wall height.
+# The camera looks straight down with an asymmetric frustum, so the view
+# changes with relative position, yet ground scale and input remain stable.
+func update_view(optical_origin: Vector2, actor_origin: Vector2, wall_height: float, height_ratio: float) -> void:
+	if not is_instance_valid(view_camera) or not is_instance_valid(viewport):
+		return
+	var height_m := wall_height / WorldScale.UNITS_PER_METER / maxf(height_ratio, 0.001)
+	var relative := (optical_origin - actor_origin) / WorldScale.UNITS_PER_METER
+	var view := Vector3(relative.x, height_m, relative.y)
+	if perspective_active and view.distance_squared_to(last_view) < 0.00000025:
+		return
+	last_view = view
+	perspective_active = true
+	# The frustum crop is centered at torso height to avoid clipping the
+	# mesh as its head and boots shift in opposite directions.
+	var anchor_distance := maxf(height_m - PROJECTION_ANCHOR_HEIGHT, 0.1)
+	var near_offset := Vector2(-relative.x, relative.y) * PROJECTION_NEAR / anchor_distance
+	var near_size := PERSPECTIVE_EXTENT_METERS * PROJECTION_NEAR / height_m
+	view_camera.position = view
+	view_camera.look_at(view + Vector3.DOWN, Vector3(0, 0, -1))
+	view_camera.set_frustum(near_size, near_offset, PROJECTION_NEAR, height_m + 10.0)
+	# The crop center in the map's height-zero coordinate system.
+	projected_center = -relative * WorldScale.UNITS_PER_METER * PROJECTION_ANCHOR_HEIGHT / anchor_distance
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func composite_bounds() -> Rect2:
+	var extent := (PERSPECTIVE_EXTENT_METERS if perspective_active else ORTHO_SIZE) * WorldScale.UNITS_PER_METER
+	return Rect2(projected_center - Vector2.ONE * extent * 0.5, Vector2.ONE * extent)
 
 
 func _apply_compact_pose(amount: float) -> void:
