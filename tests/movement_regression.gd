@@ -1559,7 +1559,13 @@ func _run() -> void:
 		var scaled_bounds: Vector3 = table_bounds.size * projection_api.fit_scale(table_bounds)
 		_check(table_bounds.has_volume() and scaled_bounds.is_equal_approx(projection_api.TARGET_SIZE), "Imported mesh fits normalized footprint")
 	imported_table.free()
-	_check(projection_api.RESOLUTION == Vector2i(192, 128), "Static furniture rendering has bounded texture resolution")
+	_check(projection_api.RESOLUTION == Vector2i(192, 128), "Static furniture rendering baseline has bounded texture resolution")
+	for id in ["DiningTable", "CoffeeTable", "Bed", "Sofa", "Cabinet"]:
+		var source: PackedScene = projection_api.source_for(id)
+		var instance := source.instantiate()
+		_check(instance is Node3D and (instance is MeshInstance3D or not instance.find_children("*", "MeshInstance3D", true, false).is_empty()), "Sourced furniture model imports with mesh geometry")
+		instance.free()
+	_check(projection_api.source_for("KitchenCounter") == null, "Custom sink and stove retain existing fallback")
 	# G4.4: default map uses real openings on both floors, not the fixture.
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)

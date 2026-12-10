@@ -36,3 +36,10 @@ The textures are diffuse/color maps used in the top-down renderer. No normal or 
 - Mirror license: https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/LICENSE.txt
 - Bundled: `assets/environment/licensed/kenney_table.glb` (8,196 bytes; source and destination Git blob SHA `8add1baf8a97bd813524a441c947a9e1457f4b13` match).
 - One mesh, 120 indexed triangles, original flat wood material. Shadow Entry overrides its material with the existing CC0 Poly Haven photographic wood texture. Normalized for the existing dining table footprint; no proprietary assets.
+
+### Additional Kenney Furniture Kit models (G4.6b)
+Same CC0 source and license as above; verified source and destination Git blob hashes match. Original material colors retained except wood where supported; tables use photographic wood.
+- [tableCoffee](https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/tableCoffee.glb): `assets/environment/licensed/kenney_coffee_table.glb`, 8256 bytes, blob `945caf455a089fcdd2dbe909db6f78326b9b4cc3`.
+- [bedDouble](https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/bedDouble.glb): `assets/environment/licensed/kenney_bed.glb`, 23368 bytes, blob `1b0efacc4dda050a6abc34974cb692010d29b81c`.
+- [loungeSofa](https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/loungeSofa.glb): `assets/environment/licensed/kenney_sofa.glb`, 9644 bytes, blob `7761b15cc9d53b9cd5e28d5a5dc5eaea72a648a7`.
+- [cabinetTelevisionDoors](https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/cabinetTelevisionDoors.glb): `assets/environment/licensed/kenney_cabinet.glb`, 16876 bytes, blob `6221e85a796d9aefc0b8c910994c46d1585bf465`.

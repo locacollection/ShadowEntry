@@ -11,7 +11,7 @@ const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
 const FurnitureProjection = preload("res://scripts/rendering/furniture_projection.gd")
-var dining_projection: FurnitureProjection
+var furniture_projections: Dictionary = {}
 @export var legacy_test_layout := false
 # Small furnishing zone in the previously unused lower-right corner.
 # Each visible solid shares its exact rectangle with collision.
@@ -43,10 +43,23 @@ func _ready() -> void:
 		_add_solid(body, spec)
 	add_child(body)
 	if not legacy_test_layout and DisplayServer.get_name() != "headless":
-		dining_projection = FurnitureProjection.new()
-		add_child(dining_projection)
-		dining_projection.projection_ready.connect(queue_redraw)
-		dining_projection.build()
+		for spec in furniture_specs():
+			var id: String = spec["id"]
+			var key := "Cabinet" if id == "BedroomCabinet" else id
+			if FurnitureProjection.source_for(id) == null:
+				continue
+			if not furniture_projections.has(key):
+				var projection := FurnitureProjection.new()
+				var footprint: Rect2 = spec["bounds"]
+				projection.configure(id, footprint.size)
+				add_child(projection)
+				furniture_projections[key] = projection
+				projection.projection_ready.connect(queue_redraw)
+				projection.build()
+			else:
+				var projection: FurnitureProjection = furniture_projections[key]
+				if not projection.projection_ready.is_connected(queue_redraw):
+					projection.projection_ready.connect(queue_redraw)
 	queue_redraw()
 
 
@@ -119,8 +132,10 @@ func _draw_solids() -> void:
 	for spec in furniture_specs():
 		var bounds: Rect2 = spec["bounds"]
 		var projected_texture: Texture2D = null
-		if spec["id"] == "DiningTable" and is_instance_valid(dining_projection):
-			projected_texture = dining_projection.texture()
+		var key: String = "Cabinet" if spec["id"] == "BedroomCabinet" else spec["id"]
+		var projection: FurnitureProjection = furniture_projections.get(key)
+		if is_instance_valid(projection):
+			projected_texture = projection.texture()
 		if projected_texture != null:
 			draw_texture_rect(projected_texture, bounds, false)
 		else:
