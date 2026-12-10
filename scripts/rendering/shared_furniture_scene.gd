@@ -64,12 +64,16 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#e1e4e7")
-	environment.ambient_light_energy = LightingProfile.COMMON_AMBIENT
+	environment.ambient_light_energy = LightingProfile.COMMON_AMBIENT + 0.08
 	camera.environment = environment
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = LightingProfile.SUN["rotation"]
 	sun.light_color = LightingProfile.SUN["color"]
-	sun.light_energy = LightingProfile.SUN["energy"]
+	sun.light_energy = LightingProfile.SUN["energy"] * 0.88
+	# Retain the reference sun direction and lift the darkest shadows.
+	# Compatibility does not support physical PCSS directional penumbras.
+	sun.shadow_opacity = 0.78
+	sun.shadow_blur = 1.4
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 100.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -81,7 +85,8 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-65, 145, 0)
 	fill.light_color = Color("#c4d4df")
-	fill.light_energy = 0.12
+	fill.light_energy = 0.18
+	fill.light_specular = 0.0
 	world.add_child(fill)
 	build_geometry(world, specs)
 	if not wall_base.is_empty():
@@ -274,10 +279,23 @@ func texture() -> Texture2D:
 # The zone-specific local lights are real 3D lights with explicit layer masks.
 func _apply_zone(part: MeshInstance3D, layer: int) -> void:
 	part.layers = layer
-	var base := part.material_override as StandardMaterial3D
-	if base == null or lighting_zones.is_empty():
+	if lighting_zones.is_empty():
 		return
 	var outside := layer == LightingProfile.OUTSIDE_LAYER
+	var base := part.material_override as StandardMaterial3D
+	if base != null:
+		part.material_override = _zone_material(base, outside)
+	elif part.material_override == null and part.mesh != null:
+		# Imported artist assets normally store materials per surface.
+		# Preserve their textures, normals and authored emissive materials.
+		for i in range(part.mesh.get_surface_count()):
+			var surface := part.get_active_material(i) as StandardMaterial3D
+			if surface != null:
+				part.set_surface_override_material(i, _zone_material(surface, outside))
+
+func _zone_material(base: StandardMaterial3D, outside: bool) -> StandardMaterial3D:
+	if base.emission_enabled:
+		return base
 	var ambient: Dictionary = LightingProfile.OUTDOOR if outside else LightingProfile.INDOOR
 	var key := str(base.get_instance_id()) + ":" + str(outside)
 	if not zone_materials.has(key):
@@ -289,7 +307,7 @@ func _apply_zone(part: MeshInstance3D, layer: int) -> void:
 			mat.emission_texture = base.albedo_texture
 			mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 		zone_materials[key] = mat
-	part.material_override = zone_materials[key]
+	return zone_materials[key] as StandardMaterial3D
 
 func build_zone_lights(parent: Node3D) -> Node3D:
 	var mount := Node3D.new()
