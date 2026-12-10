@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Original static lower-body layer. Same origin as upper artwork. -->
+<defs><linearGradient id="cloth" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#435365"/><stop offset="1" stop-color="#23313f"/></linearGradient></defs>
+<path d="M48 43 L61 44 63 58 39 62 19 60 Q14 58 15 51 L20 42 35 40Z" fill="url(#cloth)" stroke="#18222a" stroke-width="3"/>
+<path d="M48 85 L61 84 63 70 39 66 19 68 Q14 70 15 77 L20 86 35 88Z" fill="url(#cloth)" stroke="#18222a" stroke-width="3"/>
+<path d="M23 42 L35 43 39 56 25 59 14 57 Q10 53 13 47Z" fill="#283139" stroke="#131d22" stroke-width="2"/>
+<path d="M23 86 L35 85 39 72 25 69 14 71 Q10 75 13 81Z" fill="#283139" stroke="#131d22" stroke-width="2"/>
+<path d="M18 47 L29 47 M17 51 L30 51 M18 77 L29 77 M17 81 L30 81" stroke="#59626a" stroke-width="1.7"/>
+<path d="M41 44 L53 46 55 55 43 57Z M41 84 L53 82 55 73 43 71Z" fill="#4b5965" opacity=".7"/>
+</svg>

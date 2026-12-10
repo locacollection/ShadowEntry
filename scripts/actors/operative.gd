@@ -24,6 +24,7 @@ var group_speed_limit := -1.0
 # Screen-space game body clearance: collision diameter is 24 world units.
 const GROUP_BODY_SPACING := 34.0
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
+const OperativeArt = preload("res://scripts/rendering/operative_art.gd")
 var spacing_blocker: StringName = &""
 var spacing_stall_seconds := 0.0
 var group_route_ids: Array[int] = []
@@ -555,7 +556,7 @@ func _draw_active_focus(focus: Dictionary) -> void:
 func _draw() -> void:
 	var direction := facing_direction.normalized()
 	var active_focus := get_active_focus_indicator()
-	var angle := direction.angle()
+	var angle := OperativeArt.facing_angle(direction)
 	# A direction-only overlay, not an enemy visibility calculation.
 	var cone_color := Color(0.90, 0.78, 0.42, 0.16)
 	var outline := Color(0.92, 0.80, 0.49, 0.54)
@@ -590,10 +591,4 @@ func _draw() -> void:
 
 
 func draw_style_body() -> void:
-	# Original low-poly top-down silhouette inside the existing collision circle.
-	draw_rect(Rect2(-10, -8, 17, 16), Color(0.21, 0.34, 0.29))
-	draw_rect(Rect2(-7, -6, 10, 12), Color(0.40, 0.52, 0.43))
-	draw_circle(Vector2(4, 0), 6.0, Color(0.67, 0.73, 0.61))
-	draw_circle(Vector2(4, 0), 4.2, Color(0.37, 0.46, 0.37))
-	draw_rect(Rect2(9, -2, 11, 4), Color(0.19, 0.23, 0.21))
-	draw_line(Vector2(19, 0), Vector2(24, 0), Color(0.96, 0.81, 0.44), 2.0, true)
+	OperativeArt.draw_body(self)

@@ -1459,6 +1459,12 @@ func _run() -> void:
 	game._reset_plans()
 	game._on_pause_pressed()
 	_check(actor.waiting_code == -1 and not actor.route_executing and actor.pending_waypoint_actions.is_empty(), "Explicit reset cancels active endpoint wait")
+	# G1 art is replaceable, layered, and independent of collision/route logic.
+	var art = load("res://scripts/rendering/operative_art.gd")
+	_check(art.LOWER.get_size() == Vector2(128, 128) and art.UPPER.get_size() == Vector2(128, 128), "Original character layers import at matching resolution")
+	_check(art.ART_RECT.get_center() == Vector2.ZERO and art.ART_SIZE == 34.0, "Character art shares collision origin and fixed world scale")
+	_check(absf(art.facing_angle(Vector2.DOWN) - PI * 0.5) < 0.001 and art.facing_angle(Vector2.RIGHT) == 0.0, "Art uses existing facing axis")
+	_check(actor.get_node("CollisionShape2D").shape.radius == 12.0 and actor.collision_mask == 1 and actor.collision_layer == 2, "Character graphics do not alter collision")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
