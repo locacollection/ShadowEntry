@@ -1,4 +1,5 @@
 extends Node2D
+const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
 # Draw above the floor and path, independent of the main scene's parent draw order.
 var points: Array[Vector2] = []
 var markers: Array[Dictionary] = []
@@ -77,25 +78,8 @@ func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
 	var origin := to_local(origin_world)
 	var target := to_local(target_world)
 	var mode: String = cmd["mode"]
-	var color := LOOK
-	var seconds := float(cmd.get("duration", 0.0))
-	var label := "LOOK • MOVE" if seconds <= 0.0 else "HOLD %.2fs" % seconds
-	match mode:
-		"fixed_direction":
-			color = FIXED
-			label = "FIXED"
-		"look_at_point":
-			color = POINT
-			label = "PIE"
-		"follow_movement":
-			color = ROUTE_COLOR
-			label = "FOLLOW"
-		"group_sync":
-			color = Color(0.65, 0.83, 1.0)
-			label = "GROUP JOIN"
-		"wait_code", "wait_sync":
-			color = Color(0.65, 0.83, 1.0)
-			label = ("SYNC " if mode == "wait_sync" else "WAIT ") + "ABCDEFGH".substr(clampi(int(cmd.get("code", 0)), 0, 7), 1)
+	var color := ActionSchema.marker_color(mode)
+	var label := ActionSchema.describe(cmd, true)
 	if mode == "group_sync" and not ghost:
 		# A small linked-circle symbol, not a permanent text banner.
 		if discarded_style:

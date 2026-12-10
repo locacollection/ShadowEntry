@@ -403,6 +403,11 @@ func _run() -> void:
 	path = [start, start + Vector2(60, 0), start + Vector2(180, 0)]
 	game.planned_route = path.duplicate()
 	game._refresh_route()
+	# Invalid commands must not insert hidden samples or create undo entries.
+	var invalid_anchor: Vector2 = path[0].lerp(path[1], 0.5)
+	var before_invalid_history: int = game.plan_history.size()
+	_check(not game._apply_at_anchor(invalid_anchor, false, "unknown_action", Vector2.UP) and game.planned_route == path, "Invalid action never inserts geometry")
+	_check(not game._apply_at_anchor(invalid_anchor, false, "wait_code", Vector2(99, 0)) and game.waypoint_facing.is_empty() and game.plan_history.size() == before_invalid_history, "Invalid gate leaves actions and history unchanged")
 	var supports_queue: bool = game.has_method("append_waypoint_action")
 	_check(supports_queue, "Waypoint action queue API exists")
 	if supports_queue:
@@ -413,6 +418,17 @@ func _run() -> void:
 		var stack_markers: Array = game.get_waypoint_markers()
 		_check(stack_markers.size() == 1 and int(stack_markers[0].get("action_count", 0)) == 3, "HUD shows three actions on one point")
 		_check(game.planned_route == path, "Stacking does not change route geometry")
+		var registry = load("res://scripts/tactical/action_schema.gd")
+		var stack_api = load("res://scripts/tactical/action_stack.gd")
+		var original_stack: Dictionary = game.waypoint_facing[1].duplicate(true)
+		var structural: Dictionary = stack_api.group_join(42, original_stack)
+		_check(stack_api.detach_group(structural) == original_stack and stack_api.remove_personal(structural)["mode"] == "group_sync", "Structural detach preserves ordered personal queue")
+		_check(stack_api.group_join(43, structural)["queued"].size() == 3 and game.waypoint_facing[1] == original_stack, "Replacing structural gate never nests waits or mutates original")
+		_check(registry.describe(registry.make_action("wait_sync", Vector2(2, 0), 0.0)) == "SYNC C" and registry.is_automatic("wait_sync") and not registry.is_automatic("wait_code"), "Registry provides consistent wait labels and behavior")
+		var max_stack: Dictionary = registry.make_action("wait_code", Vector2.ZERO, 0.0)
+		for n in range(7):
+			max_stack = stack_api.append_action(max_stack, registry.make_action("wait_code", Vector2(n, 0), 0.0))
+		_check(max_stack["queued"].size() == 7 and stack_api.append_action(max_stack, registry.make_action("wait_code", Vector2.ZERO, 0.0)).is_empty(), "Action queue limit enforced without mutating original")
 		game._on_pause_pressed()
 		var saw_first := false
 		var saw_second := false

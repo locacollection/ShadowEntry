@@ -37,6 +37,7 @@ var facing_value := Vector2.RIGHT
 var active_facing_commands: Dictionary = {}
 var pending_waypoint_actions: Array[Dictionary] = []
 const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
+const ActionStack = preload("res://scripts/tactical/action_stack.gd")
 const GroupRouteLinks = preload("res://scripts/tactical/group_route_links.gd")
 var waiting_code := -1
 var waiting_auto := false
@@ -280,10 +281,7 @@ func _activate_waypoint(index: int) -> void:
 		return
 	var command: Dictionary = active_facing_commands[index]
 	active_facing_commands.erase(index)
-	pending_waypoint_actions.clear()
-	for action in command.get("queued", []):
-		if action is Dictionary:
-			pending_waypoint_actions.append(action.duplicate(true))
+	pending_waypoint_actions = ActionStack.queue_of(command)
 	_start_waypoint_action(command)
 
 
@@ -302,7 +300,7 @@ func _start_waypoint_action(command: Dictionary) -> void:
 	var mode := str(command["mode"])
 	if ActionSchema.is_gate(mode):
 		waiting_code = int(command["value"].x)
-		waiting_auto = mode == "wait_sync" or mode == "group_sync"
+		waiting_auto = ActionSchema.is_automatic(mode)
 		travel_speed = 0.0
 		velocity = Vector2.ZERO
 		# A wait is separate from aim state; do not erase persistent focus.
