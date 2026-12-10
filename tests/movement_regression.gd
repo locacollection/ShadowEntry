@@ -1505,6 +1505,18 @@ func _run() -> void:
 	var rig_api = load("res://scripts/rendering/character_rig.gd")
 	_check(rig_api.RESOLUTION == Vector2i(320, 320), "Detailed renderer uses bounded viewport resolution")
 	_check(absf(rig_api.CAMERA_POSITION.z - rig_api.CAMERA_TARGET.z) / (rig_api.CAMERA_POSITION.y - rig_api.CAMERA_TARGET.y) < 0.15, "Detailed operator camera uses near-vertical projection")
+	# G5.8: fitted meshes are reusable, closed-height geometry with UVs and tangents.
+	var mesh_library = load("res://scripts/rendering/operator_mesh_library.gd")
+	for part_name in ["Torso", "Thigh", "Shin", "Arm", "Helmet", "Face"]:
+		var fitted_mesh: ArrayMesh = mesh_library.mesh_for(part_name)
+		_check(is_instance_valid(fitted_mesh) and fitted_mesh.get_surface_count() == 1, "G5.8 fitted operator mesh exists")
+		if is_instance_valid(fitted_mesh) and fitted_mesh.get_surface_count() == 1:
+			var mesh_arrays: Array = fitted_mesh.surface_get_arrays(0)
+			var vertex_count: int = mesh_arrays[Mesh.ARRAY_VERTEX].size()
+			_check(vertex_count > 100 and mesh_arrays[Mesh.ARRAY_NORMAL].size() == vertex_count and mesh_arrays[Mesh.ARRAY_TEX_UV].size() == vertex_count and mesh_arrays[Mesh.ARRAY_TANGENT].size() == vertex_count * 4, "G5.8 fitted mesh has complete normal-mapped geometry")
+			var mesh_bounds: AABB = fitted_mesh.get_aabb()
+			_check(is_equal_approx(mesh_bounds.size.y, 1.0) and mesh_bounds.size.x <= 1.10 and mesh_bounds.size.z <= 1.10, "G5.8 fitted mesh retains original normalized height and footprint")
+			_check(mesh_library.mesh_for(part_name) == fitted_mesh, "G5.8 operators reuse immutable mesh resources")
 	# G5.7: visual two-segment gait preserves bone lengths and hip anchor.
 	var gait_hip := Vector3(0.0, rig_api.HIP_HEIGHT, 0.0)
 	for gait_target in [Vector3(0.0, 0.11, 0.0), Vector3(0.12, 0.16, 0.0), Vector3(-0.12, 0.11, 0.0), Vector3(0.0, 0.14, 0.12), Vector3(0.0, -1.0, 0.0)]:
