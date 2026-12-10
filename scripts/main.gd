@@ -1364,7 +1364,8 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	# Select the closest visible actor, keeping the current owner on a tie.
 	gesture_selected_other = false
 	var nearest_actor: TacticalOperative = operative
-	var actor_distance := 21.0 / maxf(zoom_scale, 0.01)
+	var actor_hit_radius := maxf(26.0, 21.0 / maxf(zoom_scale, 0.01))
+	var actor_distance := actor_hit_radius
 	if operative.floor_id == viewed_floor:
 		actor_distance = minf(actor_distance, operative.global_position.distance_to(world_position))
 	for member in operator_roster:
@@ -1375,7 +1376,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 			actor_distance = distance
 			nearest_actor = member
 	if group_edit_mode:
-		if nearest_actor.floor_id == viewed_floor and nearest_actor.global_position.distance_to(world_position) <= 21.0 / maxf(zoom_scale, 0.01):
+		if nearest_actor.floor_id == viewed_floor and nearest_actor.global_position.distance_to(world_position) <= actor_hit_radius:
 			gesture_multi_member = nearest_actor.name
 			gesture_candidate = true
 			gesture_start_screen = screen_position
@@ -1396,6 +1397,8 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	# While moving, a touch on the visible operator must start at its actual
 	# current location, not at a nearby sampled future route vertex.
 	if not is_paused and operative.route_executing and operative.global_position.distance_to(world_position) <= maxf(20.0, 21.0 / maxf(zoom_scale, 0.01)):
+		anchor = {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
+	if anchor.is_empty() and operative.global_position.distance_to(world_position) <= actor_hit_radius:
 		anchor = {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
 	if anchor.is_empty():
 		return
