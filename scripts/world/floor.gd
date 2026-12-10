@@ -63,7 +63,7 @@ func _ready() -> void:
 		furniture_scene = SharedFurnitureScene.new()
 		add_child(furniture_scene)
 		furniture_scene.projection_ready.connect(_on_shared_scene_ready)
-		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT, ground_surface_specs(), LightingProfile.zones_for_rooms(InteriorLayout.ROOM_SPECS))
+		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT, ground_surface_specs(), LightingProfile.zones_for_rooms(InteriorLayout.ROOM_SPECS), outdoor_art_specs())
 	_build_directional_shadows()
 	# Keep the continuous top plane above props, below operator markers.
 	wall_cap_layer = Node2D.new()
@@ -90,6 +90,17 @@ func _shared_ground_ready() -> bool:
 
 # Every ground material uses the same map coordinates as the 2D fallback.
 # Heights in metres are intentionally tiny; no new physical blockers.
+# Outside the current floor registry rectangle; no new route blockers.
+func outdoor_art_specs() -> Array:
+	if floor_id != &"ground" or legacy_test_layout:
+		return []
+	return [
+		{"id":"ShrubWest", "kind":"outdoor_shrub", "position":Vector2(-760,-190), "size":Vector2(1.9,1.3), "yaw":0.35},
+		{"id":"ShrubEast", "kind":"outdoor_shrub", "position":Vector2(760,120), "size":Vector2(1.7,1.2), "yaw":2.1},
+		{"id":"TreeWest", "kind":"outdoor_tree", "position":Vector2(-850,70), "size":Vector2(2.0,2.0), "yaw":0.8},
+		{"id":"BenchEast", "kind":"outdoor_bench", "position":Vector2(820,382), "size":Vector2(1.2,0.55), "yaw":0.0}
+	]
+
 func ground_surface_specs() -> Array:
 	var specs: Array = [
 		{"id": "ExteriorApron", "bounds": Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE).grow(44.0), "material": "concrete", "tint": Color("#67797d"), "repeat": 256.0, "height": -0.018, "light_layer": LightingProfile.OUTSIDE_LAYER},

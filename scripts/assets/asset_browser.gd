@@ -39,6 +39,8 @@ func _ready() -> void:
 	entries = Catalog.entries()
 	entries.append({"id":"licensed.operator_bamen.native","type":"skeletal_model","category":"licensed_character","event":"native_material","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: original materials","path":"res://scripts/assets/licensed_character.gd"})
 	entries.append({"id":"licensed.operator_bamen.depth_shader","type":"skeletal_model","category":"licensed_character","event":"depth_shader","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: gameplay shader, no occluders","path":"res://scripts/assets/licensed_character.gd"})
+	for key in ["outdoor_shrub", "outdoor_tree", "outdoor_bench"]:
+		entries.append({"id":"licensed." + key,"type":"licensed_model","category":"licensed_outdoor","event":key,"author":"Poly Haven","license":"CC0","review":"preview_pending","path":"res://scripts/assets/realistic_visuals.gd"})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -239,6 +241,18 @@ func _select(index: int) -> void:
 		"architecture": current = Catalog.build_architecture(asset_id)
 		"interior": current = Catalog.build_interior(asset_id)
 		"outdoor": current = Catalog.build_outdoor(asset_id)
+		"licensed_outdoor":
+			var mount := Node3D.new()
+			stage.add_child(mount)
+			var realistic = preload("res://scripts/assets/realistic_visuals.gd")
+			var footprint := Vector2(1.2,0.55) if asset_id == "outdoor_bench" else Vector2(2.0,2.0)
+			var model: Node3D = realistic.attach(mount,asset_id,asset_id,footprint)
+			stage.remove_child(mount)
+			if model != null:
+				current = mount
+				details.text += "\nPowered by Poly Haven / CC0. Original materials."
+			else:
+				mount.free()
 		"vehicle": current = Catalog.build_vehicle(asset_id)
 		"licensed_character":
 			stage.add_child(Node3D.new())
