@@ -10,6 +10,7 @@ const WOOD_ROUGH: Texture2D = preload("res://assets/environment/licensed/america
 const TEXTILE: Texture2D = preload("res://assets/environment/licensed/book_pattern_col1_1k.jpg")
 const TEXTILE_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const TEXTILE_ROUGH: Texture2D = preload("res://assets/environment/licensed/book_pattern_rough_1k.jpg")
+const PLASTER: Texture2D = preload("res://assets/environment/licensed/grey_plaster_03_diff_1k.jpg")
 const NEAR := 0.1
 const MAX_TARGET := Vector2(1920, 1200)
 const SUPERSAMPLE := 1.25
@@ -26,9 +27,26 @@ var materials: Dictionary = {}
 # Render-only volumes derived from the same original mesh parts.
 var depth_boxes: Array[AABB] = []
 var ground_shadows: Array[PackedVector2Array] = []
+var walls_in_scene := false
+const WALL_CAP_CODE := """
+shader_type spatial;
+render_mode diffuse_burley;
+varying vec3 wall_world;
+void vertex() {
+	wall_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float phase = (wall_world.x + 0.55 * wall_world.z) / 0.06875;
+	float d = abs(fract(phase + 0.5) - 0.5);
+	float aa = clamp(fwidth(phase), 0.01, 0.48);
+	float stripe = (1.0 - smoothstep(0.055, 0.055 + aa, d)) * (1.0 - smoothstep(0.20, 0.48, aa));
+	ALBEDO = mix(vec3(0.18, 0.17, 0.15), vec3(0.41, 0.38, 0.32), stripe);
+	ROUGHNESS = 0.96;
+}
+"""
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
-func build(specs: Array) -> void:
+func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
 		return
 	viewport = SubViewport.new()
@@ -67,6 +85,8 @@ func build(specs: Array) -> void:
 	fill.light_energy = 0.22
 	world.add_child(fill)
 	build_geometry(world, specs)
+	if not wall_base.is_empty():
+		build_wall_geometry(world, wall_base, wall_height)
 
 
 # This also runs in headless geometry tests, without creating a viewport.
@@ -92,6 +112,56 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		var shadow := GroundShadow.mesh_parts(parts, Scale.UNITS_PER_METER)
 		if shadow.size() >= 3:
 			ground_shadows.append(shadow)
+
+
+# Shared 3D depth/lighting pass. Wall strips come from the same joined,
+# inset footprint as the 2D fallback and actor occlusion mask.
+# Kept separate from furniture depth_boxes so the actor mask does not
+# receive duplicate wall volumes.
+func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) -> Node3D:
+	var mount := Node3D.new()
+	mount.name = "SharedWalls"
+	parent.add_child(mount)
+	var plaster := _material(Color("#d6cabb"), 0.94)
+	plaster.albedo_texture = mipmapped(PLASTER)
+	plaster.uv1_triplanar = true
+	plaster.uv1_scale = Vector3.ONE * 0.44
+	plaster.uv1_world_triplanar = true
+	plaster.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var cap_shader := Shader.new()
+	cap_shader.code = WALL_CAP_CODE
+	var cap_material := ShaderMaterial.new()
+	cap_material.shader = cap_shader
+	var trim := _material(Color("#796b5b"), 0.91)
+	var height := height_units / Scale.UNITS_PER_METER
+	var cap_thickness := 0.008
+	for value in base["strips"]:
+		var bounds: Rect2 = value
+		var center := bounds.get_center() / Scale.UNITS_PER_METER
+		var size := bounds.size / Scale.UNITS_PER_METER
+		_wall_piece(mount, Vector3(center.x, (height - cap_thickness) * 0.5, center.y), Vector3(size.x, height - cap_thickness, size.y), plaster)
+		_wall_piece(mount, Vector3(center.x, height - cap_thickness * 0.5, center.y), Vector3(size.x, cap_thickness, size.y), cap_material)
+	for edge in base["edges"]:
+		var a: Vector2 = edge[0]
+		var b: Vector2 = edge[1]
+		var normal: Vector2 = edge[2]
+		var center := (a + b) * 0.5 / Scale.UNITS_PER_METER + normal * 0.004
+		var length := a.distance_to(b) / Scale.UNITS_PER_METER
+		var horizontal := absf(normal.y) > 0.5
+		var size := Vector3(length if horizontal else 0.016, 0.12, 0.016 if horizontal else length)
+		_wall_piece(mount, Vector3(center.x, 0.06, center.y), size, trim)
+	walls_in_scene = not base["strips"].is_empty()
+	return mount
+
+func _wall_piece(parent: Node3D, center: Vector3, size: Vector3, material: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	node.mesh = mesh
+	node.material_override = material
+	node.position = center
+	parent.add_child(node)
+	return node
 
 
 func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wall_height: float, height_ratio: float) -> bool:

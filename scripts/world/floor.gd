@@ -57,12 +57,12 @@ func _ready() -> void:
 	for spec in furniture_specs():
 		_add_solid(body, spec)
 	add_child(body)
+	_build_wall_visual_cache()
 	if not legacy_test_layout and DisplayServer.get_name() != "headless":
 		furniture_scene = SharedFurnitureScene.new()
 		add_child(furniture_scene)
-		furniture_scene.projection_ready.connect(queue_redraw)
-		furniture_scene.build(furniture_specs())
-	_build_wall_visual_cache()
+		furniture_scene.projection_ready.connect(_on_shared_scene_ready)
+		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT)
 	_build_directional_shadows()
 	# Keep the continuous top plane above props, below operator markers.
 	wall_cap_layer = Node2D.new()
@@ -74,6 +74,14 @@ func _ready() -> void:
 	_update_wall_camera()
 	queue_redraw()
 
+
+func _on_shared_scene_ready() -> void:
+	queue_redraw()
+	if is_instance_valid(wall_cap_layer):
+		wall_cap_layer.queue_redraw()
+
+func _shared_walls_ready() -> bool:
+	return is_instance_valid(furniture_scene) and furniture_scene.walls_in_scene and furniture_scene.ready_image
 
 func _process(_delta: float) -> void:
 	if is_visible_in_tree():
@@ -201,7 +209,8 @@ func _draw_solids() -> void:
 		for spec in furniture_specs():
 			EnvironmentVisual.draw_furniture(self, spec["bounds"], spec["kind"])
 	EnvironmentVisual.draw_stairs(self, Vector2(310, -180), floor_id == &"ground")
-	_draw_joined_walls()
+	if not _shared_walls_ready():
+		_draw_joined_walls()
 
 
 # Render-only orthogonal union. Collision rectangles and door apertures stay
@@ -419,7 +428,7 @@ func _draw_joined_walls() -> void:
 
 
 func _draw_wall_caps() -> void:
-	if not is_instance_valid(wall_cap_layer) or wall_visual_cache.is_empty():
+	if not is_instance_valid(wall_cap_layer) or wall_visual_cache.is_empty() or _shared_walls_ready():
 		return
 	var base: Dictionary = wall_visual_cache["base"]
 	# One opaque cap pass masks underlying door faces and wall-face overlap.
