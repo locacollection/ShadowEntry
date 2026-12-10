@@ -1598,10 +1598,21 @@ func _run() -> void:
 		await physics_frame
 		await physics_frame
 		_check(game.route_validator.reachable_endpoint(space, from, to).distance_to(to) < 0.1, "Integrated open door permits movement through the wall gap")
+		var off_center := Vector2(15, 0)
+		_check(game.route_validator.reachable_endpoint(space, from + off_center, to + off_center).distance_to(to + off_center) < 0.1, "Compact body fits an off-center doorway path")
 		var side_start := from + Vector2(70, 0)
 		var side_end := to + Vector2(70, 0)
 		var wall_stop: Vector2 = game.route_validator.reachable_endpoint(space, side_start, side_end)
 		_check(wall_stop.distance_to(side_end) > 1.0 and wall_stop.y >= origin.y + TacticalFloor.WALL_THICKNESS * 0.5 + world_scale.OPERATOR_BODY_RADIUS, "Wall next to opening preserves visible body clearance")
+	var pose_api = load("res://scripts/rendering/compact_pose.gd")
+	var adaptive_pose = pose_api.new()
+	_check(is_equal_approx(game.route_validator.shape.radius, 22.0), "Compact navigation keeps a small independent safety margin")
+	adaptive_pose.advance(23.0, 0.2, false)
+	_check(adaptive_pose.amount > 0.99, "Obstacle proximity blends compact visual pose")
+	adaptive_pose.advance(100.0, 0.2, true)
+	_check(adaptive_pose.amount > 0.99, "Pause freezes adaptive pose")
+	adaptive_pose.advance(100.0, 0.2, false)
+	_check(adaptive_pose.amount < 0.01, "Clear space restores relaxed visual pose")
 	var tap_door = game.map_objects.get_object(&"ground:door")
 	var tap_position: Vector2 = root.get_canvas_transform() * tap_door.global_position
 	_check(game._try_map_object_tap(tap_position) and game.object_panel.visible and game._selected_map_object() == tap_door, "Direct map tap selects the correct object panel")

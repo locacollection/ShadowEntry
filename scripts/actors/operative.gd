@@ -43,6 +43,8 @@ func configure_world_clearance(use_scaled_body: bool) -> void:
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
 const CharacterVisual = preload("res://scripts/rendering/character_visual.gd")
 const CharacterGait = preload("res://scripts/rendering/character_gait.gd")
+const CompactPose = preload("res://scripts/rendering/compact_pose.gd")
+var compact_pose := CompactPose.new()
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 var character_gait: CharacterGait = CharacterGait.new()
 var character_rig: CharacterRig
@@ -99,8 +101,10 @@ func _physics_process(delta: float) -> void:
 	var previous_position := global_position
 	_step_simulation(delta)
 	character_gait.advance(global_position - previous_position, facing_direction, delta, execution_paused)
+	if enforce_independent_spacing and is_visible_in_tree() and not execution_paused:
+		compact_pose.advance(CompactPose.obstacle_distance(get_world_2d().direct_space_state, global_position), delta, false)
 	if is_instance_valid(character_rig):
-		character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree())
+		character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree(), compact_pose.amount)
 	if is_visible_in_tree():
 		queue_redraw()
 
@@ -648,4 +652,4 @@ func draw_style_body() -> void:
 			CharacterVisual.draw_shadow(self)
 			draw_texture_rect(texture, Rect2(Vector2.ONE * -CharacterVisual.DETAILED_SIZE * 0.5, Vector2.ONE * CharacterVisual.DETAILED_SIZE), false)
 			return
-	CharacterVisual.draw_body(self, facing_direction, facing_direction, character_gait)
+	CharacterVisual.draw_body(self, facing_direction, facing_direction, character_gait, compact_pose.amount)

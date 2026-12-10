@@ -21,9 +21,10 @@ static func draw_shadow(canvas: Node2D) -> void:
 
 
 
-static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2, gait = null) -> void:
+static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2, gait = null, compact: float = 0.0) -> void:
 	draw_shadow(canvas)
-	canvas.draw_set_transform(Vector2.ZERO, visual_heading(lower_heading), Vector2.ONE)
+	var pose_scale := Vector2.ONE * lerpf(1.0, 0.72, compact)
+	canvas.draw_set_transform(Vector2.ZERO, visual_heading(lower_heading), pose_scale)
 	if gait == null:
 		canvas.draw_texture_rect(LOWER, BODY_RECT, false)
 	else:
@@ -35,6 +36,6 @@ static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2, g
 			var shift: Vector2 = gait.foot_offset(side).rotated(-visual_heading(lower_heading)) * WorldScale.UNITS_PER_METER
 			dest.position += shift
 			canvas.draw_texture_rect_region(LOWER, dest, source)
-	canvas.draw_set_transform(Vector2.ZERO, visual_heading(facing), Vector2.ONE)
+	canvas.draw_set_transform(Vector2.ZERO, visual_heading(facing), pose_scale)
 	canvas.draw_texture_rect(UPPER, BODY_RECT, false)
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

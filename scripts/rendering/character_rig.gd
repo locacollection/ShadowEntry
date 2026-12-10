@@ -13,6 +13,7 @@ var left_leg: Node3D
 var right_leg: Node3D
 var last_pose: Array = []
 var materials: Dictionary = {}
+var arm_parts: Array[Dictionary] = []
 
 
 func _material(color: Color) -> StandardMaterial3D:
@@ -120,11 +121,11 @@ func build() -> void:
 	_part(upper, "Belt", Vector3(0.0, 0.96, 0), Vector3(0.32, 0.075, 0.39), boots)
 	for side in [-1.0, 1.0]:
 		var z := float(side)
-		_part(upper, "Shoulder", Vector3(-0.025, 1.36, z * 0.255), Vector3(0.25, 0.22, 0.22), cloth, true)
-		_part(upper, "Arm", Vector3(0.01, 1.18, z * 0.28), Vector3(0.20, 0.37, 0.18), cloth, true)
-		_part(upper, "Forearm", Vector3(0.15, 1.08, z * 0.25), Vector3(0.29, 0.15, 0.16), cloth, true)
-		_part(upper, "Glove", Vector3(0.27, 1.09, z * 0.22), Vector3(0.14, 0.13, 0.13), boots, true)
-		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6"))
+		_track_arm(_part(upper, "Shoulder", Vector3(-0.025, 1.36, z * 0.255), Vector3(0.25, 0.22, 0.22), cloth, true), z, 0.00)
+		_track_arm(_part(upper, "Arm", Vector3(0.01, 1.18, z * 0.28), Vector3(0.20, 0.37, 0.18), cloth, true), z, 0.02)
+		_track_arm(_part(upper, "Forearm", Vector3(0.15, 1.08, z * 0.25), Vector3(0.29, 0.15, 0.16), cloth, true), z, 0.08)
+		_track_arm(_part(upper, "Glove", Vector3(0.27, 1.09, z * 0.22), Vector3(0.14, 0.13, 0.13), boots, true), z, 0.12)
+		_track_arm(_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6")), z, 0.00)
 		_part(upper, "Pouch", Vector3(0.17, 1.05, z * 0.12), Vector3(0.12, 0.15, 0.13), dark)
 		_part(upper, "EarProtection", Vector3(0.02, 1.59, z * 0.15), Vector3(0.13, 0.15, 0.065), dark, true)
 		_part(upper, "VestStrap", Vector3(-0.035, 1.405, z * 0.125), Vector3(0.24, 0.035, 0.055), dark)
@@ -136,7 +137,22 @@ func build() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-func update_pose(facing: Vector2, gait, visible_on_floor: bool) -> void:
+func _track_arm(node: Node3D, side: float, inset: float) -> void:
+	arm_parts.append({"node": node, "origin": node.position, "side": side, "inset": inset})
+
+
+func _apply_compact_pose(amount: float) -> void:
+	# Animation-only compression of the original abstract model silhouette.
+	for part in arm_parts:
+		var node: Node3D = part["node"]
+		var origin: Vector3 = part["origin"]
+		node.position = origin + Vector3(-float(part["inset"]), 0.06, -float(part["side"]) * 0.085) * amount
+	var width := lerpf(1.0, 0.80, amount)
+	upper.scale = Vector3(width, 1.0, width)
+	lower.scale = Vector3(width, 1.0, width)
+
+
+func update_pose(facing: Vector2, gait, visible_on_floor: bool, compact: float = 0.0) -> void:
 	if not is_instance_valid(viewport):
 		return
 	if not visible_on_floor:
@@ -149,15 +165,16 @@ func update_pose(facing: Vector2, gait, visible_on_floor: bool) -> void:
 	var lift_l: float = gait.foot_lift(-1.0)
 	var lift_r: float = gait.foot_lift(1.0)
 	var bob_value: float = gait.bob()
-	var pose := [yaw, offset_l, offset_r, lift_l, lift_r, bob_value]
+	var pose := [yaw, offset_l, offset_r, lift_l, lift_r, bob_value, compact]
 	if pose == last_pose:
 		return
 	last_pose = pose
+	_apply_compact_pose(compact)
 	upper.rotation.y = yaw
 	lower.rotation.y = yaw
 	upper.position.y = bob_value
-	left_leg.position = Vector3(offset_l.x, lift_l, -0.115 + offset_l.y)
-	right_leg.position = Vector3(offset_r.x, lift_r, 0.115 + offset_r.y)
+	left_leg.position = Vector3(offset_l.x * (1.0 - compact * 0.4), lift_l, -0.115 + offset_l.y * (1.0 - compact * 0.4))
+	right_leg.position = Vector3(offset_r.x * (1.0 - compact * 0.4), lift_r, 0.115 + offset_r.y * (1.0 - compact * 0.4))
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 

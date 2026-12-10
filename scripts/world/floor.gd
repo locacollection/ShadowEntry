@@ -76,7 +76,7 @@ func _add_solid(parent: Node, spec: Dictionary) -> void:
 
 func _draw() -> void:
 	var room := Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE)
-	draw_rect(room.grow(44), Color("#343e3d"))
+	draw_rect(room.grow(44), Color("#263338"))
 	draw_rect(room.grow(12), Color("#252d2e"))
 	EnvironmentVisual.draw_surface(self, room, EnvironmentVisual.CONCRETE, Color("#b9c2c0"), 256.0)
 	if not legacy_test_layout:
@@ -101,7 +101,7 @@ func _draw_connected_rooms() -> void:
 	for spec in InteriorLayout.ROOM_SPECS:
 		var bounds: Rect2 = spec["bounds"]
 		var tiled: bool = spec["material"] == "tile"
-		EnvironmentVisual.draw_surface(self, bounds, EnvironmentVisual.TILE if tiled else EnvironmentVisual.WOOD, Color("#b7c5c5") if tiled else Color("#d9cbb8"), 200.0)
+		EnvironmentVisual.draw_surface(self, bounds, EnvironmentVisual.TILE if tiled else EnvironmentVisual.WOOD, Color("#b7c5c5") if tiled else Color("#c0b6a6"), 200.0)
 		EnvironmentVisual.draw_room_light(self, bounds, Color(0.86, 0.94, 1.0, 0.09) if tiled else Color(1.0, 0.9, 0.75, 0.085))
 	EnvironmentVisual.draw_rug(self, Rect2(-405, 60, 170, 135), Color("#596960"))
 	EnvironmentVisual.draw_rug(self, Rect2(165, 120, 130, 80), Color("#77635b"))
