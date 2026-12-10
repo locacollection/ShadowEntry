@@ -1566,6 +1566,24 @@ func _run() -> void:
 		_check(instance is Node3D and (instance is MeshInstance3D or not instance.find_children("*", "MeshInstance3D", true, false).is_empty()), "Sourced furniture model imports with mesh geometry")
 		instance.free()
 	_check(projection_api.source_for("KitchenCounter") == null, "Custom sink and stove retain existing fallback")
+	# G5.2: mesh-based depth intervals must preserve the space under a table.
+	var shared_furniture_api = load("res://scripts/rendering/shared_furniture_scene.gd")
+	var shared_furniture = shared_furniture_api.new()
+	var model_root := Node3D.new()
+	root.add_child(model_root)
+	shared_furniture.build_geometry(model_root, [{"id": "DiningTable", "kind": "table", "bounds": Rect2(-56, -32, 112, 64)}])
+	var has_tabletop := false
+	var blocked_under_table := false
+	for volume in shared_furniture.depth_boxes:
+		var box: AABB = volume
+		if box.has_point(Vector3(0.0, 0.72, 0.0)):
+			has_tabletop = true
+		if box.has_point(Vector3(0.0, 0.30, 0.0)):
+			blocked_under_table = true
+	_check(shared_furniture.depth_boxes.size() >= 6 and has_tabletop, "G5.2 occlusion includes actual elevated tabletop and legs")
+	_check(not blocked_under_table, "G5.2 furniture depth preserves space below table")
+	shared_furniture.free()
+	model_root.free()
 	# G4.4: default map uses real openings on both floors, not the fixture.
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
