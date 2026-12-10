@@ -210,10 +210,42 @@ func _process(_delta: float) -> void:
 	# floor-plane mask a second time to its composited image.
 	if is_instance_valid(body_visual):
 		if detailed_characters and is_instance_valid(character_rig) and character_rig.perspective_active:
-			character_rig.update_wall_depth(boxes, count, global_position, TacticalFloor.WALL_RENDER_HEIGHT)
+			_update_character_scene_depth(floor_node, boxes, count, optical_origin, ratio)
 			body_visual.material = null
 		else:
 			body_visual.material = wall_mask_material
+
+
+# Ground indicators retain their wall-only mask. Character fragments use
+# individual solid furniture parts with their true lower and upper heights.
+func _update_character_scene_depth(floor_node: TacticalFloor, wall_boxes: PackedVector4Array, wall_count: int, optical_origin: Vector2, ratio: float) -> void:
+	var depth_boxes := PackedVector4Array()
+	var depth_heights := PackedVector4Array()
+	for i in range(wall_count):
+		depth_boxes.append(wall_boxes[i])
+		depth_heights.append(Vector4(0.0, TacticalFloor.WALL_RENDER_HEIGHT, 0.0, 0.0))
+	var body_bounds: Rect2 = character_rig.composite_bounds()
+	body_bounds.position += global_position
+	var candidates: Array[Dictionary] = []
+	for part in floor_node.furniture_depth_boxes():
+		var base := Rect2(Vector2(part.position.x, part.position.z), Vector2(part.size.x, part.size.z))
+		var bottom_ratio := ratio * part.position.y / TacticalFloor.WALL_RENDER_HEIGHT
+		var top_ratio := ratio * part.end.y / TacticalFloor.WALL_RENDER_HEIGHT
+		var bottom_scale := 1.0 / maxf(1.0 - bottom_ratio, 0.01)
+		var top_scale := 1.0 / maxf(1.0 - top_ratio, 0.01)
+		var bottom := Rect2(TacticalFloor.project_wall_top(base.position, optical_origin, bottom_scale), base.size * bottom_scale)
+		var top := Rect2(TacticalFloor.project_wall_top(base.position, optical_origin, top_scale), base.size * top_scale)
+		var silhouette := bottom.merge(top)
+		if not silhouette.intersects(body_bounds):
+			continue
+		candidates.append({"box": Vector4(base.position.x, base.position.y, base.end.x, base.end.y), "height": Vector4(part.position.y, part.end.y, 0.0, 0.0), "distance": silhouette.get_center().distance_squared_to(body_bounds.get_center())})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["distance"]) < float(b["distance"]))
+	for candidate in candidates:
+		if depth_boxes.size() >= CharacterRig.DEPTH_BOX_LIMIT:
+			break
+		depth_boxes.append(candidate["box"])
+		depth_heights.append(candidate["height"])
+	character_rig.update_scene_depth(depth_boxes, depth_heights, global_position)
 
 
 func _clear_spacing_stall() -> void:
