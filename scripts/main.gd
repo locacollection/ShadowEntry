@@ -1562,12 +1562,34 @@ func _reconcile_pending_group_links() -> void:
 	# Do not infer membership from matching destinations or path crossings.
 	var plans: Dictionary = {}
 	var protected_ids: Array[int] = []
+	var waiting_entries: Dictionary = {}
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		plans[member.name] = {"points": state.points, "commands": state.commands, "floor_id": state.floor_id}
-		if member.waiting_code >= 8 and not state.dirty:
-			protected_ids.append(member.waiting_code)
-	var result := GroupRouteLinks.reconcile(plans, protected_ids)
+		if member.waiting_code >= 8 and member.can_preserve_group_wait(state.points):
+			var code := member.waiting_code
+			var record := shared_route_graph.get_segment(code)
+			if not record.is_empty() and record["floor_id"] == state.floor_id and record["members"].has(member.name):
+				if not waiting_entries.has(code):
+					waiting_entries[code] = []
+				waiting_entries[code].append({"member": member.name, "index": -1, "floor_id": state.floor_id, "suffix": record["geometry"]})
+	# Retain a released segment while at least two original members still
+	# occupy it. Pending joins are validated separately, including waiters.
+	for key in shared_route_graph.segments:
+		var code := int(key)
+		if waiting_entries.has(code):
+			continue
+		var record: Dictionary = shared_route_graph.segments[key]
+		var retained := 0
+		for member in operator_roster:
+			var state = operator_plans[member.name]
+			if not record["members"].has(member.name) or member.floor_id != record["floor_id"] or not member.group_route_ids.has(code) or member.has_pending_gate(code):
+				continue
+			if not state.dirty or (member.route_executing and GroupRouteLinks.same_polyline(member._remaining_points(), state.points)) or (not member.route_executing and state.points.is_empty()):
+				retained += 1
+		if retained >= 2:
+			protected_ids.append(code)
+	var result := GroupRouteLinks.reconcile(plans, protected_ids, waiting_entries)
 	pending_group_links = result["links"]
 	shared_route_graph.synchronize(pending_group_links, protected_ids)
 	for id in result["updates"]:
@@ -1659,6 +1681,8 @@ func _on_pause_pressed() -> void:
 			member.assign_route(_compiled_member_route(member), state.commands)
 			state.dirty = false
 		member.set_execution_paused(is_paused)
+	if not is_paused:
+		_prune_live_group_segments()
 	var selected_state = operator_plans[operative.name]
 	route_dirty = selected_state.dirty
 	_refresh_pause_presentation()
@@ -1853,6 +1877,33 @@ func _refresh_gate_hud() -> void:
 	gate_panel.offset_right = half_width
 
 
+func _prune_live_group_segments() -> void:
+	# Called only outside planning; do not mutate executor IDs during undoable edits.
+	for key in shared_route_graph.segments.keys():
+		var code := int(key)
+		var record: Dictionary = shared_route_graph.segments[key]
+		var members: Array[TacticalOperative] = []
+		var moving := false
+		for member in operator_roster:
+			if not record["members"].has(member.name) or member.floor_id != record["floor_id"] or not member.group_route_ids.has(code):
+				continue
+			members.append(member)
+			moving = moving or member.route_executing or member.has_pending_gate(code)
+		if members.size() >= 2 and moving:
+			continue
+		# Preserve a live orphan wait until the automatic gate pass releases
+		# its personal queue. A completed pair no longer needs a spacing ID.
+		var pending := false
+		for member in members:
+			pending = pending or member.has_pending_gate(code)
+		if pending:
+			continue
+		for member in operator_roster:
+			member.group_route_ids.erase(code)
+		shared_route_graph.segments.erase(code)
+		pending_group_links.erase(code)
+
+
 func _update_auto_gates() -> void:
 	if is_paused:
 		return
@@ -1881,6 +1932,7 @@ func _update_auto_gates() -> void:
 			for member in ready:
 				member.release_gate(code)
 			_update_status("GROUP JOIN • RESUMING TOGETHER" if ready.size() >= 2 else "GROUP JOIN CANCELLED • PARTNER ROUTE CHANGED")
+	_prune_live_group_segments()
 
 
 func set_waypoint_facing(index: int, mode: String, value: Vector2, duration: float = -1.0) -> bool:
