@@ -149,6 +149,8 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		var proxy_parts := mount.find_children("*", "MeshInstance3D", true, false)
 		var realistic = preload("res://scripts/assets/realistic_visuals.gd")
 		var imported: Node3D = realistic.attach(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
+		if imported == null and String(spec["kind"]) == "counter":
+			imported = _build_licensed_kitchen(mount, bounds.size / Scale.UNITS_PER_METER)
 		if imported != null:
 			for proxy in proxy_parts:
 				(proxy as MeshInstance3D).visible = false
@@ -161,6 +163,35 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		if shadow.size() >= 3:
 			ground_shadows.append(shadow)
 
+
+# The original complete counter remains the collision/occlusion proxy and
+# the visible fallback. The alternate kitchen fits inside that same footprint.
+func _build_licensed_kitchen(parent: Node3D, footprint: Vector2) -> Node3D:
+	if footprint.x < 1.5 or footprint.y < 0.60:
+		return null
+	var alternate := Node3D.new()
+	alternate.name = "LicensedKitchen"
+	parent.add_child(alternate)
+	var stove_mount := Node3D.new()
+	alternate.add_child(stove_mount)
+	var stove_width := 0.62
+	var gap := 0.025
+	stove_mount.position.x = (footprint.x - stove_width) * 0.5
+	var realistic = preload("res://scripts/assets/realistic_visuals.gd")
+	var stove: Node3D = realistic.attach(stove_mount, "electric_stove", "Stove", Vector2(stove_width, footprint.y))
+	if stove == null:
+		alternate.free()
+		return null
+	var sink_mount := Node3D.new()
+	alternate.add_child(sink_mount)
+	sink_mount.position.x = -(stove_width + gap) * 0.5
+	_build_prop(sink_mount, "counter", "SinkCounter", Vector2(footprint.x - stove_width - gap, footprint.y), false)
+	# Place a small real accessory on the available worktop, not on the floor.
+	var board_mount := Node3D.new()
+	sink_mount.add_child(board_mount)
+	board_mount.position = Vector3((footprint.x - stove_width - gap) * 0.26, 0.911, 0.0)
+	realistic.attach(board_mount, "cutting_board", "Board", Vector2(0.34, 0.25))
+	return alternate
 
 # Shared 3D depth/lighting pass. Wall strips come from the same joined,
 # inset footprint as the 2D fallback and actor occlusion mask.
@@ -528,7 +559,7 @@ func _legs(parent: Node3D, width: float, depth: float, height: float, material: 
 		for z in [-1.0, 1.0]:
 			_box(parent, Vector3(float(x) * (width * 0.5 - thickness), height * 0.5, float(z) * (depth * 0.5 - thickness)), Vector3(thickness, height, thickness), material, 0.008)
 
-func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -> void:
+func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2, include_hob: bool = true) -> void:
 	var w := footprint.x
 	var d := footprint.y
 	match kind:
@@ -610,11 +641,12 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -
 			_box(parent, Vector3(-w * 0.22, 0.92, 0), Vector3(0.39, 0.035, 0.40), "metal", 0.016)
 			_box(parent, Vector3(-w * 0.22, 0.94, 0), Vector3(0.30, 0.012, 0.30), "seam", 0.014)
 			_cylinder(parent, Vector3(-w * 0.22, 1.00, -d * 0.30), 0.025, 0.18, "metal")
-			_box(parent, Vector3(w * 0.25, 0.925, 0), Vector3(0.50, 0.03, 0.48), "rubber", 0.009)
-			for x in [-0.12, 0.12]:
-				for z in [-0.12, 0.12]:
-					_cylinder(parent, Vector3(w * 0.25 + float(x), 0.95, float(z)), 0.085, 0.022, "metal")
-					_cylinder(parent, Vector3(w * 0.25 + float(x), 0.966, float(z)), 0.05, 0.012, "rubber")
+			if include_hob:
+				_box(parent, Vector3(w * 0.25, 0.925, 0), Vector3(0.50, 0.03, 0.48), "rubber", 0.009)
+				for x in [-0.12, 0.12]:
+					for z in [-0.12, 0.12]:
+						_cylinder(parent, Vector3(w * 0.25 + float(x), 0.95, float(z)), 0.085, 0.022, "metal")
+						_cylinder(parent, Vector3(w * 0.25 + float(x), 0.966, float(z)), 0.05, 0.012, "rubber")
 		"chair":
 			_legs(parent, w, d, 0.42, "darkwood", 0.04)
 			_box(parent, Vector3(0, 0.46, 0), Vector3(w, 0.09, d), "fabric", 0.045)
