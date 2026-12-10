@@ -1620,6 +1620,21 @@ func _run() -> void:
 			shadow_inside = shadow_inside and shadow_room.grow(0.01).has_point(vertex)
 	_check(shadow_inside, "G5.6 projected shadows are clipped to room bounds")
 	_check(shared_furniture.ground_shadows.size() == 1 and shared_furniture.ground_shadows[0].size() >= 3, "G5.6 furniture shadow is derived from actual mesh parts")
+	# G5.9: shared walls use actual mesh depth, retain openings and never
+	# contaminate the independent furniture-only occlusion volumes.
+	var prop_depth_count: int = shared_furniture.depth_boxes.size()
+	var joined_wall_fixture := {"strips": [Rect2(-160, -8, 120, 16), Rect2(40, -8, 120, 16)], "edges": []}
+	var shared_walls: Node3D = shared_furniture.build_wall_geometry(model_root, joined_wall_fixture, 112.0)
+	_check(shared_furniture.walls_in_scene and shared_walls.get_child_count() == 4, "G5.9 wall body and cap geometry share the furniture scene")
+	var opening_clear := true
+	var full_height := 0.0
+	for wall_piece in shared_walls.get_children():
+		var wall_part := wall_piece as MeshInstance3D
+		var wall_bounds: AABB = wall_part.global_transform * wall_part.get_aabb()
+		opening_clear = opening_clear and not wall_bounds.has_point(Vector3(0, 0.7, 0))
+		full_height = maxf(full_height, wall_bounds.end.y)
+	_check(opening_clear and is_equal_approx(full_height, 112.0 / world_scale.UNITS_PER_METER), "G5.9 walls preserve openings and exact cutaway height")
+	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G5.9 wall volumes are not duplicated into furniture occlusion")
 	shared_furniture.free()
 	model_root.free()
 	# G4.4: default map uses real openings on both floors, not the fixture.
