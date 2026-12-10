@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Original fictional police character artwork. +X forward; center 64,64. -->
+<defs>
+<linearGradient id="uniform" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#667888"/><stop offset=".5" stop-color="#435665"/><stop offset="1" stop-color="#2c3947"/></linearGradient>
+<linearGradient id="vest" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#63727a"/><stop offset=".55" stop-color="#3d4c55"/><stop offset="1" stop-color="#25343c"/></linearGradient>
+<linearGradient id="helmet" x1=".1" y1="0" x2=".85" y2="1"><stop stop-color="#a6adb1"/><stop offset=".35" stop-color="#6c7981"/><stop offset=".8" stop-color="#46555f"/><stop offset="1" stop-color="#263640"/></linearGradient>
+</defs>
+<path d="M42 39 Q55 33 68 38 L79 45 L81 81 Q68 93 49 90 L39 82 L37 49Z" fill="#18232d" stroke="#111b24" stroke-width="3"/>
+<!-- Distinct torso panel, seams, compact utility pouches. -->
+<path d="M44 40 64 37 77 44 79 81 66 91 43 88 39 78 39 50Z" fill="url(#vest)" stroke="#1c2931" stroke-width="2.5"/>
+<path d="M44 45 51 43 51 84 44 82Z" fill="#25343e"/>
+<path d="M55 43 66 43 70 49 70 77 64 86 55 85Z" fill="#536570" stroke="#2e3e47" stroke-width="1.6"/>
+<path d="M45 51 49 51 49 60 45 60Z M45 65 49 65 49 75 45 75Z" fill="#88959b"/>
+<path d="M56 49 64 49 M56 55 64 55 M56 77 64 77" stroke="#a6b0b3" stroke-opacity=".4" stroke-width="1.4" stroke-linecap="round"/>
+<!-- Head/helmet: highlight, rim, dark visor and unmistakable forward edge. -->
+<path d="M64 44 Q75 37 87 42 Q100 47 101 62 Q101 77 88 86 Q75 90 64 81 Q56 73 57 62 Q57 51 64 44Z" fill="#1d2a33" stroke="#111b24" stroke-width="2.5"/>
+<path d="M65 45 Q75 39 86 44 Q96 50 97 63 Q97 75 86 82 Q75 86 65 78 Q59 72 60 62 Q60 51 65 45Z" fill="url(#helmet)"/>
+<path d="M91 48 Q98 54 99 64 Q98 75 91 80 L87 75 Q93 70 93 64 Q93 57 87 53Z" fill="#26343d"/>
+<path d="M66 48 Q75 44 83 47 M64 53 Q61 62 63 69" stroke="#d0d7d9" stroke-opacity=".47" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M97 58 100 60 100 68 97 70Z" fill="#8b9ba3"/>
+</svg>
