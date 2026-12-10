@@ -1,13 +1,13 @@
 # Asset-first development
-A0.1–A0.7 precede new campaign maps. The asset catalog is scripts/assets/asset_catalog.gd.
+A0.1–A0.8 precede new campaign maps. The asset catalog is scripts/assets/asset_catalog.gd.
 
 ## Inventory
 21 Ogg files: 17 Kenney CC0 clips (Impact Sounds, Interface Sounds, RPG Audio, via Mcamento8/open-game-sfx-index) and 4 processed CC0 field recordings (see per-entry original creator, source and derivative-source records).
-9 previously imported Poly Haven texture maps, 6 original furniture types, 12 original architectural types, and 18 interior prop types, and 16 outdoor prop types, and 9 vehicle types, 7 character presets, and 6 animation clips.
+9 previously imported Poly Haven texture maps, 6 original furniture types, 12 original architectural types, and 18 interior prop types, and 16 outdoor prop types, and 9 vehicle types, 7 character presets, and 6 animation clips, and 10 visual effect types.
 Architecture: scripts/assets/architecture_models.gd. Dimensions in metres, Y up, X width, Z depth, local origin at footprint centre on ground. Roof height is relative to roof placement elevation. Openings and stairs require map-owned state/collision/links; solid static modules expose rectangular proxy footprints. Models have not been visually approved; current map unchanged. Use existing licensed material maps; do not copy DK2 proprietary art.
 
 ## Next
-A0.8 VFX; A0.9 browser and previews; then C0.2 map loader.
+A0.9 browser and previews; then C0.2 map loader.
 Require stable IDs, attribution, scale, material and placement metadata, previews and visual/audio review. Keep assets loaded on demand and validate on Android.
 ## A0.4 interior assets
 `interior_models.gd` provides kitchen appliances, bathroom fixtures, office furniture, residential storage, shop counters and industrial racks. Uses original parametric geometry, cached mesh/material resources and existing licensed timber and cotton normal maps. All models expose metre dimensions, stable IDs and conservative rectangular footprints. No automatic collision or map placement. Visual review pending.
@@ -20,3 +20,9 @@ Require stable IDs, attribution, scale, material and placement metadata, preview
 
 ## A0.7 character and animation assets
 `character_models.gd` provides three police and four civilian appearance presets with shared body mesh profiles, clothing material variants, headwear, independent articulated shoulder/elbow/hip/knee/ankle pivots and height metadata. `character_animations.gd` supplies six in-place animation resources (idle, walk, jog, look around, wave, sit) with a reusable AnimationPlayer for asset previews. These are original rigid-part meshes and keyframed joint-node animations, not imported skinned skeletal models or motion capture. The existing gameplay rig, movement, collision and AI remain unchanged. Visual approval pending.
+
+## A0.8 effects library
+Original layered CPU particle effects for environmental previews: ambient dust, dust puff, smoke, glass debris, surface debris, sparks, rain, fire, water splash, emergency glow. Per-layer count, lifetime, movement, fade, material and placement metadata; quality scales particle count. Rain can be rejected indoors by the caller. No live roof mask, soft scene-depth intersection, effect pooling, world integration, or actual light casting yet. All source geometry and gradients are original.
+
+### DK2 reference inspection (read-only, 2026-12-10)
+`effects/particles.xml`: 48 ParticleSystem elements, with nested Emitter, Particle, Initial, Movement and Material elements; system poolSize/clipRadius and optional texture animation. `effects/stress_particles.xml`: layered emitter test fixtures. `shaders/particles.frag`: texture-frame interpolation, normalized-life fading, soft scene-depth fade, optional lighting and exterior mask. `shaders/env_rain.vert`: wind-dependent direction, instanced drops, directional shadow-map sample at landing location. These are reference concepts, not copied code/assets; native pool behavior not measured. A0.8 uses original Godot emitters and explicit outdoor placement, with advanced depth/roof integration deferred.
