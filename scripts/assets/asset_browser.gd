@@ -29,6 +29,7 @@ func _ready() -> void:
 	was_paused = get_tree().paused
 	get_tree().paused = true
 	entries = Catalog.entries()
+	entries.append({"id":"licensed.operator_bamen","type":"procedural_model","category":"licensed_character","event":"operator_bamen","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"preview_pending","path":"res://scripts/assets/licensed_character.gd"})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -202,6 +203,17 @@ func _select(index: int) -> void:
 		"interior": current = Catalog.build_interior(asset_id)
 		"outdoor": current = Catalog.build_outdoor(asset_id)
 		"vehicle": current = Catalog.build_vehicle(asset_id)
+		"licensed_character":
+			stage.add_child(Node3D.new())
+			var mount := stage.get_child(stage.get_child_count() - 1) as Node3D
+			var api = preload("res://scripts/assets/licensed_character.gd")
+			var model: Node3D = api.attach(mount)
+			stage.remove_child(mount)
+			if model != null:
+				current = mount
+				details.text += "\n" + api.CREDIT + "\n" + api.SOURCE
+			else:
+				mount.free()
 		"character": current = Catalog.build_character(asset_id)
 		"animation": current = Catalog.build_character("civilian_casual")
 		"effect": current = Catalog.build_effect(asset_id)
@@ -258,6 +270,14 @@ func _replay() -> void:
 	if group == "effect":
 		var effects = load("res://scripts/assets/effect_library.gd")
 		effects.set_emitting(current,true)
+	elif group == "licensed_character":
+		var api = preload("res://scripts/assets/licensed_character.gd")
+		var player: AnimationPlayer = api.animation_player(current)
+		if player != null:
+			var clip: StringName = api.clip_for(player,"walk")
+			player.speed_scale = 1.0
+			player.stop()
+			player.play(clip)
 	elif group in ["character","animation"]:
 		var player := current.get_node_or_null("PreviewAnimations") as AnimationPlayer
 		if player != null:
