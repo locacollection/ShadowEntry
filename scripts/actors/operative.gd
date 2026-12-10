@@ -24,6 +24,7 @@ var group_speed_limit := -1.0
 # Screen-space game body clearance: collision diameter is 24 world units.
 const GROUP_BODY_SPACING := 34.0
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
+const CharacterVisual = preload("res://scripts/rendering/character_visual.gd")
 var spacing_blocker: StringName = &""
 var spacing_stall_seconds := 0.0
 var group_route_ids: Array[int] = []
@@ -574,10 +575,7 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
 	if group_selected:
 		draw_arc(Vector2.ZERO, 23.0, 0.0, TAU, 40, Color(0.59, 0.76, 1.0, 0.85), 1.8, true)
-	draw_circle(Vector2(2, 4), 14.0, Color(0.0, 0.0, 0.0, 0.30))
-	draw_set_transform(Vector2.ZERO, angle, Vector2.ONE)
 	draw_style_body()
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if not active_focus.is_empty():
 		_draw_active_focus(active_focus)
 	if waiting_code >= 0:
@@ -590,10 +588,5 @@ func _draw() -> void:
 
 
 func draw_style_body() -> void:
-	# Original low-poly top-down silhouette inside the existing collision circle.
-	draw_rect(Rect2(-10, -8, 17, 16), Color(0.21, 0.34, 0.29))
-	draw_rect(Rect2(-7, -6, 10, 12), Color(0.40, 0.52, 0.43))
-	draw_circle(Vector2(4, 0), 6.0, Color(0.67, 0.73, 0.61))
-	draw_circle(Vector2(4, 0), 4.2, Color(0.37, 0.46, 0.37))
-	draw_rect(Rect2(9, -2, 11, 4), Color(0.19, 0.23, 0.21))
-	draw_line(Vector2(19, 0), Vector2(24, 0), Color(0.96, 0.81, 0.44), 2.0, true)
+	# Static lower-body pose for G1; G2 will independently animate the layers.
+	CharacterVisual.draw_body(self, facing_direction, facing_direction)

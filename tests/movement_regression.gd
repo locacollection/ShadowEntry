@@ -1459,6 +1459,20 @@ func _run() -> void:
 	game._reset_plans()
 	game._on_pause_pressed()
 	_check(actor.waiting_code == -1 and not actor.route_executing and actor.pending_waypoint_actions.is_empty(), "Explicit reset cancels active endpoint wait")
+	# G1: assets import and rendering stays independent of gameplay state.
+	var character_visual = load("res://scripts/rendering/character_visual.gd")
+	var lower_texture: Texture2D = character_visual.LOWER
+	var upper_texture: Texture2D = character_visual.UPPER
+	_check(lower_texture.get_size() == Vector2(128, 128) and upper_texture.get_size() == Vector2(128, 128), "Original layered character art imports")
+	_check(absf(character_visual.visual_heading(Vector2.UP) + PI * 0.5) < 0.001 and character_visual.visual_heading(Vector2.ZERO) == 0.0, "Character art uses continuous facing angle and zero fallback")
+	var body_shape := actor.get_node("CollisionShape2D") as CollisionShape2D
+	_check((body_shape.shape as CircleShape2D).radius == 12.0 and actor.collision_layer == 2 and actor.collision_mask == 1, "Graphics upgrade retains original gameplay collision")
+	var visual_position: Vector2 = actor.global_position
+	var visual_heading: Vector2 = actor.facing_direction
+	var visual_route: Array[Vector2] = actor.active_route.duplicate()
+	actor.queue_redraw()
+	await process_frame
+	_check(actor.global_position == visual_position and actor.facing_direction == visual_heading and actor.active_route == visual_route, "Character rendering does not modify executor state")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

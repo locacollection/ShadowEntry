@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!-- Original fictional police character artwork. +X forward; center 64,64. -->
+<defs>
+<linearGradient id="uniform" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#667888"/><stop offset=".5" stop-color="#435665"/><stop offset="1" stop-color="#2c3947"/></linearGradient>
+<linearGradient id="vest" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#63727a"/><stop offset=".55" stop-color="#3d4c55"/><stop offset="1" stop-color="#25343c"/></linearGradient>
+<linearGradient id="helmet" x1=".1" y1="0" x2=".85" y2="1"><stop stop-color="#a6adb1"/><stop offset=".35" stop-color="#6c7981"/><stop offset=".8" stop-color="#46555f"/><stop offset="1" stop-color="#263640"/></linearGradient>
+</defs>
+<!-- Broad shoulder shape and arms, kept inside the visual body footprint. -->
+<path d="M39 29 Q45 21 58 23 L72 28 Q79 31 81 39 L85 89 Q81 101 65 104 L46 100 Q34 96 34 85 L35 42Z" fill="#18232d" stroke="#111b24" stroke-width="3"/>
+<path d="M40 31 Q48 25 58 26 L72 30 77 41 73 49 50 46 40 43Z M39 87 45 79 70 78 77 87 73 96 58 101 45 97Z" fill="url(#uniform)" stroke="#273540" stroke-width="2"/>
+<path d="M69 34 82 35 92 44 92 50 85 54 74 46 70 42Z M70 90 80 94 93 84 94 78 88 73 78 79Z" fill="url(#uniform)" stroke="#25343d" stroke-width="2"/>
+<path d="M89 44 Q94 44 96 48 L94 55 88 55 85 49Z M90 75 Q96 75 97 79 L94 86 88 86 85 81Z" fill="#303d45" stroke="#202c33" stroke-width="1.6"/>
+<!-- Distinct torso panel, seams, compact utility pouches. -->
+<path d="M44 40 64 37 77 44 79 81 66 91 43 88 39 78 39 50Z" fill="url(#vest)" stroke="#1c2931" stroke-width="2.5"/>
+<path d="M44 45 51 43 51 84 44 82Z" fill="#25343e"/>
+<path d="M55 43 66 43 70 49 70 77 64 86 55 85Z" fill="#536570" stroke="#2e3e47" stroke-width="1.6"/>
+<path d="M45 51 49 51 49 60 45 60Z M45 65 49 65 49 75 45 75Z" fill="#88959b"/>
+<path d="M56 49 64 49 M56 55 64 55 M56 77 64 77" stroke="#a6b0b3" stroke-opacity=".4" stroke-width="1.4" stroke-linecap="round"/>
+<!-- Neutral shoulder identification patch; no real agency insignia. -->
+<path d="M47 30 56 28 60 34 53 39 47 37Z M46 91 54 88 60 94 54 98 47 96Z" fill="#33434d" stroke="#778c99" stroke-width="1.5"/>
+<path d="M50 33 56 33 M50 94 56 94" stroke="#c2d1db" stroke-width="1.5" stroke-linecap="round"/>
+<!-- Head/helmet: highlight, rim, dark visor and unmistakable forward edge. -->
+<path d="M64 44 Q75 37 87 42 Q100 47 101 62 Q101 77 88 86 Q75 90 64 81 Q56 73 57 62 Q57 51 64 44Z" fill="#1d2a33" stroke="#111b24" stroke-width="2.5"/>
+<path d="M65 45 Q75 39 86 44 Q96 50 97 63 Q97 75 86 82 Q75 86 65 78 Q59 72 60 62 Q60 51 65 45Z" fill="url(#helmet)"/>
+<path d="M91 48 Q98 54 99 64 Q98 75 91 80 L87 75 Q93 70 93 64 Q93 57 87 53Z" fill="#26343d"/>
+<path d="M66 48 Q75 44 83 47 M64 53 Q61 62 63 69" stroke="#d0d7d9" stroke-opacity=".47" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M97 58 100 60 100 68 97 70Z" fill="#8b9ba3"/>
+</svg>
