@@ -1582,6 +1582,23 @@ func _run() -> void:
 			blocked_under_table = true
 	_check(shared_furniture.depth_boxes.size() >= 6 and has_tabletop, "G5.2 occlusion includes actual elevated tabletop and legs")
 	_check(not blocked_under_table, "G5.2 furniture depth preserves space below table")
+	# G5.6 shadows use actual height and preserve room boundaries.
+	var ground_shadow_api = load("res://scripts/rendering/ground_shadow.gd")
+	var shadow_hull: PackedVector2Array = ground_shadow_api.wall(Rect2(0, 0, 20, 40), 100.0)
+	var extends_right := false
+	var extends_up := false
+	for vertex in shadow_hull:
+		extends_right = extends_right or vertex.x > 20.0
+		extends_up = extends_up or vertex.y < 0.0
+	_check(shadow_hull.size() >= 4 and extends_right and extends_up, "G5.6 wall shadow projects height along shared key light direction")
+	var shadow_room := Rect2(-10, -20, 40, 70)
+	var clipped_shadows: Array = ground_shadow_api.clip_to_room(shadow_hull, shadow_room)
+	var shadow_inside := not clipped_shadows.is_empty()
+	for polygon in clipped_shadows:
+		for vertex in polygon:
+			shadow_inside = shadow_inside and shadow_room.grow(0.01).has_point(vertex)
+	_check(shadow_inside, "G5.6 projected shadows are clipped to room bounds")
+	_check(shared_furniture.ground_shadows.size() == 1 and shared_furniture.ground_shadows[0].size() >= 3, "G5.6 furniture shadow is derived from actual mesh parts")
 	shared_furniture.free()
 	model_root.free()
 	# G4.4: default map uses real openings on both floors, not the fixture.
