@@ -21,6 +21,8 @@ const DOOR_LEAF_HALF_THICKNESS := 2.1
 const DOOR_JAMB_WIDTH := 2.5
 const DOOR_SEAT_OVERLAP := 0.85
 const DOOR_LEAF_HEIGHT := 0.99
+# Leave a visible 12-degree wedge between the open leaf and adjacent wall.
+const DOOR_OPEN_DEGREES := 168.0
 
 func body_size() -> Vector2:
 	return WorldScale.INTEGRATED_DOOR_SIZE if integrated else BODY_SIZE
@@ -127,11 +129,11 @@ func integrated_door_geometry(fraction: float) -> Dictionary:
 	var start := -half_span + DOOR_JAMB_WIDTH
 	var end := half_span - DOOR_JAMB_WIDTH
 	var leaf := Rect2(-DOOR_LEAF_HALF_THICKNESS, start - DOOR_SEAT_OVERLAP, DOOR_LEAF_HALF_THICKNESS * 2.0, end - start + DOOR_SEAT_OVERLAP * 2.0)
-	# With a 180-degree swing, this offset seats the leaf's inner face
-	# immediately alongside the wall rather than in the passage.
+	# The hinge stays fixed beside the jamb. The open limit stops short of
+	# 180 degrees, leaving a widening gap towards the free end.
 	var hinge := Vector2((half_wall + DOOR_LEAF_HALF_THICKNESS + 0.35) * 0.5, start)
 	var t := clampf(fraction, 0.0, 1.0)
-	var angle := -lerpf(0.0, PI * 0.25, t * 2.0) if t <= 0.5 else -lerpf(PI * 0.25, PI, (t - 0.5) * 2.0)
+	var angle := -lerpf(0.0, PI * 0.25, t * 2.0) if t <= 0.5 else -lerpf(PI * 0.25, deg_to_rad(DOOR_OPEN_DEGREES), (t - 0.5) * 2.0)
 	return {"leaf":leaf, "hinge":hinge, "angle":angle, "half_wall":half_wall, "start":start, "end":end}
 
 func _draw_integrated_prop() -> void:
