@@ -70,6 +70,8 @@ var group_join: Dictionary = {}
 var next_group_sync_id := 8
 const GroupRouteLinks = preload("res://scripts/tactical/group_route_links.gd")
 var pending_group_links: Dictionary = {}
+const SharedRouteGraph = preload("res://scripts/tactical/shared_route_graph.gd")
+var shared_route_graph: SharedRouteGraph = SharedRouteGraph.new()
 var group_route_button: Button
 var group_panel: PanelContainer
 var group_mode_button: Button
@@ -1709,6 +1711,7 @@ func _reconcile_pending_group_links() -> void:
 			protected_ids.append(member.waiting_code)
 	var result := GroupRouteLinks.reconcile(plans, protected_ids)
 	pending_group_links = result["links"]
+	shared_route_graph.synchronize(pending_group_links, protected_ids)
 	for id in result["updates"]:
 		var state = operator_plans[id]
 		state.capture(state.points, result["updates"][id], true)
@@ -1753,6 +1756,15 @@ func _refresh_route() -> void:
 	discarded_overlay.set_display(discarded_route, discarded_markers, {}, {}, {}, empty_nodes)
 	_refresh_waypoint_overlay()
 
+func get_shared_segment(code: int) -> Dictionary:
+	return shared_route_graph.get_segment(code)
+
+
+func _compiled_member_route(member: TacticalOperative) -> Array[Vector2]:
+	var state = operator_plans[member.name]
+	return shared_route_graph.compile_route(member.name, state.points, state.commands, state.floor_id)
+
+
 func _on_pause_pressed() -> void:
 	_cancel_facing_selection()
 	if gesture_candidate:
@@ -1765,7 +1777,7 @@ func _on_pause_pressed() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		if not is_paused and state.dirty and not state.points.is_empty():
-			member.assign_route(state.points, state.commands)
+			member.assign_route(_compiled_member_route(member), state.commands)
 			state.dirty = false
 		member.set_execution_paused(is_paused)
 	var selected_state = operator_plans[operative.name]
@@ -1816,6 +1828,7 @@ func _record_plan_history() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		snapshot[member.name] = {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty}
+	snapshot[&"__shared_segments"] = shared_route_graph.snapshot()
 	plan_history.append(snapshot)
 	if plan_history.size() > HISTORY_LIMIT:
 		plan_history.pop_front()
@@ -1828,6 +1841,7 @@ func _undo_plan() -> void:
 	_cancel_facing_selection()
 	_cancel_route_gesture()
 	var snapshot: Dictionary = plan_history.pop_back()
+	shared_route_graph.restore(snapshot.get(&"__shared_segments", {}))
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		var old: Dictionary = snapshot[member.name]
@@ -1954,6 +1968,11 @@ func _update_auto_gates() -> void:
 			for member in operator_roster:
 				if member.waiting_code == code:
 					ready.append(member)
+			if ready.size() < 2:
+				for member in operator_roster:
+					member.group_route_ids.erase(code)
+				shared_route_graph.segments.erase(code)
+				pending_group_links.erase(code)
 			for member in ready:
 				member.release_gate(code)
 			_update_status("GROUP JOIN • RESUMING TOGETHER" if ready.size() >= 2 else "GROUP JOIN CANCELLED • PARTNER ROUTE CHANGED")

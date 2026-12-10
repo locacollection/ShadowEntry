@@ -37,6 +37,7 @@ var facing_value := Vector2.RIGHT
 var active_facing_commands: Dictionary = {}
 var pending_waypoint_actions: Array[Dictionary] = []
 const ActionSchema = preload("res://scripts/tactical/action_schema.gd")
+const GroupRouteLinks = preload("res://scripts/tactical/group_route_links.gd")
 var waiting_code := -1
 var waiting_auto := false
 const DEFAULT_LOOK_HOLD := 0.0
@@ -395,13 +396,18 @@ func set_planned_route(points: Array[Vector2]) -> void:
 
 
 func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false) -> void:
+	# A matching endpoint is not proof that a replanned route remains shared.
+	# Preserve already-consumed joins only for an unchanged remaining path.
+	var retained: Array[int] = []
+	if route_executing and GroupRouteLinks.same_polyline(_remaining_points(), points):
+		for code in group_route_ids:
+			if not has_pending_gate(code):
+				retained.append(code)
 	if waiting_code >= 0:
 		waiting_code = -1
 		waiting_auto = false
 		pending_waypoint_actions.clear()
-	var keep_group: bool = route_executing and not points.is_empty() and points.back().distance_to(group_route_destination) < 0.1
-	if not keep_group:
-		group_route_ids.clear()
+	group_route_ids = retained
 	if not points.is_empty():
 		group_route_destination = points.back()
 	for action in commands.values():
