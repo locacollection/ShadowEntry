@@ -8,7 +8,7 @@ const PROJECTION_ANCHOR_HEIGHT := 0.90
 const PROJECTION_NEAR := 0.1
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const MaterialCache = preload("res://scripts/rendering/shared_furniture_scene.gd")
-const MeshLibrary = preload("res://scripts/rendering/operator_mesh_library.gd")
+const OperatorMeshLibrary = preload("res://scripts/rendering/operator_mesh_library.gd")
 const CLOTH_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
 const CAMERA_POSITION := Vector3(0.0, 4.0, 0.28)
@@ -154,8 +154,8 @@ func update_scene_depth(boxes: PackedVector4Array, heights: PackedVector4Array, 
 func _part(parent: Node3D, name_value: String, at: Vector3, dimensions: Vector3, color: Color, rounded: bool = false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = name_value
-	if MeshLibrary.has_profile(name_value):
-		node.mesh = MeshLibrary.mesh_for(name_value)
+	if OperatorMeshLibrary.has_profile(name_value):
+		node.mesh = OperatorMeshLibrary.mesh_for(name_value)
 		node.scale = dimensions
 	elif rounded:
 		var mesh := SphereMesh.new()
