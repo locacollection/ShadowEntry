@@ -8,6 +8,7 @@ const PROJECTION_ANCHOR_HEIGHT := 0.90
 const PROJECTION_NEAR := 0.1
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const MaterialCache = preload("res://scripts/rendering/shared_furniture_scene.gd")
+const MeshLibrary = preload("res://scripts/rendering/operator_mesh_library.gd")
 const CLOTH_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
 const CAMERA_POSITION := Vector3(0.0, 4.0, 0.28)
@@ -36,6 +37,8 @@ render_mode cull_back, diffuse_burley;
 uniform vec4 cloth_color : source_color = vec4(0.3, 0.35, 0.4, 1.0);
 uniform sampler2D cloth_weave : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float weave_strength = 0.0;
+uniform float surface_roughness = 0.88;
+uniform float surface_metallic = 0.02;
 uniform int depth_count = 0;
 uniform vec4 depth_boxes[96];
 uniform vec4 depth_heights[96];
@@ -88,8 +91,8 @@ void fragment() {
 		NORMAL_MAP = texture(cloth_weave, UV * 2.0).rgb;
 		NORMAL_MAP_DEPTH = weave_strength;
 	}
-	ROUGHNESS = 0.88;
-	METALLIC = 0.02;
+	ROUGHNESS = surface_roughness;
+	METALLIC = surface_metallic;
 }
 """
 static var body_depth_shader: Shader
@@ -110,6 +113,9 @@ func _material(color: Color) -> ShaderMaterial:
 		m.set_shader_parameter("cloth_weave", MaterialCache.mipmapped(CLOTH_NORMAL, true))
 		var woven := color == Color("#343e49") or color == Color("#242d34") or color == Color("#454b49")
 		m.set_shader_parameter("weave_strength", 0.18 if woven else 0.0)
+		var hard_shell := color == Color("#545c58") or color == Color("#35404a") or color == Color("#657078")
+		m.set_shader_parameter("surface_roughness", 0.48 if hard_shell else 0.88)
+		m.set_shader_parameter("surface_metallic", 0.08 if hard_shell else 0.02)
 		materials[color] = m
 	return materials[color]
 
@@ -148,7 +154,10 @@ func update_scene_depth(boxes: PackedVector4Array, heights: PackedVector4Array, 
 func _part(parent: Node3D, name_value: String, at: Vector3, dimensions: Vector3, color: Color, rounded: bool = false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = name_value
-	if rounded:
+	if MeshLibrary.has_profile(name_value):
+		node.mesh = MeshLibrary.mesh_for(name_value)
+		node.scale = dimensions
+	elif rounded:
 		var mesh := SphereMesh.new()
 		mesh.radius = 0.5
 		mesh.height = 1.0
@@ -298,8 +307,14 @@ func build() -> void:
 	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.285, 0.055, 0.27), Color("#2b3944"), true)
 	_part(upper, "Visor", Vector3(0.166, 1.59, 0), Vector3(0.055, 0.10, 0.21), Color("#35404a"), true)
 	# Small silhouette details are geometry, not a flat top-facing decal.
-	_part(upper, "HelmetCenterStrip", Vector3(0.0, 1.788, 0), Vector3(0.17, 0.018, 0.065), dark, true)
+	_part(upper, "HelmetCenterStrip", Vector3(0.0, 1.783, 0), Vector3(0.15, 0.013, 0.045), dark, true)
+	for side in [-1.0, 1.0]:
+		var z := float(side)
+		_part(upper, "HelmetSideRail", Vector3(-0.022, 1.664, z * 0.119), Vector3(0.14, 0.033, 0.021), dark, true)
+		_part(upper, "HelmetFastener", Vector3(0.041, 1.668, z * 0.130), Vector3(0.017, 0.017, 0.009), Color("#657078"), true)
 	_part(upper, "PackPanel", Vector3(-0.26, 1.25, 0), Vector3(0.075, 0.25, 0.26), armor, true)
+	_part(upper, "PackZipper", Vector3(-0.298, 1.25, 0), Vector3(0.009, 0.19, 0.012), dark, true)
+	_part(upper, "PackHandle", Vector3(-0.205, 1.414, 0), Vector3(0.035, 0.025, 0.085), dark, true)
 	_part(upper, "PoliceBackPatch", Vector3(-0.303, 1.32, 0), Vector3(0.010, 0.045, 0.17), Color("#87949a"))
 	for band in [1.12, 1.20, 1.28]:
 		_part(upper, "VestWebbing", Vector3(0.169, float(band), 0), Vector3(0.014, 0.025, 0.28), dark)
@@ -307,6 +322,7 @@ func build() -> void:
 		var z := float(side)
 		_part(upper, "PackWebbing", Vector3(-0.30, 1.28, z * 0.085), Vector3(0.02, 0.22, 0.035), dark, true)
 		_part(upper, "BeltPouch", Vector3(-0.04, 0.94, z * 0.22), Vector3(0.13, 0.13, 0.085), armor, true)
+		_part(upper, "PouchFlap", Vector3(-0.03, 1.003, z * 0.22), Vector3(0.125, 0.020, 0.082), dark, true)
 	for joint in leg_joints:
 		_pose_leg(joint, Vector2.ZERO, 0.0, 0.0, 0.0)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
