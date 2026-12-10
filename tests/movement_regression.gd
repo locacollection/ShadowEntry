@@ -1132,6 +1132,9 @@ func _run() -> void:
 	_check(leader_index >= 0 and follower_index >= 0 and joined_a["points"].back() == shared_a["points"].back(), "Join inserts matching rendezvous into both routes")
 	var join_code := int(joined_a["commands"][leader_index]["value"].x)
 	_check(join_code >= 8 and int(shared_b["commands"][follower_index]["value"].x) == join_code, "Both plans have the same private sync gate")
+	var segment_record: Dictionary = game.get_shared_segment(join_code)
+	_check(segment_record["geometry"][0] == join_point and segment_record["geometry"].back() == shared_target and segment_record["members"].size() == 2, "Stable shared segment owns canonical geometry and member references")
+	_check(game._compiled_member_route(actor) == joined_a["points"] and game._compiled_member_route(shared_other) == shared_b["points"], "Shared compiler preserves prefixes and local sample indices")
 	_check(game.plan_history.size() == 2 and game.is_paused, "Separate undo entries and no auto resume")
 	# Shared segment actions must resolve only against the selected member.
 	var ownership_target: Vector2 = shared_target
@@ -1167,6 +1170,8 @@ func _run() -> void:
 	var mid_action_point: Vector2 = join_point.lerp(shared_target, 0.5)
 	_check(game._apply_at_anchor(mid_action_point, false, "fixed_direction", Vector2.UP), "Insert personal action along shared geometry")
 	_check(game.pending_group_links.has(join_code), "Equivalent geometry retains join despite extra sampled vertex")
+	_check(game.get_shared_segment(join_code)["geometry"] == segment_record["geometry"], "Personal action sample does not replace shared geometry")
+	_check(game._compiled_member_route(shared_other).size() == game.planned_route.size(), "Compiler preserves personal action indexing")
 	game._undo_plan()
 	# A replacement after the join can retain the old gate index but no longer
 	# represents a shared suffix. Both stale markers must disappear atomically.
@@ -1179,8 +1184,10 @@ func _run() -> void:
 	game._commit_current_route()
 	_check(not game.pending_group_links.has(join_code) and not game.get_operator_plan(actor.name)["commands"].has(leader_index), "Divergent geometry with same endpoint removes stale leader join")
 	_check(game.waypoint_facing[follower_index]["mode"] == "fixed_direction", "Disconnect preserves queued personal action")
+	_check(game.get_shared_segment(join_code).is_empty(), "Divergence removes the canonical segment record")
 	game._undo_plan()
 	_check(game.get_operator_plan(shared_other.name) == before_split and game.pending_group_links.has(join_code), "Undo restores join topology and personal actions")
+	_check(game.get_shared_segment(join_code) == segment_record, "Undo restores stable segment ID and geometry")
 	game._undo_plan()
 	# Clear just one selected member; partner route remains, its stale gate is removed.
 	game._toggle_group_edit()
@@ -1202,6 +1209,15 @@ func _run() -> void:
 	_check(game.get_operator_plan(shared_other.name)["points"].back().distance_to(far_target) < 0.1 and game.get_operator_plan(actor.name) == shared_a, "Independent second route leaves first route intact")
 	game.set_group_route_mode(false)
 	_check(not game.group_route_mode and game.squad_groups.members.is_empty(), "Shared route does not implicitly change Multi-Select membership")
+	# Verify that a same-destination live replan cannot keep an obsolete spacing ID.
+	var initial_group_points: Array[Vector2] = [actor.global_position, actor.global_position + Vector2(80, 0), shared_target]
+	actor.assign_route(initial_group_points)
+	actor.group_route_ids.append(join_code)
+	actor.assign_route(initial_group_points)
+	_check(actor.group_route_ids.has(join_code), "Equivalent remaining geometry retains consumed group spacing")
+	var live_detour: Array[Vector2] = [actor.global_position, actor.global_position + Vector2(40, 25), shared_target]
+	actor.assign_route(live_detour)
+	_check(not actor.group_route_ids.has(join_code), "Same endpoint with different geometry drops stale group spacing")
 	# Reuse exact committed plans to test either arrival order, without changing route geometry.
 	var initial_a: Vector2 = actor.global_position
 	var initial_b: Vector2 = shared_other.global_position

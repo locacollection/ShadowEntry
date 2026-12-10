@@ -19,6 +19,17 @@ static func _canonical_suffix(points: Array, start: int) -> Array[Vector2]:
 	return result
 
 
+static func same_polyline(left_points: Array, right_points: Array) -> bool:
+	var left := _canonical_suffix(left_points, 0)
+	var right := _canonical_suffix(right_points, 0)
+	if left.size() != right.size() or left.is_empty():
+		return false
+	for i in range(left.size()):
+		if left[i].distance_to(right[i]) > EPSILON:
+			return false
+	return true
+
+
 static func _same_geometry(a: Dictionary, b: Dictionary) -> bool:
 	if a["floor_id"] != b["floor_id"]:
 		return false
