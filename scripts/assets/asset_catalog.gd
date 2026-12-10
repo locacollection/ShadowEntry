@@ -292,6 +292,62 @@ const ASSETS := [
     "license": "project_original",
     "review": "existing"
   }
+,
+{
+  "id": "impact-sounds.footstep_carpet_001",
+  "type": "audio",
+  "category": "footsteps",
+  "event": "carpet",
+  "path": "res://assets/audio/kenney/impact-sounds/footstep_carpet_001.ogg",
+  "author": "Kenney",
+  "license": "CC0-1.0",
+  "source": "https://kenney.nl/assets/impact-sounds",
+  "review": "audition_pending"
+},
+{
+  "id": "impact-sounds.footstep_grass_001",
+  "type": "audio",
+  "category": "footsteps",
+  "event": "grass",
+  "path": "res://assets/audio/kenney/impact-sounds/footstep_grass_001.ogg",
+  "author": "Kenney",
+  "license": "CC0-1.0",
+  "source": "https://kenney.nl/assets/impact-sounds",
+  "review": "audition_pending"
+},
+{
+  "id": "impact-sounds.impactGlass_medium_000",
+  "type": "audio",
+  "category": "foley",
+  "event": "glass_impact",
+  "path": "res://assets/audio/kenney/impact-sounds/impactGlass_medium_000.ogg",
+  "author": "Kenney",
+  "license": "CC0-1.0",
+  "source": "https://kenney.nl/assets/impact-sounds",
+  "review": "audition_pending"
+},
+{
+  "id": "rpg-audio.doorOpen_2",
+  "type": "audio",
+  "category": "foley",
+  "event": "door_open",
+  "path": "res://assets/audio/kenney/rpg-audio/doorOpen_2.ogg",
+  "author": "Kenney",
+  "license": "CC0-1.0",
+  "source": "https://kenney.nl/assets/rpg-audio",
+  "review": "audition_pending"
+},
+{
+  "id": "rpg-audio.doorClose_2",
+  "type": "audio",
+  "category": "foley",
+  "event": "door_close",
+  "path": "res://assets/audio/kenney/rpg-audio/doorClose_2.ogg",
+  "author": "Kenney",
+  "license": "CC0-1.0",
+  "source": "https://kenney.nl/assets/rpg-audio",
+  "review": "audition_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
