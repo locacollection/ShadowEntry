@@ -48,7 +48,7 @@ func _ready() -> void:
 	for key in ["BED","STOVE","DOOR","COUNTER"]:
 		var path: String = generated.path_for(key)
 		if ResourceLoader.exists(path):
-			entries.append({"id":"generated." + key.to_lower(),"type":"generated_model","category":"generated_interior","event":key,"author":"Shadow Entry / Stable Fast 3D","license":"review pending","review":"EXPERIMENTAL MAP PILOT" if key == "BED" else "LIBRARY ONLY","path":path})
+			entries.append({"id":"generated." + key.to_lower(),"type":"generated_model","category":"generated_interior","event":key,"author":"Shadow Entry / Stable Fast 3D","license":"review pending","review":"REJECTED / LIBRARY ONLY","path":path})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -273,7 +273,7 @@ func _select(index: int) -> void:
 			if model != null:
 				current = mount
 				elevation = 88.0
-				details.text += "\nCalibrated preview. Bed is an experimental gameplay pilot; others library only."
+				details.text += "\nRejected visual-quality trial. Reference only; not approved for gameplay."
 			else:
 				mount.free()
 		"vehicle": current = Catalog.build_vehicle(asset_id)
