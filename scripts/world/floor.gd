@@ -11,7 +11,7 @@ const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
 const SharedFurnitureScene = preload("res://scripts/rendering/shared_furniture_scene.gd")
-var furniture_scene: Node
+var furniture_scene: SharedFurnitureScene
 var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
 # Rendered cutaway height in the same units as the floor (80 units/metre).
