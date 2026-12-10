@@ -6,6 +6,8 @@ var floor_id: StringName = &"ground"
 var points: Array[Vector2] = []
 var commands: Dictionary = {}
 var dirty := true
+# Explicit reset is different from a stationary plan with an active action.
+var cancel_active_on_resume := false
 var inactive_line: Line2D
 var inactive_overlay: Node2D
 

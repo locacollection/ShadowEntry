@@ -1389,5 +1389,74 @@ func _run() -> void:
 	_check(stall_gap >= TacticalOperative.GROUP_BODY_SPACING - 0.1 and actor.active_route == stall_a and stalled_peer.active_route == stall_b, "Deadlock recovery preserves body gap and authored geometry")
 	_check(actor.spacing_stall_seconds == 0.0 and stalled_peer.spacing_blocker == &"", "Pause clears transient stall observations")
 	game.free()
+	# S3: active finite actions have explicit preserve/cancel semantics.
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	start = actor.global_position
+	game._on_pause_pressed()
+	var recovery_path: Array[Vector2] = [start, start + Vector2(60, 0), start + Vector2(160, 0)]
+	game.planned_route = recovery_path.duplicate()
+	game.set_waypoint_facing(1, "look_direction", Vector2.RIGHT, 1.5)
+	game.append_waypoint_action(1, "wait_code", Vector2(1, 0))
+	game.append_waypoint_action(1, "fixed_direction", Vector2.UP)
+	game._on_pause_pressed()
+	for tick in range(120):
+		await physics_frame
+		if actor.get_look_hold_remaining() > 0.0:
+			break
+	for tick in range(8):
+		await physics_frame
+	game._on_pause_pressed()
+	var remaining_hold: float = actor.get_look_hold_remaining()
+	var old_queue: Array[Dictionary] = actor.pending_waypoint_actions.duplicate(true)
+	var recovery_remaining: Array[Vector2] = game.planned_route.duplicate()
+	_check(remaining_hold > 0.0 and old_queue.size() == 2, "Recovery fixture enters timed hold with personal queue")
+	game.set_waypoint_facing(recovery_remaining.size() - 1, "fixed_direction", Vector2.LEFT)
+	game._on_pause_pressed()
+	_check(absf(actor.get_look_hold_remaining() - remaining_hold) < 0.001 and actor.pending_waypoint_actions == old_queue, "Future edit preserves hold progress and ordered queue")
+	for tick in range(160):
+		await physics_frame
+		if actor.waiting_code == 1:
+			break
+	_check(actor.waiting_code == 1 and actor.pending_waypoint_actions.size() == 1, "Preserved hold finishes into original manual wait")
+	game._on_pause_pressed()
+	game.set_waypoint_facing(game.planned_route.size() - 1, "fixed_direction", Vector2.DOWN)
+	game._refresh_gate_hud()
+	_check(game.gate_buttons[1].visible and game.gate_buttons[1].text == "B 1/1", "Dirty plan HUD includes preserved active wait")
+	game._on_pause_pressed()
+	_check(actor.waiting_code == 1 and actor.pending_waypoint_actions.size() == 1, "Future edit preserves manual wait")
+	game._on_pause_pressed()
+	game.planned_route = [actor.global_position, actor.global_position + Vector2(0, 45)]
+	game.waypoint_facing.clear()
+	game._commit_current_route()
+	game._on_pause_pressed()
+	_check(actor.waiting_code == -1 and actor.pending_waypoint_actions.is_empty(), "Divergent route cancels obsolete wait and queue")
+	# Stationary commands complete normally; resetting the plan cancels them.
+	var stationary: Array[Vector2] = [actor.global_position]
+	actor.assign_route(stationary, {0: {"mode": "look_direction", "value": Vector2.RIGHT, "duration": 0.2}})
+	_check(actor.route_executing and actor.get_look_hold_remaining() > 0.0, "Stationary finite command has execution lifecycle")
+	for tick in range(90):
+		await physics_frame
+		if not actor.route_executing:
+			break
+	_check(not actor.route_executing and actor.get_look_hold_remaining() == 0.0 and game.planned_route.is_empty(), "Stationary hold completes and clears planned route")
+	game._on_pause_pressed()
+	game.planned_route = [actor.global_position]
+	game.set_waypoint_facing(0, "wait_code", Vector2(2, 0))
+	game._on_pause_pressed()
+	_check(actor.waiting_code == 2 and actor.route_executing, "Stationary wait can be released or reset")
+	game._on_pause_pressed()
+	game._reset_plans()
+	game._undo_plan()
+	game._on_pause_pressed()
+	_check(actor.waiting_code == 2, "Undo reset preserves active endpoint wait")
+	game._on_pause_pressed()
+	game._reset_plans()
+	game._on_pause_pressed()
+	_check(actor.waiting_code == -1 and not actor.route_executing and actor.pending_waypoint_actions.is_empty(), "Explicit reset cancels active endpoint wait")
+	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
