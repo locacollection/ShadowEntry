@@ -1578,7 +1578,19 @@ func _run() -> void:
 		_check(is_equal_approx((shape_node.shape as CircleShape2D).radius, world_scale.OPERATOR_BODY_RADIUS) and member.group_body_spacing >= world_scale.OPERATOR_BODY_RADIUS * 2.0, "Default physical body and actor spacing share visual scale")
 	for floor_key in game.floor_registry.floors:
 		var current_floor: TacticalFloor = game.floor_registry.floors[floor_key]
-		_check(not current_floor.legacy_test_layout and current_floor.furniture_specs().size() == 7, "Default floor uses furnished interior")
+		var expected_props := ["Bed", "BedroomCabinet", "KitchenCounter", "Sofa", "CoffeeTable", "Cabinet", "DiningTable", "DiningChair"]
+		var actual_props: Array = []
+		var interior_body := current_floor.get_node("Furniture") as StaticBody2D
+		for item in current_floor.furniture_specs():
+			actual_props.append(item["id"])
+			var collision := interior_body.get_node_or_null(str(item["id"])) as CollisionShape2D
+			_check(is_instance_valid(collision) and environment_api.bounds_for_shape(collision) == item["bounds"], "G5 furnished interior collision matches prop footprint")
+			if item["id"] == "DiningChair":
+				var chair_bounds: Rect2 = item["bounds"]
+				_check(chair_bounds.size.is_equal_approx(Vector2(0.55, 0.55) * world_scale.UNITS_PER_METER), "G5 dining chair uses metre-scale footprint")
+		actual_props.sort()
+		expected_props.sort()
+		_check(not current_floor.legacy_test_layout and actual_props == expected_props and interior_body.get_child_count() == expected_props.size(), "Default floor uses complete G5 furnished interior")
 		for spec in current_floor.furniture_specs():
 			var bounds: Rect2 = spec["bounds"]
 			var furniture_profile: Dictionary = environment_api.furniture_profile(bounds)
