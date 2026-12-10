@@ -10,6 +10,10 @@ const WorldScale = preload("res://scripts/world/world_scale.gd")
 const MaterialCache = preload("res://scripts/rendering/shared_furniture_scene.gd")
 const OperatorMeshLibrary = preload("res://scripts/rendering/operator_mesh_library.gd")
 const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
+# A1.1 loaded successfully but rendered invisible on Android build 208.
+# Enable live skeletal rendering only after a real GPU visual regression check.
+# The licensed asset remains available in the asset browser for diagnosis.
+const ENABLE_EXPERIMENTAL_SKELETAL_GAMEPLAY := false
 var imported_character: Node3D
 const CLOTH_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
@@ -327,13 +331,14 @@ func build() -> void:
 		_part(upper, "PouchFlap", Vector3(-0.03, 1.003, z * 0.22), Vector3(0.125, 0.020, 0.082), dark, true)
 	for joint in leg_joints:
 		_pose_leg(joint, Vector2.ZERO, 0.0, 0.0, 0.0)
-	# Prefer the sourced skeletal mesh. Keep the original articulated model
-	# as a fallback when editor assets have not been downloaded.
-	imported_character = LicensedCharacter.attach(world)
-	if imported_character != null:
-		upper.hide()
-		lower.hide()
-		_apply_imported_materials()
+	# Keep the last device-verified gameplay rig until skeletal rendering passes
+	# a real visual check. Successful scene import alone is not sufficient.
+	if ENABLE_EXPERIMENTAL_SKELETAL_GAMEPLAY:
+		imported_character = LicensedCharacter.attach(world)
+		if imported_character != null:
+			_apply_imported_materials()
+			upper.hide()
+			lower.hide()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
