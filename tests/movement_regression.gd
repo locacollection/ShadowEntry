@@ -1605,7 +1605,7 @@ func _run() -> void:
 	_check(not blocked_under_table, "G5.2 furniture depth preserves space below table")
 	# A1.0: downloaded art must fit the current footprint without altering proxies.
 	var licensed_api = load("res://scripts/assets/realistic_visuals.gd")
-	for fixture in [["sofa","Sofa"],["table","DiningTable"],["table","CoffeeTable"],["chair","Chair"],["cabinet","Cabinet"]]:
+	for fixture in [["sofa","Sofa"],["table","DiningTable"],["table","CoffeeTable"],["chair","Chair"],["cabinet","Cabinet"],["bed","Bed"],["electric_stove","Stove"],["nightstand","Nightstand"],["cutting_board","Board"]]:
 		var licensed_path: String = licensed_api.path_for(fixture[0],fixture[1])
 		if not ResourceLoader.exists(licensed_path):
 			_check(OS.get_environment("CI") != "true", "A1.0 CI imported licensed asset: " + licensed_path)
