@@ -14,10 +14,13 @@ const FurnitureProjection = preload("res://scripts/rendering/furniture_projectio
 var furniture_projections: Dictionary = {}
 var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
-const WALL_RENDER_HEIGHT := 42.0
-const WALL_VISUAL_INSET := 3.0
-const MAX_WALL_HEIGHT_RATIO := 0.115
+# Rendered cutaway height in the same units as the floor (80 units/metre).
+# A high overhead camera with a low optical center reveals room-facing sides.
+const WALL_RENDER_HEIGHT := 112.0
+const WALL_VISUAL_INSET := 6.0
+const MAX_WALL_HEIGHT_RATIO := 0.28
 const VERTICAL_FOV := 36.0
+const PERSPECTIVE_SCREEN_BIAS := 0.20
 var wall_camera_center := Vector2.ZERO
 var wall_projection_scale := 1.0
 var wall_cap_layer: Node2D
@@ -90,7 +93,7 @@ func _update_wall_camera() -> void:
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
 		return
-	var center := to_local(camera.get_screen_center_position())
+	var center := to_local(perspective_camera_origin(camera, get_viewport_rect().size))
 	var height_ratio := perspective_height_ratio(camera.zoom.y, get_viewport_rect().size.y)
 	var factor := 1.0 / (1.0 - height_ratio)
 	if center.distance_squared_to(wall_camera_center) > 0.0025 or not is_equal_approx(factor, wall_projection_scale):
@@ -103,9 +106,18 @@ func _update_wall_camera() -> void:
 
 # Perspective projection of a vertex at the cutaway height. No collision or
 # camera input coordinates are transformed; only the wall surface is projected.
+# Shared optical center for walls, openings and future elevated props.
+# The ground-plane Camera2D transform is unchanged, preserving exact input.
+static func perspective_camera_origin(camera: Camera2D, viewport_size: Vector2) -> Vector2:
+	var screen_bias := Vector2(0.0, viewport_size.y * PERSPECTIVE_SCREEN_BIAS / maxf(camera.zoom.y, 0.01))
+	return camera.get_screen_center_position() + screen_bias.rotated(camera.global_rotation)
+
+
 static func perspective_height_ratio(zoom: float, viewport_height: float) -> float:
 	var focal_pixels := viewport_height * 0.5 / tan(deg_to_rad(VERTICAL_FOV * 0.5))
-	return clampf(WALL_RENDER_HEIGHT * zoom / maxf(focal_pixels, 1.0), 0.0, MAX_WALL_HEIGHT_RATIO)
+	var physical_ratio := WALL_RENDER_HEIGHT * zoom / maxf(focal_pixels, 1.0)
+	# Smoothly approach the close-up limit rather than changing depth abruptly.
+	return MAX_WALL_HEIGHT_RATIO * (1.0 - exp(-physical_ratio / MAX_WALL_HEIGHT_RATIO))
 
 
 static func project_wall_top(point: Vector2, center: Vector2, factor: float) -> Vector2:
@@ -333,10 +345,14 @@ func _draw_joined_walls() -> void:
 		# Continuous coordinates along the wall and independent vertical UV.
 		var along_a := a.x if absf(normal.y) > 0.5 else a.y
 		var along_b := b.x if absf(normal.y) > 0.5 else b.y
-		var uv := PackedVector2Array([Vector2(along_a / 180.0, 0.0), Vector2(along_b / 180.0, 0.0), Vector2(along_b / 180.0, WALL_RENDER_HEIGHT / 180.0), Vector2(along_a / 180.0, WALL_RENDER_HEIGHT / 180.0)])
-		var tint := Color("#a9a397") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#77868c")
-		draw_colored_polygon(points, tint, uv, EnvironmentVisual.WALL)
-		draw_line(a, b, Color(0.08, 0.10, 0.10, 0.55), 1.0)
+		# Broad plaster face with darker contact edge and soft height shading.
+		# The existing licensed texture is retained at a much larger repeat.
+		var uv := PackedVector2Array([Vector2(along_a / 360.0, 0.0), Vector2(along_b / 360.0, 0.0), Vector2(along_b / 360.0, WALL_RENDER_HEIGHT / 360.0), Vector2(along_a / 360.0, WALL_RENDER_HEIGHT / 360.0)])
+		var lit := Color("#c2b9a8") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#8e9ba0")
+		var foot := lit.darkened(0.38)
+		var colors := PackedColorArray([foot, foot, lit, lit])
+		draw_polygon(points, colors, uv, EnvironmentVisual.WALL)
+		draw_line(a, b, Color(0.08, 0.10, 0.10, 0.40), 0.8)
 
 
 
@@ -352,8 +368,8 @@ func _draw_wall_caps() -> void:
 		wall_cap_layer.draw_rect(bounds, Color("#716e66"))
 	var hatch: PackedVector2Array = wall_visual_cache["hatch"]
 	if hatch.size() >= 2:
-		wall_cap_layer.draw_multiline(hatch, Color("#a59e90"), 0.7, false)
+		wall_cap_layer.draw_multiline(hatch, Color("#a59e90"), 0.6, false)
 	var outlines: PackedVector2Array = wall_visual_cache["outlines"]
 	if outlines.size() >= 2:
-		wall_cap_layer.draw_multiline(outlines, Color("#d9cdb8"), 1.6, false)
+		wall_cap_layer.draw_multiline(outlines, Color("#d9cdb8"), 1.3, false)
 	wall_cap_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
