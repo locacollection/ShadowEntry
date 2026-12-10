@@ -1504,6 +1504,7 @@ func _run() -> void:
 	# The graphical viewport is intentionally not allocated under headless CI.
 	var rig_api = load("res://scripts/rendering/character_rig.gd")
 	_check(rig_api.RESOLUTION == Vector2i(192, 192), "Detailed renderer uses bounded viewport resolution")
+	_check(absf(rig_api.CAMERA_POSITION.z - rig_api.CAMERA_TARGET.z) / (rig_api.CAMERA_POSITION.y - rig_api.CAMERA_TARGET.y) < 0.15, "Detailed operator camera uses near-vertical projection")
 	# G3: rendered wall geometry and furniture use their actual collision bounds.
 	var environment_api = load("res://scripts/rendering/environment_visual.gd")
 	for material in [environment_api.WOOD, environment_api.TILE, environment_api.CONCRETE, environment_api.WALL]:
@@ -1557,6 +1558,7 @@ func _run() -> void:
 		_check(not current_floor.legacy_test_layout and current_floor.furniture_specs().size() == 7, "Default floor uses furnished interior")
 		var door = game.map_objects.get_object(StringName(str(floor_key) + ":door"))
 		var origin: Vector2 = door.global_position
+		_check(game.map_objects.object_at(floor_key, origin, 0.0) == door and game.map_objects.object_at(floor_key, origin + Vector2(0, 55), 0.0) == null, "Rotated integrated door hit test follows its footprint")
 		var from := origin + Vector2(0, 55)
 		var to := origin - Vector2(0, 55)
 		var space: PhysicsDirectSpaceState2D = game.get_world_2d().direct_space_state
@@ -1568,6 +1570,9 @@ func _run() -> void:
 		var side_start := from + Vector2(70, 0)
 		var side_end := to + Vector2(70, 0)
 		_check(game.route_validator.reachable_endpoint(space, side_start, side_end).distance_to(side_end) > 1.0, "Wall next to opening remains solid")
+	var tap_door = game.map_objects.get_object(&"ground:door")
+	var tap_position: Vector2 = root.get_canvas_transform() * tap_door.global_position
+	_check(game._try_map_object_tap(tap_position) and game.object_panel.visible and game._selected_map_object() == tap_door, "Direct map tap selects the correct object panel")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
