@@ -14,6 +14,10 @@ Door Kickers 2 is the gameplay and systems-design reference. Shadow Entry will u
 - Clear separation between movement collision, vision blocking, and cover.
 - Modular systems that can be tested independently.
 
+## Visual direction
+
+[SE-VIS-01: Shadow Entry visual standard](docs/ART_DIRECTION.md) is the required reference for all new art. Review cohesive room sets with characters and architecture before replacing individual assets. Imported models and passing builds are not visual approval.
+
 ## Clean foundation
 
 This repository has been rebuilt as a clean Godot project. The first milestone is a stable project architecture, not a feature-complete game.
