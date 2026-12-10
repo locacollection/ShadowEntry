@@ -39,7 +39,7 @@ func furniture_specs() -> Array:
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if not legacy_test_layout:
 		var geometry := get_node("Geometry")
 		for child in geometry.get_children():
@@ -375,10 +375,19 @@ func _draw_joined_walls() -> void:
 		# Broad plaster face with darker contact edge and soft height shading.
 		# The existing licensed texture is retained at a much larger repeat.
 		var uv := PackedVector2Array([Vector2(along_a / 360.0, 0.0), Vector2(along_b / 360.0, 0.0), Vector2(along_b / 360.0, WALL_RENDER_HEIGHT / 360.0), Vector2(along_a / 360.0, WALL_RENDER_HEIGHT / 360.0)])
-		var lit := Color("#c2b9a8") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#8e9ba0")
-		var foot := lit.darkened(0.38)
+		var lit := Color("#d8d0be") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#b1b5b3")
+		var foot := lit.darkened(0.24)
 		var colors := PackedColorArray([foot, foot, lit, lit])
 		draw_polygon(points, colors, uv, EnvironmentVisual.WALL)
+		# 12 cm skirting projects with the exact wall camera, not a flat line.
+		var ratio := 1.0 - 1.0 / wall_projection_scale
+		var skirting_scale := 1.0 / (1.0 - ratio * 9.6 / WALL_RENDER_HEIGHT)
+		var trim_a := project_wall_top(a, wall_camera_center, skirting_scale)
+		var trim_b := project_wall_top(b, wall_camera_center, skirting_scale)
+		var trim := PackedVector2Array([a, b, trim_b, trim_a])
+		var trim_color := Color("#796b5b") if normal == Vector2.DOWN or normal == Vector2.LEFT else Color("#5a5751")
+		draw_colored_polygon(trim, trim_color)
+		draw_line(trim_a, trim_b, trim_color.lightened(0.17), 0.8, true)
 		draw_line(a, b, Color(0.08, 0.10, 0.10, 0.40), 0.8)
 
 
