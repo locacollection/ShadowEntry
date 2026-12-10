@@ -52,8 +52,9 @@ static func furniture_specs(upper: bool) -> Array:
 		{"id": "Bed", "kind": "bed", "bounds": Rect2(Vector2(-414, -272), Vector2(1.5, 2.0) * u)},
 		{"id": "BedroomCabinet", "kind": "cabinet", "bounds": Rect2(Vector2(-75, -276), WorldScale.CABINET_METERS * u)},
 		{"id": "KitchenCounter", "kind": "counter", "bounds": Rect2(Vector2(112, -280), Vector2(1.7, 0.60) * u)},
-		{"id": "Sofa", "kind": "sofa", "bounds": Rect2(Vector2(-418, 38), WorldScale.SOFA_METERS * u)},
-		{"id": "CoffeeTable", "kind": "table", "bounds": Rect2(Vector2(-402, 210), Vector2(1.10, 0.55) * u)},
+		{"id": "Sofa", "kind": "sofa", "bounds": Rect2(Vector2(-418, 38), Vector2(0.85, 1.85) * u)},
+		{"id": "CoffeeTable", "kind": "table", "bounds": Rect2(Vector2(-280, 115), Vector2(1.10, 0.60) * u)},
 		{"id": "Cabinet", "kind": "cabinet", "bounds": Rect2(Vector2(300, 224), WorldScale.CABINET_METERS * u)},
-		{"id": "DiningTable", "kind": "table", "bounds": Rect2(Vector2(338 if upper else 288, 22), Vector2(1.1, 0.65) * u)}
+		{"id": "DiningTable", "kind": "table", "bounds": Rect2(Vector2(308 if upper else 288, 22), Vector2(1.40, 0.80) * u)},
+		{"id": "DiningChair", "kind": "chair", "bounds": Rect2(Vector2(248 if upper else 228, 34), Vector2(0.55, 0.55) * u)}
 	]
