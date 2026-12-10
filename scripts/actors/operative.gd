@@ -23,7 +23,6 @@ var floor_id: StringName = &"ground"
 var group_selected := false
 var group_speed_limit := -1.0
 # The default map follows visual scale; legacy fixture retains old spacing.
-const WorldScale = preload("res://scripts/world/world_scale.gd")
 const GROUP_BODY_SPACING := 34.0
 var body_clearance_radius := 12.0
 var group_body_spacing := GROUP_BODY_SPACING
