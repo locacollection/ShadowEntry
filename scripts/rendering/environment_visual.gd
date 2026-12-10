@@ -5,6 +5,7 @@ const CONCRETE: Texture2D = preload("res://assets/environment/licensed/concrete_
 const WOOD: Texture2D = preload("res://assets/environment/licensed/wood_floor_worn.jpg")
 const TILE: Texture2D = preload("res://assets/environment/licensed/floor_tiles_06.jpg")
 const WALL: Texture2D = preload("res://assets/environment/licensed/concrete_wall_003.jpg")
+const CARPET: Texture2D = preload("res://assets/environment/licensed/dirty_carpet_diff_1k.jpg")
 const INK := Color("#20292b")
 
 
@@ -100,7 +101,7 @@ static func draw_wall(canvas: Node2D, bounds: Rect2, inward: Vector2 = Vector2(1
 
 static func draw_rug(canvas: Node2D, bounds: Rect2, tint: Color) -> void:
 	canvas.draw_rect(bounds, tint.darkened(0.30))
-	canvas.draw_rect(bounds.grow(-3.0), tint)
+	draw_surface(canvas, bounds.grow(-3.0), CARPET, tint.lightened(0.33), 112.0)
 	canvas.draw_rect(bounds.grow(-7.0), tint.lightened(0.12), false, 2.0)
 	canvas.draw_rect(bounds.grow(-11.0), tint.darkened(0.12), false, 1.0)
 	for i in range(8):
