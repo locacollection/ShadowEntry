@@ -17,6 +17,10 @@ var render_camera_center := Vector2.ZERO
 var render_height_ratio := 0.0
 const DOOR_ANIMATION_SECONDS := 0.24
 var visual_open_fraction := 0.0
+const DOOR_LEAF_HALF_THICKNESS := 2.1
+const DOOR_JAMB_WIDTH := 2.5
+const DOOR_SEAT_OVERLAP := 0.85
+const DOOR_LEAF_HEIGHT := 0.99
 
 func body_size() -> Vector2:
 	return WorldScale.INTEGRATED_DOOR_SIZE if integrated else BODY_SIZE
@@ -114,10 +118,26 @@ func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_co
 	draw_polyline(outline, top_color.lightened(0.22), 1.0, true)
 
 
+# Local frame coordinates: X is wall thickness, Y is aperture width.
+# The wall is visually inset, so the jambs bridge the inset all the way
+# to the real wall face. The leaf overlaps the jamb slightly at rest.
+func integrated_door_geometry(fraction: float) -> Dictionary:
+	var half_span := body_size().y * 0.5
+	var half_wall := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER * 0.5 - TacticalFloor.WALL_VISUAL_INSET
+	var start := -half_span + DOOR_JAMB_WIDTH
+	var end := half_span - DOOR_JAMB_WIDTH
+	var leaf := Rect2(-DOOR_LEAF_HALF_THICKNESS, start - DOOR_SEAT_OVERLAP, DOOR_LEAF_HALF_THICKNESS * 2.0, end - start + DOOR_SEAT_OVERLAP * 2.0)
+	# With a 180-degree swing, this offset seats the leaf's inner face
+	# immediately alongside the wall rather than in the passage.
+	var hinge := Vector2((half_wall + DOOR_LEAF_HALF_THICKNESS + 0.35) * 0.5, start)
+	var t := clampf(fraction, 0.0, 1.0)
+	var angle := -lerpf(0.0, PI * 0.25, t * 2.0) if t <= 0.5 else -lerpf(PI * 0.25, PI, (t - 0.5) * 2.0)
+	return {"leaf":leaf, "hinge":hinge, "angle":angle, "half_wall":half_wall, "start":start, "end":end}
+
 func _draw_integrated_prop() -> void:
 	var half_span := body_size().y * 0.5
 	var half_wall := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER * 0.5 - TacticalFloor.WALL_VISUAL_INSET
-	var jamb := 2.5
+	var jamb := DOOR_JAMB_WIDTH
 	var frame_color := Color("#a69a87")
 	var inset := TacticalFloor.WALL_VISUAL_INSET
 	var jamb_a := Rect2(-half_wall - 0.5, -half_span - inset, half_wall * 2.0 + 1.0, inset + jamb)
@@ -138,20 +158,22 @@ func _draw_integrated_prop() -> void:
 		var mullion := Rect2(-3.5, start + span * 0.5 - 1.1, 7.0, 2.2)
 		_draw_extruded_prop(mullion, 0.93, rail, rail.darkened(0.3), null, Vector2.ZERO, 0.0, 0.30)
 	else:
-		# Keep the full-sized door leaf attached to a fixed hinge. A 90-degree
-		# open pose lies beside the aperture instead of vanishing.
-		# Visual interpolation does not delay or expand authoritative collision.
-		var hinge := Vector2(0.0, start)
-		var angle := -visual_open_fraction * PI * 0.5
-		var leaf := Rect2(-2.1, start, 4.2, span)
-		_draw_extruded_prop(leaf, 0.92, Color("#947453"), Color("#a18a70"), EnvironmentVisual.WOOD, hinge, angle)
+		# Jamb sides bridge the visual wall inset at all camera angles.
+		# The narrow end caps are painted last to mask the tiny seating overlap.
+		for frame in [jamb_a, jamb_b]:
+			_draw_extruded_prop(frame, 1.0, frame_color, frame_color.darkened(0.25), EnvironmentVisual.WOOD)
+		var geometry := integrated_door_geometry(visual_open_fraction)
+		var hinge: Vector2 = geometry["hinge"]
+		var angle: float = geometry["angle"]
+		var leaf: Rect2 = geometry["leaf"]
+		_draw_extruded_prop(leaf, DOOR_LEAF_HEIGHT, Color("#947453"), Color("#a18a70"), EnvironmentVisual.WOOD, hinge, angle)
 		var handle := hinge + (Vector2(3.4, start + span - 7.0) - hinge).rotated(angle)
 		var handle_end := handle + Vector2(0.0, -5.0).rotated(angle)
 		draw_line(_prop_top(handle,0.50), _prop_top(handle_end,0.50), Color("#c5c7c4"), 2.0, true)
 		draw_circle(_prop_top(handle,0.50), 1.5, Color("#555b5d"))
 		for y in [0.22,0.73]:
-			var hinge_mark := Rect2(-3.1,start-1.0,2.2,3.0)
-			_draw_extruded_prop(hinge_mark,float(y)+0.035,Color("#969b99"),Color("#606462"),null,hinge,angle,float(y))
+			var hinge_mark := Rect2(hinge.x-1.1,hinge.y-1.5,2.2,3.0)
+			_draw_extruded_prop(hinge_mark,float(y)+0.035,Color("#969b99"),Color("#606462"),null,Vector2.ZERO,0.0,float(y))
 	# Recessed jambs and narrow caps, not opaque boxes over the wall.
 	for bounds in [jamb_a, jamb_b]:
 		var p: Vector2 = bounds.position
