@@ -108,6 +108,15 @@ static func draw_rug(canvas: Node2D, bounds: Rect2, tint: Color) -> void:
 		canvas.draw_line(Vector2(x, bounds.position.y + 4), Vector2(x, bounds.position.y + 8), tint.lightened(0.28), 1.5)
 
 
+# Cheap static lighting: feathered geometry, no new render target or texture.
+static func draw_room_light(canvas: Node2D, bounds: Rect2, tint: Color) -> void:
+	var inset := minf(bounds.size.x, bounds.size.y) * 0.10
+	for step in range(1, 7):
+		var rect := bounds.grow(-inset * float(step) / 6.0)
+		if rect.has_area():
+			canvas.draw_rect(rect, Color(tint.r, tint.g, tint.b, tint.a / 6.0))
+
+
 static func draw_furniture(canvas: Node2D, bounds: Rect2, kind: String) -> void:
 	# Footprint is shared with a real StaticBody2D. A shallow shaded edge
 	# suggests height without extending the solid visible silhouette.
@@ -124,15 +133,22 @@ static func draw_furniture(canvas: Node2D, bounds: Rect2, kind: String) -> void:
 		canvas.draw_rect(Rect2(inside.position + Vector2(8, 5), Vector2(18, 12)), Color("#d4c9ae"))
 		canvas.draw_rect(Rect2(inside.position + Vector2(32, 5), Vector2(13, 17)), Color("#455660"))
 	else:
-		canvas.draw_rect(inside, Color("#465953"))
+		canvas.draw_rect(inside, Color("#35443e"))
+		# Raised upholstered back and arms, dark seams, subtle weave-like
+		# shading from geometry only; no generated texture maps.
+		canvas.draw_rect(Rect2(inside.position + Vector2(3, 3), Vector2(inside.size.x - 6, inside.size.y - 6)), Color("#53665d"))
 		canvas.draw_rect(Rect2(inside.position, Vector2(10.0, inside.size.y)), Color("#788980"))
 		canvas.draw_rect(Rect2(inside.position + Vector2(9, 0), Vector2(inside.size.x - 9, 10)), Color("#708279"))
 		canvas.draw_rect(Rect2(Vector2(inside.position.x + 9, inside.end.y - 10), Vector2(inside.size.x - 9, 10)), Color("#708279"))
 		for i in range(3):
 			var y := inside.position.y + 12.0 + float(i) * (inside.size.y - 24.0) / 3.0
 			var cushion := Rect2(Vector2(inside.position.x + 12, y), Vector2(inside.size.x - 15, (inside.size.y - 24.0) / 3.0 - 2.0))
-			canvas.draw_rect(cushion, Color("#82938b"))
+			canvas.draw_rect(cushion, Color("#45564e"))
+			canvas.draw_rect(cushion.grow(-1.5), Color("#819188"))
+			canvas.draw_rect(cushion.grow(-4.0), Color("#8b9b91"))
 			canvas.draw_rect(cushion.grow(-2.0), Color("#a0ada2"), false, 1.0)
+			canvas.draw_line(cushion.position + Vector2(4, 5), Vector2(cushion.end.x - 4, cushion.position.y + 5), Color(1, 1, 1, 0.15), 1.0)
+			canvas.draw_line(Vector2(cushion.position.x + 3, cushion.end.y - 4), cushion.end - Vector2(3, 4), Color(0, 0, 0, 0.23), 1.5)
 	canvas.draw_line(inside.position + Vector2(1, 1), Vector2(inside.end.x - 1, inside.position.y + 1), Color(1, 1, 1, 0.22), 1.5)
 	canvas.draw_line(Vector2(inside.position.x, inside.end.y - 1), inside.end - Vector2(0, 1), Color(0, 0, 0, 0.35), 2.0)
 
