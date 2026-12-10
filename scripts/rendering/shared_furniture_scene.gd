@@ -40,7 +40,7 @@ var walls_in_scene := false
 var ground_in_scene := false
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
-func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = []) -> void:
+func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = [], outdoor_specs: Array = []) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
 		return
 	viewport = SubViewport.new()
@@ -93,8 +93,34 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 		build_wall_geometry(world, wall_base, wall_height)
 	if not ground_specs.is_empty():
 		build_ground_geometry(world, ground_specs)
+	build_outdoor_geometry(world, outdoor_specs)
 	build_zone_lights(world)
 
+
+# Decorative exterior art has independent mounts and no indoor depth proxies.
+# Only place solid-looking scenery outside the current playable rectangle.
+func build_outdoor_geometry(parent: Node3D, specs: Array) -> Node3D:
+	var mount := Node3D.new()
+	mount.name = "OutdoorArt"
+	parent.add_child(mount)
+	var realistic = preload("res://scripts/assets/realistic_visuals.gd")
+	for spec in specs:
+		var item := Node3D.new()
+		item.name = String(spec["id"])
+		mount.add_child(item)
+		var center: Vector2 = spec["position"]
+		item.position = Vector3(center.x / Scale.UNITS_PER_METER, -0.035, center.y / Scale.UNITS_PER_METER)
+		item.rotation.y = float(spec.get("yaw", 0.0))
+		var visual: Node3D = realistic.attach(item, String(spec["kind"]), String(spec["id"]), spec["size"])
+		if visual == null:
+			item.free()
+			continue
+		for child in visual.find_children("*", "MeshInstance3D", true, false):
+			var part := child as MeshInstance3D
+			part.layers = LightingProfile.OUTSIDE_LAYER
+			var bounds: AABB = part.global_transform * part.get_aabb()
+			tallest_scene_point = maxf(tallest_scene_point, bounds.end.y)
+	return mount
 
 # This also runs in headless geometry tests, without creating a viewport.
 func build_geometry(parent: Node3D, specs: Array) -> void:
