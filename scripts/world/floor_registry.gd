@@ -17,8 +17,8 @@ func build(world: Node2D) -> void:
 	upper.floor_label = "First Floor"
 	upper.floor_elevation = 3.0
 	upper.legacy_test_layout = ground.legacy_test_layout
-	# Share the static projected textures across both identical footprint sets.
-	upper.furniture_projections = ground.furniture_projections
+	# Each floor owns its camera-relative furniture render targets.
+	# The hidden floor does not request perspective updates.
 	upper.position = Vector2(SEPARATION, 0)
 	var partition := upper.get_node("Geometry/Partition") as CollisionShape2D
 	partition.position = Vector2(-90, -145)
