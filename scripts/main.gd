@@ -65,6 +65,7 @@ var group_edit_mode := false
 var group_route_mode := false
 var group_route_gesture := false
 var gesture_selected_other := false
+var gesture_multi_member: StringName = &""
 var group_join: Dictionary = {}
 var next_group_sync_id := 8
 var group_route_button: Button
@@ -276,10 +277,9 @@ func _update_roster_hud() -> void:
 		group_link_button.disabled = squad_groups.members.size() < 2
 		group_link_button.set_pressed_no_signal(squad_groups.linked_speed)
 		if is_instance_valid(group_route_button):
-			group_route_button.disabled = squad_groups.members.size() < 2
-			if squad_groups.members.size() < 2:
-				group_route_mode = false
+			group_route_button.disabled = operator_roster.size() < 2
 			group_route_button.set_pressed_no_signal(group_route_mode)
+	_refresh_history_controls()
 
 
 func _roster_pressed(member_id: StringName) -> void:
@@ -305,10 +305,12 @@ func _toggle_group_edit() -> void:
 	_cancel_facing_selection()
 	_cancel_route_gesture()
 	group_edit_mode = not group_edit_mode
-	if group_edit_mode and squad_groups.members.is_empty():
-		squad_groups.toggle(operative.name)
+	if group_edit_mode:
+		group_route_mode = false
+		if squad_groups.members.is_empty():
+			squad_groups.toggle(operative.name)
 	_update_roster_hud()
-	_update_status("TAP ROSTER TO EDIT GROUP" if group_edit_mode else "INDIVIDUAL ROUTE EDITING")
+	_update_status("MULTI-SELECT • TAP OPERATORS OR ROSTER" if group_edit_mode else "INDIVIDUAL ROUTE EDITING")
 
 
 func save_group(slot: int) -> bool:
@@ -326,7 +328,6 @@ func recall_group(slot: int) -> bool:
 	if not squad_groups.recall_slot(slot, available):
 		return false
 	group_edit_mode = false
-	group_route_mode = false
 	select_operative(squad_groups.members[0])
 	_update_group_speed_limits()
 	_update_roster_hud()
@@ -337,7 +338,6 @@ func recall_group(slot: int) -> bool:
 func clear_group_selection() -> void:
 	squad_groups.clear_selection()
 	group_edit_mode = false
-	group_route_mode = false
 	_update_group_speed_limits()
 	_update_roster_hud()
 
@@ -378,7 +378,7 @@ func _toggle_group_route() -> void:
 
 
 func set_group_route_mode(enabled: bool) -> bool:
-	if enabled and squad_groups.members.size() < 2:
+	if enabled and operator_roster.size() < 2:
 		_update_roster_hud()
 		return false
 	_cancel_facing_selection()
@@ -386,21 +386,19 @@ func set_group_route_mode(enabled: bool) -> bool:
 	group_route_mode = enabled
 	if enabled:
 		group_edit_mode = false
-		if not squad_groups.members.has(operative.name):
-			select_operative(squad_groups.members[0])
 	_update_roster_hud()
 	_update_status("GROUP ROUTE • DRAW, THEN JOIN AN EXISTING ROUTE" if enabled else "INDIVIDUAL ROUTE EDITING")
 	return true
 
 
 func _find_group_join(path: Array[Vector2], pointer_world: Vector2, radius: float) -> Dictionary:
-	if path.size() < 2 or not squad_groups.members.has(operative.name):
+	if path.size() < 2:
 		return {}
 	var best := radius
 	var result: Dictionary = {}
 	var space := get_world_2d().direct_space_state
 	for member in operator_roster:
-		if member == operative or not squad_groups.members.has(member.name) or member.floor_id != viewed_floor:
+		if member == operative or member.floor_id != viewed_floor:
 			continue
 		var other: Array[Vector2] = operator_plans[member.name].points
 		if other.size() < 2:
@@ -1347,6 +1345,7 @@ func _handle_pointer_release(pos: Vector2, canceled: bool) -> void:
 func _cancel_route_gesture() -> void:
 	group_route_gesture = false
 	gesture_selected_other = false
+	gesture_multi_member = &""
 	group_join.clear()
 	gesture_candidate = false
 	is_drawing_route = false
@@ -1369,7 +1368,7 @@ func _screen_to_world(screen_position: Vector2) -> Vector2:
 
 
 func _process(delta: float) -> void:
-	if gesture_candidate and not is_drawing_route and not gesture_look and pointer_owner != NO_POINTER:
+	if gesture_candidate and gesture_multi_member == &"" and not is_drawing_route and not gesture_look and pointer_owner != NO_POINTER:
 		gesture_hold_time += delta
 		if gesture_hold_time >= HOLD_SECONDS:
 			gesture_look = true
@@ -1473,6 +1472,12 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 		if distance < actor_distance:
 			actor_distance = distance
 			nearest_actor = member
+	if group_edit_mode:
+		if nearest_actor.floor_id == viewed_floor and nearest_actor.global_position.distance_to(world_position) <= 21.0 / maxf(zoom_scale, 0.01):
+			gesture_multi_member = nearest_actor.name
+			gesture_candidate = true
+			gesture_start_screen = screen_position
+		return
 	if nearest_actor != operative:
 		select_operative(nearest_actor.name)
 		gesture_selected_other = true
@@ -1482,11 +1487,7 @@ func _begin_route_gesture(screen_position: Vector2) -> void:
 	var anchor := _anchor_at(world_position, ROUTE_ANCHOR_RADIUS * control_preferences.touch_tolerance / maxf(zoom_scale, 0.01), true, true)
 	# Group mode affects new actor-origin draws only. Existing selected route
 	# segments remain available for individual waypoint taps, holds and edits.
-	if group_route_mode and squad_groups.members.has(operative.name) and operative.global_position.distance_to(world_position) <= 24.0 / maxf(zoom_scale, 0.01):
-		for member in operator_roster:
-			if squad_groups.members.has(member.name) and member.floor_id != viewed_floor:
-				_update_status("GROUP ROUTE • SELECT MEMBERS ON SAME FLOOR")
-				return
+	if group_route_mode and operative.global_position.distance_to(world_position) <= 24.0 / maxf(zoom_scale, 0.01):
 		group_route_gesture = true
 	if group_route_gesture or gesture_selected_other:
 		anchor = {"index": 0, "point": operative.global_position, "insert": false, "actor": true}
@@ -1532,6 +1533,8 @@ func _prefix_at(anchor: Dictionary) -> Array[Vector2]:
 
 
 func _update_route_gesture(screen_position: Vector2) -> void:
+	if gesture_multi_member != &"":
+		return
 	if not gesture_candidate:
 		return
 	gesture_last_screen = screen_position
@@ -1632,6 +1635,13 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 
 func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
+		return
+	if gesture_multi_member != &"":
+		var member_id := gesture_multi_member
+		var tapped := gesture_start_screen.distance_to(screen_position) < DRAG_START_THRESHOLD
+		_cancel_route_gesture()
+		if tapped:
+			toggle_group_member(member_id)
 		return
 	if gesture_look:
 		var target := _screen_to_world(screen_position)
@@ -1769,7 +1779,8 @@ func _refresh_history_controls() -> void:
 	if is_instance_valid(undo_button):
 		undo_button.disabled = not is_paused or plan_history.is_empty()
 	if is_instance_valid(reset_plans_button):
-		reset_plans_button.disabled = not is_paused
+		reset_plans_button.text = "RESET MULTI" if group_edit_mode else "RESET PLANS"
+		reset_plans_button.disabled = not is_paused or (group_edit_mode and squad_groups.members.is_empty())
 
 
 func _record_plan_history() -> void:
@@ -1807,19 +1818,21 @@ func _undo_plan() -> void:
 
 
 func _reset_plans() -> void:
-	if not is_paused:
+	if not is_paused or (group_edit_mode and squad_groups.members.is_empty()):
 		return
 	_cancel_facing_selection()
 	_cancel_route_gesture()
 	_record_plan_history()
 	for member in operator_roster:
+		if group_edit_mode and not squad_groups.members.has(member.name):
+			continue
 		var state = operator_plans[member.name]
 		var stopped: Array[Vector2] = [member.global_position]
 		state.capture(stopped, {}, true)
 		member.set_planned_route(stopped)
 	_reload_selected_plan()
 	_refresh_history_controls()
-	_update_status("ALL PENDING PLANS CLEARED • UNDO AVAILABLE")
+	_update_status("SELECTED PLANS CLEARED • UNDO AVAILABLE" if group_edit_mode else "ALL PENDING PLANS CLEARED • UNDO AVAILABLE")
 
 
 func _reload_selected_plan() -> void:

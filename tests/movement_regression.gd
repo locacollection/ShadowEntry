@@ -954,8 +954,13 @@ func _run() -> void:
 	_check(not game.set_group_speed_link(true) and not game.save_group(0), "Group needs at least two members")
 	game._toggle_group_edit()
 	_check(game.squad_groups.members.has(actor.name), "Multi selection starts with current actor")
+	var multi_tap_screen: Vector2 = root.get_canvas_transform() * group_other.global_position
+	game._begin_route_gesture(multi_tap_screen)
+	game._finish_route_gesture(multi_tap_screen)
+	_check(game.squad_groups.members.size() == 2 and actor.group_selected and group_other.group_selected and game.operative == actor, "Map multi select preserves primary editor")
 	game._roster_pressed(group_other.name)
-	_check(game.squad_groups.members.size() == 2 and actor.group_selected and group_other.group_selected and game.operative == actor, "Roster multi select preserves primary editor")
+	_check(game.squad_groups.members.size() == 1, "Roster can deselect map-selected member")
+	game._roster_pressed(group_other.name)
 	_check(game.save_group(0) and game.squad_groups.slots[0].size() == 2, "Save reusable group")
 	game.clear_group_selection()
 	_check(game.squad_groups.members.is_empty() and not actor.group_selected and not group_other.group_selected, "Clear selection retains saved group")
@@ -976,6 +981,17 @@ func _run() -> void:
 	group_other.move_speed = 80.0
 	_check(game.set_group_speed_link(true) and actor.effective_move_speed() == 80.0 and group_other.effective_move_speed() == 80.0, "Link caps game movement to lowest group speed")
 	_check(game.get_operator_plan(actor.name)["points"] == group_a_path and game.get_operator_plan(group_other.name)["points"] == group_b_path, "Link never rewrites independent routes")
+	game._toggle_group_edit()
+	game.toggle_group_member(group_other.name)
+	_check(game.reset_plans_button.text == "RESET MULTI", "Multi mode exposes scoped reset")
+	game._reset_plans()
+	_check(game.get_operator_plan(actor.name)["points"].size() == 1 and game.get_operator_plan(group_other.name)["points"] == group_b_path, "Multi reset clears selected plans only")
+	game._undo_plan()
+	_check(game.get_operator_plan(actor.name)["points"] == group_a_path, "Undo restores selected reset")
+	game.toggle_group_member(group_other.name)
+	_check(game.set_group_speed_link(true), "Re-enable speed link after reducing selection below two members")
+	_check(game.set_group_route_mode(true) and not game.group_edit_mode and game.squad_groups.members.size() == 2, "Route mode leaves saved selection intact")
+	game.set_group_route_mode(false)
 	game._on_pause_pressed()
 	for i in range(40):
 		await physics_frame
@@ -1087,10 +1103,8 @@ func _run() -> void:
 	await physics_frame
 	actor = game.operative
 	var shared_other: TacticalOperative = game.operator_roster[1]
-	_check(not game.set_group_route_mode(true), "Shared draw needs a group")
-	game.toggle_group_member(actor.name)
-	game.toggle_group_member(shared_other.name)
-	_check(game.set_group_route_mode(true), "Enable group route tool")
+	_check(game.squad_groups.members.is_empty() and game.set_group_route_mode(true), "Group route works without Multi-Select")
+	_check(not game.group_edit_mode and not game.group_route_button.disabled, "Independent route tool is available")
 	var untouched_b: Dictionary = game.get_operator_plan(shared_other.name)
 	var shared_start: Vector2 = root.get_canvas_transform() * actor.global_position
 	var shared_target := actor.global_position + Vector2(160, 0)
@@ -1159,7 +1173,7 @@ func _run() -> void:
 	game._finish_route_gesture(far_screen)
 	_check(game.get_operator_plan(shared_other.name)["points"].back().distance_to(far_target) < 0.1 and game.get_operator_plan(actor.name) == shared_a, "Independent second route leaves first route intact")
 	game.set_group_route_mode(false)
-	_check(not game.group_route_mode and game.squad_groups.members.size() == 2, "Individual editing retains group membership")
+	_check(not game.group_route_mode and game.squad_groups.members.is_empty(), "Shared route does not implicitly change Multi-Select membership")
 	# Reuse exact committed plans to test either arrival order, without changing route geometry.
 	var initial_a: Vector2 = actor.global_position
 	var initial_b: Vector2 = shared_other.global_position
