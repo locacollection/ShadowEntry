@@ -1,5 +1,6 @@
 extends Node
-# Imported CC0 Kenney mesh; one static render per default floor, never per frame.
+# Imported CC0 Kenney meshes, projected through the shared overhead camera.
+# Re-render only when the visible camera-relative view changes.
 signal projection_ready
 const MODEL: PackedScene = preload("res://assets/environment/licensed/kenney_table.glb")
 const COFFEE: PackedScene = preload("res://assets/environment/licensed/kenney_coffee_table.glb")
@@ -16,6 +17,11 @@ var source_scene: PackedScene = MODEL
 var target_size := TARGET_SIZE
 var turn := 0.0
 var wood_override := true
+var prop_id := ""
+var view_camera: Camera3D
+var last_view := Vector3(INF, INF, INF)
+var projected_bounds := Rect2()
+const NEAR := 0.1
 
 
 static func fit_scale(bounds: AABB, target: Vector3 = TARGET_SIZE) -> Vector3:
@@ -33,6 +39,7 @@ static func source_for(id: String) -> PackedScene:
 
 
 func configure(id: String, footprint: Vector2) -> void:
+	prop_id = id
 	source_scene = source_for(id)
 	var height := 0.72
 	match id:
@@ -98,15 +105,27 @@ func build() -> void:
 	material.uv1_scale = Vector3(2.0, 2.0, 2.0)
 	for child in meshes:
 		var mesh_instance := child as MeshInstance3D
-		if wood_override:
+		if wood_override or prop_id.contains("Cabinet"):
 			mesh_instance.material_override = material
 		else:
 			for index in range(mesh_instance.mesh.get_surface_count()):
-				var surface_material := mesh_instance.get_active_material(index)
-				if surface_material != null and surface_material.resource_name.to_lower().contains("wood"):
+				var original := mesh_instance.get_active_material(index)
+				var name_hint := (mesh_instance.name + " " + (original.resource_name if original != null else "")).to_lower()
+				var replacement := StandardMaterial3D.new()
+				replacement.roughness = 0.92
+				# Avoid pink/bright toy palette from the imported asset on mobile.
+				# Keep original mesh detail, but use neutral interior fabric colors.
+				if name_hint.contains("wood") or name_hint.contains("frame") or name_hint.contains("leg"):
 					mesh_instance.set_surface_override_material(index, material)
+					continue
+				if prop_id == "Sofa":
+					replacement.albedo_color = Color("#596660")
+				else:
+					replacement.albedo_color = Color("#b8b6a8") if name_hint.contains("pillow") or name_hint.contains("mattress") else Color("#64777d")
+				mesh_instance.set_surface_override_material(index, replacement)
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var camera := Camera3D.new()
+	view_camera = camera
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	# Modest fixed tilt shows side depth; conservative fit keeps all pixels
@@ -134,6 +153,46 @@ func build() -> void:
 	world.add_child(light)
 	RenderingServer.frame_post_draw.connect(_on_rendered, CONNECT_ONE_SHOT)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+# Compute a tight off-axis crop from the eight corners of the prop's fitted
+# 3D volume. The crop is in floor-world units and follows the same projection
+# as the walls; the feet/base never slide when the camera moves.
+func update_view(optical_origin: Vector2, prop_center: Vector2, wall_height: float, height_ratio: float) -> bool:
+	if not is_instance_valid(view_camera) or not is_instance_valid(viewport):
+		return false
+	var height := wall_height / 80.0 / maxf(height_ratio, 0.001)
+	var rel := (optical_origin - prop_center) / 80.0
+	var view := Vector3(rel.x, height, rel.y)
+	if view.distance_squared_to(last_view) < 0.000004:
+		return false
+	last_view = view
+	var low := Vector2(INF, INF)
+	var high := Vector2(-INF, -INF)
+	for x in [-target_size.x * 0.5, target_size.x * 0.5]:
+		for z in [-target_size.z * 0.5, target_size.z * 0.5]:
+			for y in [0.0, target_size.y]:
+				var point := rel + (Vector2(x, z) - rel) * height / maxf(height - float(y), 0.1)
+				low = low.min(point)
+				high = high.max(point)
+	var center := (low + high) * 0.5
+	var size := (high - low) * 1.07 + Vector2.ONE * 0.04
+	var aspect := float(viewport.size.x) / float(viewport.size.y)
+	size.y = maxf(size.y, size.x / aspect)
+	size.x = size.y * aspect
+	view_camera.position = view
+	view_camera.look_at(view + Vector3.DOWN, Vector3(0, 0, -1))
+	var offset := Vector2(center.x - rel.x, rel.y - center.y) * NEAR / height
+	view_camera.set_frustum(size.y * NEAR / height, offset, NEAR, height + 10.0)
+	projected_bounds = Rect2((center - size * 0.5) * 80.0, size * 80.0)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return true
+
+
+func composite_bounds(ground_bounds: Rect2) -> Rect2:
+	if projected_bounds.has_area():
+		return Rect2(ground_bounds.get_center() + projected_bounds.position, projected_bounds.size)
+	return ground_bounds
 
 
 func _on_rendered() -> void:
