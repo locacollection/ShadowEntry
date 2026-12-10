@@ -989,6 +989,7 @@ func _run() -> void:
 	game._undo_plan()
 	_check(game.get_operator_plan(actor.name)["points"] == group_a_path, "Undo restores selected reset")
 	game.toggle_group_member(group_other.name)
+	_check(game.set_group_speed_link(true), "Re-enable speed link after reducing selection below two members")
 	_check(game.set_group_route_mode(true) and not game.group_edit_mode and game.squad_groups.members.size() == 2, "Route mode leaves saved selection intact")
 	game.set_group_route_mode(false)
 	game._on_pause_pressed()
