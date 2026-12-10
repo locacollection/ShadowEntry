@@ -52,11 +52,21 @@ func _draw() -> void:
 	EnvironmentVisual.draw_surface(self, Rect2(Vector2(edge, -296), Vector2(446.0 - edge, 256)), EnvironmentVisual.TILE)
 	EnvironmentVisual.draw_surface(self, Rect2(256, 70, 190, 226), EnvironmentVisual.WOOD, Color("#d1c6b5"))
 	EnvironmentVisual.draw_rug(self, Rect2(274, 117, 100, 94), Color("#586b68") if floor_id == &"ground" else Color("#77635b"))
-	# Existing wall positions/sizes, including upper-floor shifted partition,
-	# are read from collision geometry instead of duplicated magic rectangles.
+	# Separate contact shading pass avoids painting shadows over wall caps
+	# or furniture. Drawn only with the static floor canvas.
+	var walls: Array[CollisionShape2D] = []
 	for child in get_node("Geometry").get_children():
 		if child is CollisionShape2D and child.shape is RectangleShape2D:
-			EnvironmentVisual.draw_wall(self, EnvironmentVisual.bounds_for_shape(child))
+			walls.append(child)
+	for wall in walls:
+		EnvironmentVisual.draw_contact_shadow(self, EnvironmentVisual.bounds_for_shape(wall), 15.0)
+	for spec in FURNITURE:
+		EnvironmentVisual.draw_contact_shadow(self, spec["bounds"], 9.0)
+	for wall in walls:
+		var inward := -wall.position.sign()
+		if wall.name == &"Partition":
+			inward = Vector2(1, 1)
+		EnvironmentVisual.draw_wall(self, EnvironmentVisual.bounds_for_shape(wall), inward)
 	for spec in FURNITURE:
 		EnvironmentVisual.draw_furniture(self, spec["bounds"], spec["kind"])
 	EnvironmentVisual.draw_stairs(self, Vector2(310, -180), floor_id == &"ground")
