@@ -38,6 +38,8 @@ var depth_boxes: Array[AABB] = []
 var ground_shadows: Array[PackedVector2Array] = []
 var walls_in_scene := false
 var ground_in_scene := false
+var opening_models: Dictionary = {}
+var opening_materials: Dictionary = {}
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
 func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = [], outdoor_specs: Array = []) -> void:
@@ -237,6 +239,83 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 		_wall_piece(mount, Vector3(center.x, 0.06, center.y), size, trim)
 	walls_in_scene = not base["strips"].is_empty()
 	return mount
+
+# Openings share the same camera, depth buffer, shadows and wall geometry.
+# Each item retains its existing independent 2D gameplay collision.
+func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2d: float, kind: String, geometry: Dictionary, wall_height: float) -> Node3D:
+	var mount := Node3D.new()
+	mount.name = id.replace(":", "_")
+	parent.add_child(mount)
+	mount.position = Vector3(center.x / Scale.UNITS_PER_METER, 0.0, center.y / Scale.UNITS_PER_METER)
+	mount.rotation.y = -rotation_2d
+	var h := wall_height / Scale.UNITS_PER_METER
+	var half_span: float = geometry["half_span"]
+	var half_wall: float = geometry["half_wall"]
+	var jamb: float = geometry["jamb"]
+	var inset: float = geometry["inset"]
+	var start: float = geometry["start"]
+	var end: float = geometry["end"]
+	if opening_materials.is_empty():
+		opening_materials["frame"] = _material(Color("#b4a68f"), 0.85, true)
+		opening_materials["leaf"] = _material(Color("#b59a79"), 0.83, true)
+		opening_materials["metal"] = _material(Color("#aeb2b1"), 0.48)
+		opening_materials["glass"] = _material(Color("#8eacb9"), 0.30)
+		opening_materials["sill"] = _material(Color("#a7a397"), 0.94)
+		opening_materials["lock"] = _material(Color("#e9b76c"), 0.75)
+	for y in [-half_span - inset, half_span - jamb]:
+		var frame_bounds := Rect2(-half_wall, float(y), half_wall * 2.0, inset + jamb)
+		_opening_box(mount, frame_bounds, 0.0, h, opening_materials["frame"])
+	if kind == "window":
+		_opening_box(mount, Rect2(-half_wall, start, half_wall * 2.0, end - start), 0.0, h * 0.30, opening_materials["sill"])
+		for x in [-3.8, 2.2]:
+			_opening_box(mount, Rect2(float(x), start, 1.6, end - start), h * 0.30, h * 0.32, opening_materials["metal"])
+		var pane := _opening_box(mount, Rect2(-1.5, start, 3.0, end - start), h * 0.32, h * 0.91, opening_materials["glass"])
+		pane.name = "SlidingPane"
+		_opening_box(mount, Rect2(-3.5, (start + end) * 0.5 - 1.1, 7.0, 2.2), h * 0.30, h * 0.93, opening_materials["metal"])
+	else:
+		var hinge: Vector2 = geometry["hinge"]
+		var pivot := Node3D.new()
+		pivot.name = "LeafPivot"
+		mount.add_child(pivot)
+		pivot.position = Vector3(hinge.x / Scale.UNITS_PER_METER, 0.0, hinge.y / Scale.UNITS_PER_METER)
+		var leaf: Rect2 = geometry["leaf"]
+		leaf.position -= hinge
+		_opening_box(pivot, leaf, 0.0, h * float(geometry["leaf_height"]), opening_materials["leaf"])
+		_opening_box(pivot, Rect2(3.0 - hinge.x, end - 10.0 - hinge.y, 3.0, 6.0), h * 0.48, h * 0.52, opening_materials["metal"])
+		for y in [0.22, 0.73]:
+			_opening_box(mount, Rect2(hinge.x - 1.1, hinge.y - 1.5, 2.2, 3.0), h * float(y), h * (float(y) + 0.035), opening_materials["metal"])
+	if bool(geometry.get("locked", false)):
+		_opening_box(mount, Rect2(-1.5, -1.5, 3.0, 3.0), h * 0.99, h * 1.02, opening_materials["lock"])
+	update_opening_model(mount, kind, geometry)
+	return mount
+
+func _opening_box(parent: Node3D, bounds: Rect2, bottom: float, top: float, material: Material) -> MeshInstance3D:
+	var center := bounds.get_center() / Scale.UNITS_PER_METER
+	var size := bounds.size / Scale.UNITS_PER_METER
+	return _wall_piece(parent, Vector3(center.x, (bottom + top) * 0.5, center.y), Vector3(size.x, top - bottom, size.y), material)
+
+func update_opening_model(mount: Node3D, kind: String, geometry: Dictionary) -> void:
+	if kind == "window":
+		var pane := mount.get_node_or_null("SlidingPane") as MeshInstance3D
+		if pane != null:
+			var span: float = float(geometry["end"]) - float(geometry["start"])
+			var fraction := clampf(float(geometry["fraction"]), 0.0, 1.0)
+			pane.scale.z = 1.0 - fraction * 0.5
+			pane.position.z = ((float(geometry["start"]) + float(geometry["end"])) * 0.5 + span * fraction * 0.25) / Scale.UNITS_PER_METER
+	else:
+		var pivot := mount.get_node_or_null("LeafPivot") as Node3D
+		if pivot != null:
+			pivot.rotation.y = -float(geometry["angle"])
+
+func sync_opening(id: String, center: Vector2, rotation_2d: float, kind: String, geometry: Dictionary, wall_height: float) -> bool:
+	if not is_instance_valid(world) or not is_instance_valid(viewport):
+		return false
+	if not opening_models.has(id):
+		opening_models[id] = build_opening_model(world, id, center, rotation_2d, kind, geometry, wall_height)
+	else:
+		update_opening_model(opening_models[id], kind, geometry)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return true
 
 func _wall_piece(parent: Node3D, center: Vector3, size: Vector3, material: Material) -> MeshInstance3D:
 	var node := MeshInstance3D.new()

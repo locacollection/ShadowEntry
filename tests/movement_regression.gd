@@ -1787,6 +1787,17 @@ func _run() -> void:
 		var wall_face: float = closed_geometry["half_wall"]
 		_check(near_edge.x >= wall_face - 0.5 and far_edge.x - near_edge.x > 12.0, "A1.7.2 open door maintains a widening angled wall gap")
 		_check(hinge.is_equal_approx(open_geometry["hinge"]), "A1.7.2 hinge stays fixed throughout the swing")
+		var opening_renderer = load("res://scripts/rendering/shared_furniture_scene.gd").new()
+		var opening_root := Node3D.new()
+		root.add_child(opening_root)
+		var depth_model: Node3D = opening_renderer.build_opening_model(opening_root, "DoorDepthTest", door.position, door.rotation, "door", closed_geometry, TacticalFloor.WALL_RENDER_HEIGHT)
+		var depth_pivot := depth_model.get_node("LeafPivot") as Node3D
+		_check(is_equal_approx(depth_model.rotation.y, -door.rotation) and is_zero_approx(depth_pivot.rotation.y), "A1.7.3 shared model matches map transform and closed pose")
+		opening_renderer.update_opening_model(depth_model, "door", open_geometry)
+		_check(is_equal_approx(depth_pivot.rotation.y, deg_to_rad(168.0)), "A1.7.3 depth-tested leaf preserves angled open pose")
+		_check(depth_model.find_children("*", "MeshInstance3D", true, false).size() >= 6, "A1.7.3 jambs, leaf and hardware are actual shared meshes")
+		opening_root.free()
+		opening_renderer.free()
 		_check(door.body_size().y > game.route_validator.shape.radius * 2.0, "Integrated doorway fits the scaled swept body")
 		_check(game.map_objects.object_at(floor_key, origin, 0.0) == door and game.map_objects.object_at(floor_key, origin + Vector2(0, 55), 0.0) == null, "Rotated integrated door hit test follows its footprint")
 		var from := origin + Vector2(0, 55)

@@ -17,6 +17,8 @@ var render_camera_center := Vector2.ZERO
 var render_height_ratio := 0.0
 const DOOR_ANIMATION_SECONDS := 0.24
 var visual_open_fraction := 0.0
+var shared_opening_registered := false
+var shared_opening_visible := false
 const DOOR_LEAF_HALF_THICKNESS := 2.1
 const DOOR_JAMB_WIDTH := 2.5
 const DOOR_SEAT_OVERLAP := 0.85
@@ -72,13 +74,37 @@ func _apply_state() -> void:
 func _visual_target() -> float:
 	return float(state) * 0.5
 
+func _ready() -> void:
+	_sync_shared_opening()
+
+func _sync_shared_opening() -> void:
+	if not integrated:
+		return
+	var floor_node := get_parent() as TacticalFloor
+	if floor_node == null or not is_instance_valid(floor_node.furniture_scene):
+		return
+	shared_opening_registered = floor_node.furniture_scene.sync_opening(String(object_id), position, rotation, kind, integrated_door_geometry(visual_open_fraction), TacticalFloor.WALL_RENDER_HEIGHT)
+
+func _uses_shared_opening() -> bool:
+	var floor_node := get_parent() as TacticalFloor
+	return shared_opening_registered and floor_node != null and is_instance_valid(floor_node.furniture_scene) and floor_node.furniture_scene.ready_image
+
 func _process(delta: float) -> void:
 	if not integrated or not is_visible_in_tree():
 		return
 	var target := _visual_target()
 	if not is_equal_approx(visual_open_fraction, target):
 		visual_open_fraction = move_toward(visual_open_fraction, target, delta / DOOR_ANIMATION_SECONDS)
+		_sync_shared_opening()
 		queue_redraw()
+	if not shared_opening_registered:
+		_sync_shared_opening()
+	var uses_shared := _uses_shared_opening()
+	if uses_shared != shared_opening_visible:
+		shared_opening_visible = uses_shared
+		queue_redraw()
+	if uses_shared:
+		return
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
 		return
@@ -134,7 +160,7 @@ func integrated_door_geometry(fraction: float) -> Dictionary:
 	var hinge := Vector2((half_wall + DOOR_LEAF_HALF_THICKNESS + 0.35) * 0.5, start)
 	var t := clampf(fraction, 0.0, 1.0)
 	var angle := -lerpf(0.0, PI * 0.25, t * 2.0) if t <= 0.5 else -lerpf(PI * 0.25, deg_to_rad(DOOR_OPEN_DEGREES), (t - 0.5) * 2.0)
-	return {"leaf":leaf, "hinge":hinge, "angle":angle, "half_wall":half_wall, "start":start, "end":end}
+	return {"leaf":leaf, "hinge":hinge, "angle":angle, "half_wall":half_wall, "half_span":half_span, "jamb":DOOR_JAMB_WIDTH, "inset":TacticalFloor.WALL_VISUAL_INSET, "leaf_height":DOOR_LEAF_HEIGHT, "fraction":t, "locked":locked, "start":start, "end":end}
 
 func _draw_integrated_prop() -> void:
 	var half_span := body_size().y * 0.5
@@ -191,7 +217,8 @@ func _draw_integrated_prop() -> void:
 
 func _draw() -> void:
 	if integrated:
-		_draw_integrated_prop()
+		if not _uses_shared_opening():
+			_draw_integrated_prop()
 		return
 	# Scale the established artwork to match the wider integrated opening.
 	draw_set_transform(Vector2.ZERO, 0.0, body_size() / BODY_SIZE)
