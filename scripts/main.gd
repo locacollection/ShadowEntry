@@ -197,6 +197,8 @@ func _spawn_member(member_id: String, spawn_position: Vector2, initially_selecte
 	member.position = spawn_position
 	member.selected = initially_selected
 	member.configure_world_clearance(not legacy_test_map)
+	if not legacy_test_map:
+		member.visual_floors = floor_registry.floors
 	var camera := member.get_node("Camera2D") as Camera2D
 	camera.enabled = initially_selected
 	operatives.add_child(member)
