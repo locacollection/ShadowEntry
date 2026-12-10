@@ -998,6 +998,150 @@ const ASSETS := [
   "license": "project_original",
   "review": "preview_pending"
 }
+,
+{
+  "id": "character.police_patrol",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "police",
+  "event": "police_patrol",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "character.police_response",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "police",
+  "event": "police_response",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "character.police_medic",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "police",
+  "event": "police_medic",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "character.civilian_casual",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "civilian",
+  "event": "civilian_casual",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "character.civilian_office",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "civilian",
+  "event": "civilian_office",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "character.civilian_worker",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "civilian",
+  "event": "civilian_worker",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "character.civilian_jacket",
+  "type": "procedural_model",
+  "category": "character",
+  "group": "civilian",
+  "event": "civilian_jacket",
+  "path": "res://scripts/assets/character_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "animation.idle",
+  "type": "procedural_animation",
+  "category": "animation",
+  "group": "character_preview",
+  "event": "idle",
+  "path": "res://scripts/assets/character_animations.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "animation.walk",
+  "type": "procedural_animation",
+  "category": "animation",
+  "group": "character_preview",
+  "event": "walk",
+  "path": "res://scripts/assets/character_animations.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "animation.jog",
+  "type": "procedural_animation",
+  "category": "animation",
+  "group": "character_preview",
+  "event": "jog",
+  "path": "res://scripts/assets/character_animations.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "animation.look_around",
+  "type": "procedural_animation",
+  "category": "animation",
+  "group": "character_preview",
+  "event": "look_around",
+  "path": "res://scripts/assets/character_animations.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "animation.wave",
+  "type": "procedural_animation",
+  "category": "animation",
+  "group": "character_preview",
+  "event": "wave",
+  "path": "res://scripts/assets/character_animations.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "animation.sit",
+  "type": "procedural_animation",
+  "category": "animation",
+  "group": "character_preview",
+  "event": "sit",
+  "path": "res://scripts/assets/character_animations.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
@@ -1046,3 +1190,15 @@ static func build_outdoor(id: String, seed_value: int = 1) -> Node3D:
 static func build_vehicle(id: String) -> Node3D:
 	var factory = load("res://scripts/assets/vehicle_models.gd")
 	return factory.build(id)
+
+static func build_character(id: String) -> Node3D:
+	var factory = load("res://scripts/assets/character_models.gd")
+	var model: Node3D = factory.build(id)
+	if model != null:
+		var animations = load("res://scripts/assets/character_animations.gd")
+		animations.attach_to(model)
+	return model
+
+static func build_animation(id: String) -> Animation:
+	var factory = load("res://scripts/assets/character_animations.gd")
+	return factory.build_clip(id)

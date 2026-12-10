@@ -1,13 +1,13 @@
 # Asset-first development
-A0.1–A0.6 precede new campaign maps. The asset catalog is scripts/assets/asset_catalog.gd.
+A0.1–A0.7 precede new campaign maps. The asset catalog is scripts/assets/asset_catalog.gd.
 
 ## Inventory
 21 Ogg files: 17 Kenney CC0 clips (Impact Sounds, Interface Sounds, RPG Audio, via Mcamento8/open-game-sfx-index) and 4 processed CC0 field recordings (see per-entry original creator, source and derivative-source records).
-9 previously imported Poly Haven texture maps, 6 original furniture types, 12 original architectural types, and 18 interior prop types, and 16 outdoor prop types, and 9 vehicle types.
+9 previously imported Poly Haven texture maps, 6 original furniture types, 12 original architectural types, and 18 interior prop types, and 16 outdoor prop types, and 9 vehicle types, 7 character presets, and 6 animation clips.
 Architecture: scripts/assets/architecture_models.gd. Dimensions in metres, Y up, X width, Z depth, local origin at footprint centre on ground. Roof height is relative to roof placement elevation. Openings and stairs require map-owned state/collision/links; solid static modules expose rectangular proxy footprints. Models have not been visually approved; current map unchanged. Use existing licensed material maps; do not copy DK2 proprietary art.
 
 ## Next
-A0.7 characters; A0.8 VFX; A0.9 browser and previews; then C0.2 map loader.
+A0.8 VFX; A0.9 browser and previews; then C0.2 map loader.
 Require stable IDs, attribution, scale, material and placement metadata, previews and visual/audio review. Keep assets loaded on demand and validate on Android.
 ## A0.4 interior assets
 `interior_models.gd` provides kitchen appliances, bathroom fixtures, office furniture, residential storage, shop counters and industrial racks. Uses original parametric geometry, cached mesh/material resources and existing licensed timber and cotton normal maps. All models expose metre dimensions, stable IDs and conservative rectangular footprints. No automatic collision or map placement. Visual review pending.
@@ -17,3 +17,6 @@ Require stable IDs, attribution, scale, material and placement metadata, preview
 
 ## A0.6 vehicle assets
 `vehicle_models.gd` provides sedan, hatchback, SUV, police sedan, police SUV, cargo van, pickup, delivery truck and abandoned sedan. Original bevelled body shells, sloped glazing, wheel/rim meshes, mirrors, bumpers, lights, generic paint and static police lightbars. Metres, Y up, front +Z; centred footprint metadata. Material and mesh caches share resources. These are static props with no driving, animated lights, interiors, wheel arches or installed collisions; visual review pending.
+
+## A0.7 character and animation assets
+`character_models.gd` provides three police and four civilian appearance presets with shared body mesh profiles, clothing material variants, headwear, independent articulated shoulder/elbow/hip/knee/ankle pivots and height metadata. `character_animations.gd` supplies six in-place animation resources (idle, walk, jog, look around, wave, sit) with a reusable AnimationPlayer for asset previews. These are original rigid-part meshes and keyframed joint-node animations, not imported skinned skeletal models or motion capture. The existing gameplay rig, movement, collision and AI remain unchanged. Visual approval pending.
