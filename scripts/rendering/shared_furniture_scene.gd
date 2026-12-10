@@ -25,6 +25,8 @@ var mesh_cache: Dictionary = {}
 var materials: Dictionary = {}
 # Render-only volumes derived from the same original mesh parts.
 var depth_boxes: Array[AABB] = []
+var ground_shadows: Array[PackedVector2Array] = []
+const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
 func build(specs: Array) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
@@ -70,6 +72,8 @@ func build(specs: Array) -> void:
 # This also runs in headless geometry tests, without creating a viewport.
 func build_geometry(parent: Node3D, specs: Array) -> void:
 	_build_materials()
+	depth_boxes.clear()
+	ground_shadows.clear()
 	for spec in specs:
 		var bounds: Rect2 = spec["bounds"]
 		var mount := Node3D.new()
@@ -78,14 +82,16 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		mount.position = Vector3(center.x, 0.0, center.y)
 		_build_prop(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
-	depth_boxes.clear()
-	# Mesh part AABBs retain the real vertical intervals: table tops, legs,
-	# chair backs, cushions and accessories, rather than one solid prop prism.
-	for child in parent.find_children("*", "MeshInstance3D", true, false):
-		var part := child as MeshInstance3D
-		var bounds: AABB = part.global_transform * part.get_aabb()
-		if bounds.has_volume():
-			depth_boxes.append(bounds)
+		var parts: Array[AABB] = []
+		for child in mount.find_children("*", "MeshInstance3D", true, false):
+			var part := child as MeshInstance3D
+			var part_bounds: AABB = part.global_transform * part.get_aabb()
+			if part_bounds.has_volume():
+				depth_boxes.append(part_bounds)
+				parts.append(part_bounds)
+		var shadow := GroundShadow.mesh_parts(parts, Scale.UNITS_PER_METER)
+		if shadow.size() >= 3:
+			ground_shadows.append(shadow)
 
 
 func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wall_height: float, height_ratio: float) -> bool:
@@ -189,7 +195,12 @@ func _build_materials() -> void:
 		"book": _material(Color("#735c4e"), 0.82),
 		"paper": _material(Color("#b9af98")),
 		"counter": _material(Color("#777b70"), 0.66),
-		"rubber": _material(Color("#313638"), 0.92)
+		"rubber": _material(Color("#313638"), 0.92),
+		"plant": _material(Color("#596c42"), 0.94),
+		"soil": _material(Color("#4b382a"), 1.0),
+		"terracotta": _material(Color("#96654e"), 0.87),
+		"fold": _fabric(Color("#82939a"), 2.2),
+		"screen": _material(Color("#20272b"), 0.40)
 	}
 	materials["metal"].metallic = 0.65
 
@@ -259,6 +270,14 @@ func _cylinder(parent: Node3D, center: Vector3, radius: float, height: float, ma
 	node.position = center
 	return node
 
+func _potted_plant(parent: Node3D, center: Vector3) -> void:
+	_cylinder(parent, center + Vector3(0, 0.075, 0), 0.085, 0.15, "terracotta")
+	_cylinder(parent, center + Vector3(0, 0.151, 0), 0.073, 0.012, "soil")
+	for i in range(7):
+		var angle := TAU * float(i) / 7.0
+		var leaf := _box(parent, center + Vector3(cos(angle) * 0.052, 0.24 + 0.02 * float(i % 3), sin(angle) * 0.052), Vector3(0.065, 0.16, 0.025), "plant", 0.012)
+		leaf.rotation = Vector3(0.0, -angle, -0.48)
+
 func _legs(parent: Node3D, width: float, depth: float, height: float, material: String, thickness: float = 0.065) -> void:
 	for x in [-1.0, 1.0]:
 		for z in [-1.0, 1.0]:
@@ -309,6 +328,9 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -
 			for x in [-0.24, 0.24]:
 				_box(parent, Vector3(w * float(x), 0.60, -d * 0.28), Vector3(w * 0.41, 0.12, 0.38), "linen", 0.055)
 			_box(parent, Vector3(0, 0.565, d * 0.16), Vector3(w - 0.09, 0.055, d * 0.63), "blanket", 0.018)
+			_box(parent, Vector3(0, 0.601, -d * 0.12), Vector3(w - 0.10, 0.035, 0.18), "fold", 0.016)
+			for seam in [-0.29, 0.29]:
+				_box(parent, Vector3(w * float(seam), 0.594, d * 0.21), Vector3(0.009, 0.008, d * 0.49), "fold", 0.003)
 		"cabinet":
 			var front := -1.0 if id == "Cabinet" else 1.0
 			_legs(parent, w, d, 0.09, "darkwood")
@@ -318,6 +340,21 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2) -
 				var x := (float(index) - 1.0) * w / 3.0
 				_box(parent, Vector3(x, 0.40, front * (d * 0.5 - 0.02)), Vector3(w / 3.0 - 0.025, 0.58, 0.035), "darkwood", 0.008)
 				_box(parent, Vector3(x, 0.55, front * (d * 0.5 - 0.002)), Vector3(0.12, 0.035, 0.035), "metal", 0.007)
+			if id == "BedroomCabinet":
+				# Small stacked books and framed photo remain on the existing top.
+				for i in range(3):
+					var stack := _box(parent, Vector3(-w * 0.24, 0.806 + float(i) * 0.035, 0), Vector3(0.23, 0.032, 0.18), "book" if i != 1 else "paper", 0.006)
+					stack.rotation.y = float(i - 1) * 0.13
+				var frame := _box(parent, Vector3(w * 0.25, 0.88, -d * 0.18), Vector3(0.18, 0.17, 0.035), "darkwood", 0.008)
+				frame.rotation.x = -0.20
+				_box(frame, Vector3(0, 0, 0.019), Vector3(0.135, 0.125, 0.008), "paper", 0.002)
+			else:
+				# Television and plant fit the cabinet footprint, with true depth.
+				_box(parent, Vector3(0, 0.815, 0), Vector3(0.46, 0.045, 0.22), "rubber", 0.009)
+				_box(parent, Vector3(0, 0.88, 0), Vector3(0.09, 0.13, 0.075), "rubber", 0.005)
+				var tv := _box(parent, Vector3(0, 1.12, 0), Vector3(minf(w * 0.61, 1.05), 0.44, 0.075), "rubber", 0.012)
+				_box(tv, Vector3(0, 0, -0.040), Vector3(minf(w * 0.61, 1.05) - 0.035, 0.405, 0.006), "screen", 0.002)
+				_potted_plant(parent, Vector3(w * 0.38, 0.79, 0))
 		"counter":
 			_box(parent, Vector3(0, 0.43, 0), Vector3(w, 0.86, d - 0.04), "darkwood", 0.015)
 			_box(parent, Vector3(0, 0.885, 0), Vector3(w, 0.05, d), "counter", 0.015)
