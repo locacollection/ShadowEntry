@@ -8,10 +8,12 @@ const WOOD: Texture2D = preload("res://assets/environment/licensed/american_waln
 const WOOD_NORMAL: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_nor_gl_1k.jpg")
 const WOOD_ROUGH: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_rough_1k.jpg")
 const TEXTILE: Texture2D = preload("res://assets/environment/licensed/book_pattern_col1_1k.jpg")
-const TEXTILE_NORMAL: Texture2D = preload("res://assets/environment/licensed/book_pattern_nor_gl_1k.jpg")
+const TEXTILE_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const TEXTILE_ROUGH: Texture2D = preload("res://assets/environment/licensed/book_pattern_rough_1k.jpg")
 const NEAR := 0.1
-const MAX_TARGET := Vector2(1280, 900)
+const MAX_TARGET := Vector2(1920, 1200)
+const SUPERSAMPLE := 1.25
+static var filtered_maps: Dictionary = {}
 var viewport: SubViewport
 var camera: Camera3D
 var world: Node3D
@@ -32,6 +34,7 @@ func build(specs: Array) -> void:
 	viewport.size = Vector2i(960, 540)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
+	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	world = Node3D.new()
@@ -45,16 +48,16 @@ func build(specs: Array) -> void:
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#c6cbd0")
-	environment.ambient_light_energy = 0.39
+	environment.ambient_light_energy = 0.48
 	camera.environment = environment
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -35, 0)
 	sun.light_color = Color("#fff1df")
-	sun.light_energy = 0.92
+	sun.light_energy = 0.85
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 20.0
 	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 0.55
+	sun.shadow_normal_bias = 0.35
 	world.add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-65, 145, 0)
@@ -89,7 +92,7 @@ func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wa
 	if not is_instance_valid(camera) or screen_rect.size.x <= 0.0 or screen_rect.size.y <= 0.0:
 		return false
 	var height := wall_height / Scale.UNITS_PER_METER / maxf(height_ratio, 0.001)
-	var render_scale := minf(1.0, minf(MAX_TARGET.x / maxf(screen_pixels.x, 1.0), MAX_TARGET.y / maxf(screen_pixels.y, 1.0)))
+	var render_scale := minf(SUPERSAMPLE, minf(MAX_TARGET.x / maxf(screen_pixels.x, 1.0), MAX_TARGET.y / maxf(screen_pixels.y, 1.0)))
 	var target := Vector2i(maxi(64, roundi(screen_pixels.x * render_scale)), maxi(64, roundi(screen_pixels.y * render_scale)))
 	var size := screen_rect.size
 	# The texture and camera frustum must have exactly the same aspect.
@@ -126,39 +129,64 @@ func _material(color: Color, roughness: float = 0.86, wood: bool = false) -> Sta
 	mat.albedo_color = color
 	mat.roughness = roughness
 	if wood:
-		_apply_maps(mat, WOOD, WOOD_NORMAL, WOOD_ROUGH, 1.4, 0.45)
+		_apply_maps(mat, WOOD, WOOD_NORMAL, WOOD_ROUGH, 0.85, 0.28)
 	return mat
 
+# The imported JPG maps do not necessarily contain mip levels. Build them
+# once and share across floors; this avoids distant texture shimmer.
+static func mipmapped(source: Texture2D, normal: bool = false) -> Texture2D:
+	if DisplayServer.get_name() == "headless":
+		return source
+	var key := source.resource_path + str(normal)
+	if not filtered_maps.has(key):
+		var image := source.get_image()
+		if image == null or image.is_empty():
+			return source
+		if image.is_compressed():
+			if image.decompress() != OK:
+				return source
+		if not image.has_mipmaps():
+			image.generate_mipmaps(normal)
+		filtered_maps[key] = ImageTexture.create_from_image(image)
+	return filtered_maps[key]
+
 func _apply_maps(mat: StandardMaterial3D, diffuse: Texture2D, normals: Texture2D, rough: Texture2D, repeats: float, strength: float) -> void:
-	mat.albedo_texture = diffuse
+	mat.albedo_texture = mipmapped(diffuse)
 	mat.normal_enabled = true
-	mat.normal_texture = normals
+	mat.normal_texture = mipmapped(normals, true)
 	mat.normal_scale = strength
-	mat.roughness_texture = rough
+	mat.roughness_texture = mipmapped(rough)
 	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3.ONE * repeats
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 func _fabric(color: Color, repeats: float) -> StandardMaterial3D:
-	var mat := _material(color, 0.95)
-	_apply_maps(mat, TEXTILE, TEXTILE_NORMAL, TEXTILE_ROUGH, repeats, 0.40)
+	# Keep the dye color independent of the scanned fabric pattern. Fine
+	# photographic cotton normals provide the weave without camouflage noise.
+	var mat := _material(color, 0.96)
+	mat.normal_enabled = true
+	mat.normal_texture = mipmapped(TEXTILE_NORMAL, true)
+	mat.normal_scale = 0.13
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3.ONE * repeats
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
 
 func _build_materials() -> void:
 	materials = {
-		"wood": _material(Color("#c5ad92"), 0.88, true),
-		"darkwood": _material(Color("#8d7666"), 0.90, true),
-		"fabric": _fabric(Color("#a5b2a0"), 3.0),
-		"cushion": _fabric(Color("#c3c9b3"), 3.0),
+		"wood": _material(Color("#aa8666"), 0.88, true),
+		"darkwood": _material(Color("#795e49"), 0.90, true),
+		"fabric": _fabric(Color("#52635e"), 3.0),
+		"cushion": _fabric(Color("#697972"), 3.0),
 		"seam": _material(Color("#434d48")),
-		"linen": _fabric(Color("#e5dfcb"), 3.5),
-		"blanket": _fabric(Color("#8a9da3"), 2.2),
+		"linen": _fabric(Color("#d4d0c2"), 3.5),
+		"blanket": _fabric(Color("#647c88"), 2.2),
 		"metal": _material(Color("#777b77"), 0.48),
 		"ceramic": _material(Color("#9a9a88"), 0.60),
 		"cup": _material(Color("#41665e"), 0.56),
 		"coffee": _material(Color("#342218"), 0.72),
-		"book": _fabric(Color("#83614f"), 2.0),
+		"book": _material(Color("#735c4e"), 0.82),
 		"paper": _material(Color("#b9af98")),
 		"counter": _material(Color("#777b70"), 0.66),
 		"rubber": _material(Color("#313638"), 0.92)
