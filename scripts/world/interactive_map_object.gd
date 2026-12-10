@@ -3,7 +3,8 @@ extends StaticBody2D
 const CLOSED := 0
 const PARTIAL := 1
 const OPEN := 2
-const BODY_SIZE := Vector2(16, 64)
+const WorldScale = preload("res://scripts/world/world_scale.gd")
+const BODY_SIZE := WorldScale.DOOR_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 var object_id: StringName
 var floor_id: StringName
