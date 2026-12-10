@@ -29,3 +29,10 @@ License: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)
 - Git blob SHA: `b2e0aad9b520b90901aed62a1593cf2c08bbb5ec` (264756 bytes)
 
 The textures are diffuse/color maps used in the top-down renderer. No normal or roughness maps imported in this revision. Other artwork remains original placeholders pending licensed replacements. DK2 is reference material only; no verified cross-game asset redistribution license.
+
+## Kenney Furniture Kit — table
+- Original pack: https://kenney.nl/assets/furniture-kit (CC0 1.0; publisher Kenney).
+- Mirror asset: https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/table.glb
+- Mirror license: https://github.com/ChingAmazing/OpenHome3D-html/blob/main/public/models/kenney/LICENSE.txt
+- Bundled: `assets/environment/licensed/kenney_table.glb` (8,196 bytes; source and destination Git blob SHA `8add1baf8a97bd813524a441c947a9e1457f4b13` match).
+- One mesh, 120 indexed triangles, original flat wood material. Shadow Entry overrides its material with the existing CC0 Poly Haven photographic wood texture. Normalized for the existing dining table footprint; no proprietary assets.
