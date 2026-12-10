@@ -38,22 +38,6 @@ var depth_boxes: Array[AABB] = []
 var ground_shadows: Array[PackedVector2Array] = []
 var walls_in_scene := false
 var ground_in_scene := false
-const WALL_CAP_CODE := """
-shader_type spatial;
-render_mode diffuse_burley;
-varying vec3 wall_world;
-void vertex() {
-	wall_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	float phase = (wall_world.x + 0.55 * wall_world.z) / 0.06875;
-	float d = abs(fract(phase + 0.5) - 0.5);
-	float aa = clamp(fwidth(phase), 0.01, 0.48);
-	float stripe = (1.0 - smoothstep(0.055, 0.055 + aa, d)) * (1.0 - smoothstep(0.20, 0.48, aa));
-	ALBEDO = mix(vec3(0.18, 0.17, 0.15), vec3(0.41, 0.38, 0.32), stripe);
-	ROUGHNESS = 0.96;
-}
-"""
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
 func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = []) -> void:
@@ -161,13 +145,19 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 	plaster.uv1_scale = Vector3.ONE * 0.44
 	plaster.uv1_world_triplanar = true
 	plaster.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	var cap_shader := Shader.new()
-	cap_shader.code = WALL_CAP_CODE
-	var cap_material := ShaderMaterial.new()
-	cap_material.shader = cap_shader
-	var trim := _material(Color("#796b5b"), 0.91)
+	# Use actual scanned mineral surfaces instead of diagram-like hatching.
+	# Keep the darker cutaway top distinct from the finished vertical plaster.
+	var cap_material := _material(Color("#77716a"), 0.96)
+	cap_material.albedo_texture = mipmapped(FLOOR_CONCRETE)
+	cap_material.uv1_triplanar = true
+	cap_material.uv1_world_triplanar = true
+	cap_material.uv1_scale = Vector3.ONE * 0.85
+	cap_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var trim := _material(Color("#ad9981"), 0.88, true)
+	trim.uv1_world_triplanar = true
 	var height := height_units / Scale.UNITS_PER_METER
-	var cap_thickness := 0.008
+	# Visual cut surface only; full wall height and ground footprint are unchanged.
+	var cap_thickness := minf(0.025, height * 0.1)
 	for value in base["strips"]:
 		var bounds: Rect2 = value
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
