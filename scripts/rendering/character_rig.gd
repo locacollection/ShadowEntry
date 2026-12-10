@@ -2,7 +2,7 @@ extends Node
 # Original articulated 3D character, rendered through an off-axis perspective
 # camera aligned to the overhead map. Physics remains on the 2D ground plane.
 # Keep the established mobile GPU budget; perspective is independent of raster resolution.
-const RESOLUTION := Vector2i(192, 192)
+const RESOLUTION := Vector2i(320, 320)
 const PERSPECTIVE_EXTENT_METERS := 2.8
 const PROJECTION_ANCHOR_HEIGHT := 0.90
 const PROJECTION_NEAR := 0.1
@@ -136,8 +136,8 @@ func _part(parent: Node3D, name_value: String, at: Vector3, dimensions: Vector3,
 		var mesh := SphereMesh.new()
 		mesh.radius = 0.5
 		mesh.height = 1.0
-		mesh.radial_segments = 16
-		mesh.rings = 8
+		mesh.radial_segments = 24
+		mesh.rings = 12
 		node.mesh = mesh
 		node.scale = dimensions
 	else:
@@ -161,8 +161,8 @@ func _pivot(parent: Node3D, name_value: String, at: Vector3) -> Node3D:
 
 func _leg(parent: Node3D, side: float, color: Color, boots: Color) -> Node3D:
 	var leg := _pivot(parent, "LeftLeg" if side < 0.0 else "RightLeg", Vector3(0.0, 0.0, side * 0.115))
-	_part(leg, "Thigh", Vector3(0.0, 0.69, 0.0), Vector3(0.22, 0.38, 0.19), color, true)
-	_part(leg, "Shin", Vector3(0.01, 0.36, 0.0), Vector3(0.18, 0.42, 0.16), color, true)
+	_part(leg, "Thigh", Vector3(0.0, 0.69, 0.0), Vector3(0.195, 0.38, 0.17), color, true)
+	_part(leg, "Shin", Vector3(0.01, 0.36, 0.0), Vector3(0.155, 0.42, 0.145), color, true)
 	_part(leg, "KneePanel", Vector3(0.075, 0.48, 0.0), Vector3(0.075, 0.14, 0.16), boots, true)
 	_part(leg, "Boot", Vector3(0.055, 0.10, 0.0), Vector3(0.31, 0.20, 0.18), boots, true)
 	_part(leg, "Sole", Vector3(0.055, 0.035, 0.0), Vector3(0.30, 0.055, 0.18), Color("#151c22"))
@@ -177,6 +177,7 @@ func build() -> void:
 	viewport.size = RESOLUTION
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
+	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	var world := Node3D.new()
@@ -194,18 +195,18 @@ func build() -> void:
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#b9c9d8")
-	environment.ambient_light_energy = 0.68
+	environment.ambient_light_energy = 0.48
 	camera.environment = environment
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-55, -35, 0)
 	key.light_color = Color("#fff3e3")
-	key.light_energy = 0.95
+	key.light_energy = 0.85
 	key.shadow_enabled = false
 	world.add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-48, 125, 0)
 	fill.light_color = Color("#adcae7")
-	fill.light_energy = 0.32
+	fill.light_energy = 0.23
 	fill.shadow_enabled = false
 	world.add_child(fill)
 	var cloth := Color("#343e49")
@@ -230,9 +231,9 @@ func build() -> void:
 		var elbow_origin := Vector3(0.035, 1.045, z * 0.25)
 		var shoulder := _pivot(upper, "ShoulderJointL" if z < 0.0 else "ShoulderJointR", shoulder_origin)
 		var elbow := _pivot(shoulder, "ElbowJoint", elbow_origin - shoulder_origin)
-		_part(upper, "Shoulder", shoulder_origin, Vector3(0.19, 0.21, 0.18), cloth, true)
-		_part(shoulder, "Arm", Vector3(0.01, 1.18, z * 0.28) - shoulder_origin, Vector3(0.20, 0.37, 0.18), cloth, true)
-		_part(elbow, "Forearm", Vector3(0.15, 1.08, z * 0.25) - elbow_origin, Vector3(0.29, 0.15, 0.16), cloth, true)
+		_part(upper, "Shoulder", shoulder_origin, Vector3(0.165, 0.205, 0.155), cloth, true)
+		_part(shoulder, "Arm", Vector3(0.01, 1.18, z * 0.28) - shoulder_origin, Vector3(0.165, 0.37, 0.155), cloth, true)
+		_part(elbow, "Forearm", Vector3(0.15, 1.08, z * 0.25) - elbow_origin, Vector3(0.29, 0.125, 0.135), cloth, true)
 		_part(elbow, "Glove", Vector3(0.27, 1.09, z * 0.22) - elbow_origin, Vector3(0.14, 0.13, 0.13), boots, true)
 		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.09, 0.018, 0.06), Color("#657078"))
 		arm_joints.append({"shoulder": shoulder, "elbow": elbow, "side": z})
@@ -240,13 +241,16 @@ func build() -> void:
 		_part(upper, "EarProtection", Vector3(0.02, 1.59, z * 0.15), Vector3(0.13, 0.15, 0.065), dark, true)
 		_part(upper, "VestStrap", Vector3(-0.035, 1.405, z * 0.125), Vector3(0.24, 0.035, 0.055), dark)
 	_part(upper, "Neck", Vector3(0.02, 1.43, 0), Vector3(0.16, 0.19, 0.17), dark, true)
-	_part(upper, "Face", Vector3(0.052, 1.58, 0), Vector3(0.23, 0.29, 0.22), Color("#b7a18f"), true)
-	_part(upper, "Helmet", Vector3(0.01, 1.665, 0), Vector3(0.30, 0.25, 0.285), Color("#545c58"), true)
-	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.32, 0.065, 0.30), Color("#2b3944"), true)
+	_part(upper, "Face", Vector3(0.052, 1.58, 0), Vector3(0.22, 0.28, 0.205), Color("#b7a18f"), true)
+	_part(upper, "Helmet", Vector3(0.01, 1.665, 0), Vector3(0.265, 0.24, 0.255), Color("#545c58"), true)
+	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.285, 0.055, 0.27), Color("#2b3944"), true)
 	_part(upper, "Visor", Vector3(0.166, 1.59, 0), Vector3(0.055, 0.10, 0.21), Color("#35404a"), true)
 	# Small silhouette details are geometry, not a flat top-facing decal.
 	_part(upper, "HelmetCenterStrip", Vector3(0.0, 1.788, 0), Vector3(0.17, 0.018, 0.065), dark, true)
 	_part(upper, "PackPanel", Vector3(-0.26, 1.25, 0), Vector3(0.075, 0.25, 0.26), armor, true)
+	_part(upper, "PoliceBackPatch", Vector3(-0.303, 1.32, 0), Vector3(0.010, 0.045, 0.17), Color("#87949a"))
+	for band in [1.12, 1.20, 1.28]:
+		_part(upper, "VestWebbing", Vector3(0.169, float(band), 0), Vector3(0.014, 0.025, 0.28), dark)
 	for side in [-1.0, 1.0]:
 		var z := float(side)
 		_part(upper, "PackWebbing", Vector3(-0.30, 1.28, z * 0.085), Vector3(0.02, 0.22, 0.035), dark, true)
