@@ -1682,6 +1682,7 @@ func _run() -> void:
 	_check(architecture_api.solid_footprint("wall_plaster").size.is_equal_approx(Vector2(2.0, 0.35)), "A0.3 wall footprint matches metre dimensions")
 	_check(not architecture_api.solid_footprint("door_wood").has_area() and not architecture_api.solid_footprint("stairs_straight").has_area(), "A0.3 openings and floor links need explicit map interaction")
 	_check(asset_api.build_architecture("unknown") == null, "A0.3 unknown asset returns null")
+	_test_a04_interior_library()
 	# C0.1: campaign metadata and building plan share the current layout.
 	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
 	var building_api = load("res://scripts/world/building_plan.gd")
@@ -1788,3 +1789,21 @@ func _run() -> void:
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+func _test_a04_interior_library() -> void:
+	var catalog = load("res://scripts/assets/asset_catalog.gd")
+	var factory = load("res://scripts/assets/interior_models.gd")
+	_check(catalog.query("interior").size() == 18 and factory.ids().size() == 18, "A0.4 complete interior catalog")
+	_check(catalog.validate().is_empty(), "A0.4 asset resources resolve")
+	for interior_id in factory.ids():
+		var interior_instance: Node3D = catalog.build_interior(interior_id)
+		_check(is_instance_valid(interior_instance), "A0.4 build " + String(interior_id))
+		if not is_instance_valid(interior_instance):
+			continue
+		var dimensions: Vector3 = factory.specification(interior_id)["size"]
+		var footprint: Rect2 = factory.solid_footprint(interior_id)
+		_check(footprint.size.is_equal_approx(Vector2(dimensions.x, dimensions.z)) and interior_instance.get_meta("asset_id") == interior_id, "A0.4 metre footprint and identity")
+		_check(interior_instance.find_children("*", "MeshInstance3D", true, false).size() >= 3, "A0.4 visual mesh parts")
+		interior_instance.free()
+	_check(catalog.build_interior("unknown") == null, "A0.4 unknown model handled safely")
