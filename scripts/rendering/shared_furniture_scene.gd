@@ -163,7 +163,11 @@ func _rounded_box(size: Vector3, radius: float) -> ArrayMesh:
 					var c := normal * half[axis] + axes[u] * us[i + 1] + axes[v] * vs[j + 1]
 					var d := normal * half[axis] + axes[u] * us[i] + axes[v] * vs[j + 1]
 					# Godot uses clockwise front-face winding.
-					var points: Array[Vector3] = [a, c, b, a, d, c] if float(side) > 0.0 else [a, b, c, a, c, d]
+					var points: Array[Vector3] = []
+					if float(side) > 0.0:
+						points.assign([a, c, b, a, d, c])
+					else:
+						points.assign([a, b, c, a, c, d])
 					for p in points:
 						var q := Vector3(clampf(p.x, -inner.x, inner.x), clampf(p.y, -inner.y, inner.y), clampf(p.z, -inner.z, inner.z))
 						var n := (p - q).normalized()
