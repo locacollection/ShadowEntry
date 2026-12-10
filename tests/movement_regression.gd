@@ -1556,6 +1556,13 @@ func _run() -> void:
 	for floor_key in game.floor_registry.floors:
 		var current_floor: TacticalFloor = game.floor_registry.floors[floor_key]
 		_check(not current_floor.legacy_test_layout and current_floor.furniture_specs().size() == 7, "Default floor uses furnished interior")
+		for spec in current_floor.furniture_specs():
+			var bounds: Rect2 = spec["bounds"]
+			var furniture_profile: Dictionary = environment_api.furniture_profile(bounds)
+			var top: Rect2 = furniture_profile["top"]
+			var apron: Rect2 = furniture_profile["apron"]
+			_check(top.has_area() and apron.has_area() and bounds.encloses(top) and bounds.encloses(apron), "Furniture depth stays within collision footprint")
+			_check(is_equal_approx(top.end.y, apron.position.y) and top.size.x == apron.size.x, "Furniture top and apron meet without a visual gap")
 		var door = game.map_objects.get_object(StringName(str(floor_key) + ":door"))
 		var origin: Vector2 = door.global_position
 		_check(game.map_objects.object_at(floor_key, origin, 0.0) == door and game.map_objects.object_at(floor_key, origin + Vector2(0, 55), 0.0) == null, "Rotated integrated door hit test follows its footprint")

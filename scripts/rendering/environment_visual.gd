@@ -117,18 +117,38 @@ static func draw_room_light(canvas: Node2D, bounds: Rect2, tint: Color) -> void:
 			canvas.draw_rect(rect, Color(tint.r, tint.g, tint.b, tint.a / 6.0))
 
 
+# The furniture top and its visible apron occupy the same solid footprint.
+# Small props use a proportionate bevel; no overhang into walkable space.
+static func furniture_profile(bounds: Rect2) -> Dictionary:
+	var depth := minf(6.0, minf(bounds.size.x, bounds.size.y) * 0.12)
+	var top := Rect2(bounds.position + Vector2(2, 2), bounds.size - Vector2(4, depth + 2))
+	var apron := Rect2(Vector2(top.position.x, top.end.y), Vector2(top.size.x, depth - 1.0))
+	return {"top": top, "apron": apron}
+
+
 static func draw_furniture(canvas: Node2D, bounds: Rect2, kind: String) -> void:
 	# Footprint is shared with a real StaticBody2D. A shallow shaded edge
 	# suggests height without extending the solid visible silhouette.
 	canvas.draw_rect(bounds, INK)
-	var inside := bounds.grow(-2.0)
+	var profile := furniture_profile(bounds)
+	var inside: Rect2 = profile["top"]
+	var apron: Rect2 = profile["apron"]
+	var wooden := kind == "bed" or kind == "table" or kind == "cabinet"
+	if wooden:
+		draw_surface(canvas, apron, WOOD, Color("#67584b"), 100.0)
+	else:
+		canvas.draw_rect(apron, Color("#36433e") if kind == "sofa" else Color("#565d5a"))
+	canvas.draw_line(apron.position, Vector2(apron.end.x, apron.position.y), Color(0.04, 0.05, 0.05, 0.50), 1.0)
 	if kind == "bed":
-		canvas.draw_rect(inside, Color("#6b5340"))
+		draw_surface(canvas, inside, WOOD, Color("#9b8064"), 100.0)
 		var mattress := inside.grow(-5.0)
 		canvas.draw_rect(mattress, Color("#d0cec1"))
 		var blanket := Rect2(mattress.position + Vector2(0, 37), Vector2(mattress.size.x, mattress.size.y - 37))
 		canvas.draw_rect(blanket, Color("#647c82"))
 		canvas.draw_rect(blanket.grow(-4.0), Color("#748c91"), false, 2.0)
+		var folded_edge := Rect2(blanket.position + Vector2(2, 2), Vector2(blanket.size.x - 4, 9))
+		canvas.draw_rect(folded_edge, Color("#8d9da0"))
+		canvas.draw_line(Vector2(folded_edge.position.x, folded_edge.end.y), folded_edge.end, Color("#465c63"), 1.5)
 		for i in range(2):
 			var pillow := Rect2(mattress.position + Vector2(5 + i * mattress.size.x * 0.5, 5), Vector2(mattress.size.x * 0.5 - 10, 26))
 			canvas.draw_rect(pillow, Color("#e0ded3"))
@@ -136,17 +156,23 @@ static func draw_furniture(canvas: Node2D, bounds: Rect2, kind: String) -> void:
 	elif kind == "table":
 		draw_surface(canvas, inside, WOOD, Color("#c6b398"), 100.0)
 		canvas.draw_rect(inside.grow(-4.0), Color("#d5bd96"), false, 1.0)
+		canvas.draw_line(inside.position + Vector2(3, 3), Vector2(inside.end.x - 3, inside.position.y + 3), Color(1, 1, 1, 0.22), 1.0)
 	elif kind == "counter":
 		draw_surface(canvas, inside, TILE, Color("#b8c0bd"), 96.0)
 		var sink := Rect2(inside.position + Vector2(12, 7), Vector2(34, inside.size.y - 14))
 		canvas.draw_rect(sink, Color("#3e4c51"))
 		canvas.draw_rect(sink.grow(-3.0), Color("#829397"))
 		canvas.draw_circle(sink.get_center(), 3.0, Color("#35444a"))
+		canvas.draw_line(sink.position + Vector2(3, 3), Vector2(sink.end.x - 3, sink.position.y + 3), Color("#b9c4c7"), 1.2)
+		canvas.draw_arc(Vector2(sink.get_center().x, sink.position.y + 1), 4.0, 0, PI, 12, Color("#c6cbd0"), 2.0, true)
 		var hob := Rect2(Vector2(inside.end.x - 43, inside.position.y + 5), Vector2(37, inside.size.y - 10))
 		canvas.draw_rect(hob, Color("#292e31"))
-		for x in [9.0, 27.0]:
-			for y in [8.0, 24.0]:
-				canvas.draw_arc(hob.position + Vector2(x, y), 6.0, 0, TAU, 16, Color("#697276"), 1.0, true)
+		for x in [0.25, 0.75]:
+			for y in [0.25, 0.75]:
+				var burner := hob.position + hob.size * Vector2(x, y)
+				var radius := minf(6.0, hob.size.y * 0.20)
+				canvas.draw_arc(burner, radius, 0, TAU, 16, Color("#697276"), 1.0, true)
+				canvas.draw_circle(burner, radius * 0.33, Color("#454b4e"))
 	elif kind == "cabinet":
 		draw_surface(canvas, inside, WOOD, Color("#e0c8ad"), 90.0)
 		canvas.draw_rect(inside.grow(-3.0), Color("#a38a6d"), false, 2.0)
