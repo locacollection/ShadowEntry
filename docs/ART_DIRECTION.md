@@ -1,0 +1,33 @@
+# Shadow Entry visual standard (SE-VIS-01)
+
+## Target
+
+A coherent realistic/semi-realistic tactical world viewed from the gameplay camera.
+Door Kickers 2 is a reference for readability, material cohesion, world scale and top-down composition, not a source of redistributed models or code. All assets must have verified redistribution rights. No paid asset acquisition without explicit permission.
+
+## Art direction
+
+- Treat each room as a complete visual composition, not a collection of independent asset upgrades.
+- Model real-world proportions with clean silhouettes, restrained bevels, credible thickness and believable wear. Avoid exaggerated shapes, lumpy reconstructions, toy-like materials and extreme photoreal detail mixed with simple cartoon geometry.
+- Use one metre scale, grounded pivots, explicit facing and separate render/collision/vision shapes. Keep door leaves and frames separate, with authored hinges.
+- Use consistent physically based materials: color/albedo without obvious baked directional lighting, appropriate roughness, nonmetallic wood/fabric/plaster, metallic surfaces only where appropriate, coherent normal map intensity.
+- Use natural, restrained colors and comparable surface-detail density across characters, weapons, architecture, props, floors, vegetation and effects. Avoid forcing all surfaces to one color or material.
+- Use a common indoor/outdoor lighting and shadow system. No asset-specific brightening to hide material errors; local corrections must be documented.
+- Review at actual gameplay zoom, close zoom and alternate camera angle when supported. Correct models before optimizing. Choose texture and triangle budgets from measured frame time, silhouette and visible detail, not a blanket low-end cap.
+
+## Production workflow
+
+1. Establish one reference room containing an operator, walls, flooring, door, window, furniture and small props, under production lighting. Bedroom first, then kitchen, living/dining, exterior. Keep this as a visual regression baseline.
+2. Prefer cohesive artist-made packs with verified license and source, then fill gaps using models matched to the pack. Original accurately modeled geometry is acceptable. Single-image generated trials are rejected unless later evidence shows quality matching the baseline.
+3. Record semantic identity, provenance/license, dimensions, pivot/orientation, material map types, triangle counts and review state for each candidate. Never infer model identity solely from download order.
+4. Stage candidates in the asset library. Review side-by-side with the room and operator; check materials, proportions, silhouette, detail density, top-down readability and collision clearance.
+5. Approve a coherent room set together. Until approval, preserve stable gameplay fallbacks and leave candidate assets library-only. Approval requires actual device evidence, not only successful import or CI.
+6. Run movement, rendering and OTA checks; inspect screenshots and measure Android frame time. Record remaining differences before replacing another room.
+
+## Current baseline and decisions
+
+- Existing live assets are provisional, not evidence of final art approval.
+- Four Stable Fast 3D trials failed visual quality; retained for comparison only.
+- Do not add more isolated furniture replacements before a matching room set is reviewed.
+- DK2 entity reference inspected: explicit scale, material type, diffuse texture/color, attachment slots and independent shadow/ambient-occlusion controls. These support our architecture decisions; they do not establish ownership of third-party assets or a numerical fidelity target.
+- Next deliverable: an original, licensed, visually cohesive bedroom benchmark and asset/material audit. Compare with an operator and adjacent architecture before broad rollout.
