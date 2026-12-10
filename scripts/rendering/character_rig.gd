@@ -22,16 +22,105 @@ var right_leg: Node3D
 var last_pose: Array = []
 var materials: Dictionary = {}
 var arm_joints: Array[Dictionary] = []
+const DEPTH_BOX_LIMIT := 64
+const BODY_DEPTH_CODE := """
+shader_type spatial;
+render_mode cull_back, diffuse_burley;
+uniform vec4 cloth_color : source_color = vec4(0.3, 0.35, 0.4, 1.0);
+uniform int wall_count = 0;
+uniform vec4 wall_boxes[64];
+uniform vec3 eye_position = vec3(0.0, 5.0, 0.0);
+uniform float wall_height = 1.4;
+varying vec3 local_world;
+
+void vertex() {
+	local_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+bool blocked(vec3 ray, vec4 box) {
+	// Intersect camera-to-surface segment, not camera-to-ground.
+	float lo = 0.0;
+	float hi = 0.9999;
+	if (abs(ray.y) < 0.00001) {
+		if (eye_position.y < 0.0 || eye_position.y > wall_height) { return false; }
+	} else {
+		float t0 = -eye_position.y / ray.y;
+		float t1 = (wall_height - eye_position.y) / ray.y;
+		lo = max(lo, min(t0, t1));
+		hi = min(hi, max(t0, t1));
+	}
+	if (abs(ray.x) < 0.00001) {
+		if (eye_position.x < box.x || eye_position.x > box.z) { return false; }
+	} else {
+		float t0 = (box.x - eye_position.x) / ray.x;
+		float t1 = (box.z - eye_position.x) / ray.x;
+		lo = max(lo, min(t0, t1));
+		hi = min(hi, max(t0, t1));
+	}
+	if (abs(ray.z) < 0.00001) {
+		if (eye_position.z < box.y || eye_position.z > box.w) { return false; }
+	} else {
+		float t0 = (box.y - eye_position.z) / ray.z;
+		float t1 = (box.w - eye_position.z) / ray.z;
+		lo = max(lo, min(t0, t1));
+		hi = min(hi, max(t0, t1));
+	}
+	return lo <= hi;
+}
+
+void fragment() {
+	vec3 ray = local_world - eye_position;
+	for (int i = 0; i < 64; i++) {
+		if (i >= wall_count) { break; }
+		if (blocked(ray, wall_boxes[i])) { discard; }
+	}
+	ALBEDO = cloth_color.rgb;
+	ROUGHNESS = 0.88;
+	METALLIC = 0.02;
+}
+"""
+static var body_depth_shader: Shader
+var last_depth_boxes := PackedVector4Array()
+var last_depth_eye := Vector3(INF, INF, INF)
+var last_depth_count := -1
+var last_depth_height := -1.0
 
 
-func _material(color: Color) -> StandardMaterial3D:
+func _material(color: Color) -> ShaderMaterial:
 	if not materials.has(color):
-		var m := StandardMaterial3D.new()
-		m.albedo_color = color
-		m.roughness = 0.84
-		m.metallic = 0.03
+		if body_depth_shader == null:
+			body_depth_shader = Shader.new()
+			body_depth_shader.code = BODY_DEPTH_CODE
+		var m := ShaderMaterial.new()
+		m.shader = body_depth_shader
+		m.set_shader_parameter("cloth_color", color)
 		materials[color] = m
 	return materials[color]
+
+
+func update_wall_depth(boxes: PackedVector4Array, count: int, actor_origin: Vector2, height: float) -> void:
+	if not perspective_active or not is_instance_valid(view_camera):
+		return
+	var local_boxes := PackedVector4Array()
+	for i in range(count):
+		var b := boxes[i]
+		local_boxes.append(Vector4(b.x - actor_origin.x, b.y - actor_origin.y, b.z - actor_origin.x, b.w - actor_origin.y) / WorldScale.UNITS_PER_METER)
+	local_boxes.resize(DEPTH_BOX_LIMIT)
+	var eye := view_camera.position
+	var height_m := height / WorldScale.UNITS_PER_METER
+	if local_boxes == last_depth_boxes and count == last_depth_count and eye == last_depth_eye and is_equal_approx(height_m, last_depth_height):
+		return
+	for value in materials.values():
+		var m: ShaderMaterial = value
+		m.set_shader_parameter("wall_boxes", local_boxes)
+		m.set_shader_parameter("wall_count", count)
+		m.set_shader_parameter("eye_position", eye)
+		m.set_shader_parameter("wall_height", height_m)
+	last_depth_boxes = local_boxes
+	last_depth_count = count
+	last_depth_eye = eye
+	last_depth_height = height_m
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _part(parent: Node3D, name_value: String, at: Vector3, dimensions: Vector3, color: Color, rounded: bool = false) -> MeshInstance3D:
@@ -41,8 +130,8 @@ func _part(parent: Node3D, name_value: String, at: Vector3, dimensions: Vector3,
 		var mesh := SphereMesh.new()
 		mesh.radius = 0.5
 		mesh.height = 1.0
-		mesh.radial_segments = 12
-		mesh.rings = 6
+		mesh.radial_segments = 16
+		mesh.rings = 8
 		node.mesh = mesh
 		node.scale = dimensions
 	else:
@@ -113,42 +202,49 @@ func build() -> void:
 	fill.light_energy = 0.32
 	fill.shadow_enabled = false
 	world.add_child(fill)
-	var cloth := Color("#354b60")
-	var dark := Color("#263641")
-	var armor := Color("#48515a")
+	var cloth := Color("#343e49")
+	var dark := Color("#242d34")
+	var armor := Color("#454b49")
 	var boots := Color("#202a31")
 	lower = _pivot(world, "LowerBody", Vector3.ZERO)
 	left_leg = _leg(lower, -1.0, cloth, boots)
 	right_leg = _leg(lower, 1.0, cloth, boots)
 	upper = _pivot(world, "UpperBody", Vector3.ZERO)
 	_part(upper, "Waist", Vector3(-0.01, 0.91, 0), Vector3(0.28, 0.22, 0.38), dark, true)
-	_part(upper, "Torso", Vector3(-0.025, 1.16, 0), Vector3(0.32, 0.54, 0.48), cloth, true)
-	_part(upper, "FrontVest", Vector3(0.105, 1.17, 0), Vector3(0.14, 0.42, 0.42), armor, true)
-	_part(upper, "BackPanel", Vector3(-0.155, 1.18, 0), Vector3(0.13, 0.42, 0.40), armor, true)
+	_part(upper, "Torso", Vector3(-0.025, 1.16, 0), Vector3(0.29, 0.54, 0.43), cloth, true)
+	_part(upper, "FrontVest", Vector3(0.105, 1.17, 0), Vector3(0.12, 0.40, 0.38), armor, true)
+	_part(upper, "BackPanel", Vector3(-0.155, 1.18, 0), Vector3(0.12, 0.40, 0.37), armor, true)
 	_part(upper, "UtilityPack", Vector3(-0.20, 1.23, 0), Vector3(0.16, 0.31, 0.30), dark, true)
 	_part(upper, "PackTop", Vector3(-0.20, 1.39, 0), Vector3(0.14, 0.035, 0.27), armor)
 	_part(upper, "Belt", Vector3(0.0, 0.96, 0), Vector3(0.32, 0.075, 0.39), boots)
 	for side in [-1.0, 1.0]:
 		var z := float(side)
 		# Joint pivots retain the original bind geometry; only rotation changes.
-		var shoulder_origin := Vector3(-0.025, 1.36, z * 0.255)
-		var elbow_origin := Vector3(0.035, 1.045, z * 0.28)
+		var shoulder_origin := Vector3(-0.025, 1.36, z * 0.225)
+		var elbow_origin := Vector3(0.035, 1.045, z * 0.25)
 		var shoulder := _pivot(upper, "ShoulderJointL" if z < 0.0 else "ShoulderJointR", shoulder_origin)
 		var elbow := _pivot(shoulder, "ElbowJoint", elbow_origin - shoulder_origin)
-		_part(upper, "Shoulder", shoulder_origin, Vector3(0.25, 0.22, 0.22), cloth, true)
+		_part(upper, "Shoulder", shoulder_origin, Vector3(0.19, 0.21, 0.18), cloth, true)
 		_part(shoulder, "Arm", Vector3(0.01, 1.18, z * 0.28) - shoulder_origin, Vector3(0.20, 0.37, 0.18), cloth, true)
 		_part(elbow, "Forearm", Vector3(0.15, 1.08, z * 0.25) - elbow_origin, Vector3(0.29, 0.15, 0.16), cloth, true)
 		_part(elbow, "Glove", Vector3(0.27, 1.09, z * 0.22) - elbow_origin, Vector3(0.14, 0.13, 0.13), boots, true)
-		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6"))
+		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.09, 0.018, 0.06), Color("#657078"))
 		arm_joints.append({"shoulder": shoulder, "elbow": elbow, "side": z})
 		_part(upper, "Pouch", Vector3(0.17, 1.05, z * 0.12), Vector3(0.12, 0.15, 0.13), dark)
 		_part(upper, "EarProtection", Vector3(0.02, 1.59, z * 0.15), Vector3(0.13, 0.15, 0.065), dark, true)
 		_part(upper, "VestStrap", Vector3(-0.035, 1.405, z * 0.125), Vector3(0.24, 0.035, 0.055), dark)
 	_part(upper, "Neck", Vector3(0.02, 1.43, 0), Vector3(0.16, 0.19, 0.17), dark, true)
 	_part(upper, "Face", Vector3(0.052, 1.58, 0), Vector3(0.23, 0.29, 0.22), Color("#b7a18f"), true)
-	_part(upper, "Helmet", Vector3(0.01, 1.665, 0), Vector3(0.33, 0.27, 0.32), Color("#59656e"), true)
-	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.36, 0.085, 0.335), Color("#2b3944"), true)
+	_part(upper, "Helmet", Vector3(0.01, 1.665, 0), Vector3(0.30, 0.25, 0.285), Color("#545c58"), true)
+	_part(upper, "HelmetRim", Vector3(0.045, 1.6, 0), Vector3(0.32, 0.065, 0.30), Color("#2b3944"), true)
 	_part(upper, "Visor", Vector3(0.166, 1.59, 0), Vector3(0.055, 0.10, 0.21), Color("#35404a"), true)
+	# Small silhouette details are geometry, not a flat top-facing decal.
+	_part(upper, "HelmetCenterStrip", Vector3(0.0, 1.788, 0), Vector3(0.17, 0.018, 0.065), dark, true)
+	_part(upper, "PackPanel", Vector3(-0.26, 1.25, 0), Vector3(0.075, 0.25, 0.26), armor, true)
+	for side in [-1.0, 1.0]:
+		var z := float(side)
+		_part(upper, "PackWebbing", Vector3(-0.30, 1.28, z * 0.085), Vector3(0.02, 0.22, 0.035), dark, true)
+		_part(upper, "BeltPouch", Vector3(-0.04, 0.94, z * 0.22), Vector3(0.13, 0.13, 0.085), armor, true)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
