@@ -4,6 +4,7 @@ const CLOSED := 0
 const PARTIAL := 1
 const OPEN := 2
 const BODY_SIZE := Vector2(16, 64)
+const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
 var object_id: StringName
 var floor_id: StringName
 var object_label: String
@@ -12,6 +13,8 @@ var locked := false
 var state := CLOSED
 
 func configure(id: StringName, floor_key: StringName, label_text: String, prop_kind: String, is_locked: bool) -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	object_id = id
 	floor_id = floor_key
 	object_label = label_text
@@ -53,23 +56,41 @@ func _apply_state() -> void:
 func _draw() -> void:
 	var bounds := Rect2(-BODY_SIZE * 0.5, BODY_SIZE)
 	var tint := Color(0.47, 0.73, 0.85) if kind == "window" else Color(0.69, 0.54, 0.35)
-	# Keep visual state tied to the existing collision/state model.
-	draw_rect(bounds, Color("#253032"))
-	draw_rect(bounds, tint.darkened(0.28), false, 2)
-	if state == CLOSED:
-		draw_rect(bounds.grow(-3), tint.darkened(0.12))
-		draw_rect(bounds.grow(-5), tint.lightened(0.14), false, 1)
-		if kind == "window":
-			draw_line(Vector2(-5, -25), Vector2(5, -10), Color("#c9e0e8"), 1.5)
-			draw_line(Vector2(-6, 0), Vector2(6, 0), Color("#34484d"), 2)
-		else:
-			draw_line(Vector2(-4, -23), Vector2(-4, 23), tint.lightened(0.18), 1)
-			draw_circle(Vector2(3, 22), 2.2, Color("#e1d5b8"), true, -1, true)
-	elif state == PARTIAL:
-		draw_rect(Rect2(-5, -29, 10, 40), tint)
-		draw_rect(Rect2(-5, -29, 10, 40), tint.lightened(0.16), false, 1)
+	# G4.2: recessed jamb, bevels, glass and photographic timber.
+	# All solid state artwork remains in its original collision footprint.
+	if blocks_at(state):
+		EnvironmentVisual.draw_contact_shadow(self, bounds, 5.0)
+	var frame := Color("#73858a") if kind == "window" else Color("#8e7d64")
+	draw_rect(Rect2(-8, -32, 16, 6), frame.darkened(0.35))
+	draw_rect(Rect2(-8, 26, 16, 6), frame.darkened(0.35))
+	draw_rect(Rect2(-7, -31, 14, 3), frame.lightened(0.30))
+	draw_rect(Rect2(-7, 27, 14, 3), frame.lightened(0.30))
+	if kind == "window":
+		# Windows remain impassable in every state.
+		draw_rect(Rect2(-8, -26, 16, 52), Color("#27383e"))
+		draw_rect(Rect2(-5, -25, 10, 50), Color("#587c8d") if state != OPEN else Color("#303b40"))
+		if state != OPEN:
+			var glass_length := 50.0 if state == CLOSED else 26.0
+			draw_rect(Rect2(-4, -25, 8, glass_length), Color("#91b9c7"))
+			draw_line(Vector2(-3, -22), Vector2(3, -15), Color("#d0e3e6"), 1.2, true)
+			draw_line(Vector2(-3, -13), Vector2(3, -6), Color("#c3d9dd"), 0.9, true)
+		draw_rect(Rect2(-8, -26, 3, 52), frame.darkened(0.25))
+		draw_rect(Rect2(5, -26, 3, 52), frame.lightened(0.25))
+		draw_rect(Rect2(-5, -1, 10, 3), frame.darkened(0.16))
+	elif state != OPEN:
+		draw_rect(Rect2(-8, -26, 16, 52), Color("#332d26"))
+		var leaf_length := 50.0 if state == CLOSED else 36.0
+		var leaf := Rect2(-5, -25, 10, leaf_length)
+		EnvironmentVisual.draw_surface(self, leaf, EnvironmentVisual.WOOD, Color("#d9c4a4"), 92.0)
+		draw_rect(leaf, Color("#b6a17f"), false, 1.0)
+		draw_line(Vector2(-4, -24), Vector2(-4, -25 + leaf_length - 1), Color("#e0c8a1"), 1.0)
+		draw_line(Vector2(4, -24), Vector2(4, -25 + leaf_length - 1), Color("#504134"), 2.0)
+		draw_rect(Rect2(-5, -21, 3, 5), Color("#b2b6b4"))
+		draw_rect(Rect2(-5, -32 + leaf_length, 3, 5), Color("#b2b6b4"))
+		draw_circle(Vector2(2, -31 + leaf_length), 2.2, Color("#e1d5b8"), true, -1, true)
 	else:
-		draw_line(Vector2(-8, -32), Vector2(8, -32), tint, 3)
+		# Open doorway: only the end jambs remain; do not paint a false barrier.
+		draw_line(Vector2(-5, -25), Vector2(5, -25), frame, 1.0)
 	if locked:
 		draw_circle(Vector2.ZERO, 5, Color(0.94, 0.65, 0.30))
 	draw_string(ThemeDB.fallback_font, Vector2(15, -5), object_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tint)
