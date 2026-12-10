@@ -693,6 +693,26 @@ func _run() -> void:
 	canceled_aim.canceled = true
 	game._input(canceled_aim)
 	_check(game.waypoint_facing.get(1, {}) == fixed_action and game.waypoint_overlay.preview.is_empty(), "Cancelled aim preserves previous saved action")
+	# Extra contact during aim is quarantined; it never invokes a HUD control.
+	game._unhandled_input(_touch(15, aim_anchor, true))
+	game._process(0.4)
+	game._input(_drag(15, aim_screen))
+	game._input(_touch(16, modifier_screen, true))
+	game._input(_touch(17, modifier_screen + Vector2(40, 0), true))
+	_check(game.gesture_controller.ignored_touches.has(17) and game.pointer_owner == 15, "Third aim contact is owned without stealing primary gesture")
+	game._input(_touch(15, aim_screen, false))
+	game._input(_touch(16, modifier_screen, false))
+	_check(game.route_cancel_lock, "Sequence remains locked until extra contact releases")
+	game._input(_touch(17, modifier_screen, false))
+	_check(not game.route_cancel_lock and game.gesture_controller.ignored_touches.is_empty(), "Extra contact release fully unlocks input")
+	# App focus loss must discard a draft even if Android never delivers release.
+	var saved_after_extra: Dictionary = game.waypoint_facing.duplicate(true)
+	game._unhandled_input(_touch(18, aim_anchor, true))
+	game._input(_drag(18, aim_screen))
+	game.gesture_controller.interrupt(game)
+	_check(game.map_touches.is_empty() and game.pointer_owner == game.NO_POINTER and not game.is_drawing_route and game.planned_route == aim_path and game.waypoint_facing == saved_after_extra, "Interrupted input clears draft without touching committed plan")
+	game._input(_touch(18, aim_screen, false))
+	_check(game.planned_route == aim_path, "Late release after focus loss cannot commit")
 	game.free()
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
@@ -728,6 +748,11 @@ func _run() -> void:
 	for i in range(3):
 		game._input(_touch(20+i, quick_pos + Vector2(40*i, 0), false))
 	_check(game.is_paused == pause_after and not game.triple_tap_pending, "Three-finger drag cannot accidentally toggle pause")
+	for i in range(4):
+		game._unhandled_input(_touch(20+i, quick_pos + Vector2(40*i, 0), true))
+	for i in range(4):
+		game._input(_touch(20+i, quick_pos + Vector2(40*i, 0), false))
+	_check(game.is_paused == pause_after and game.map_touches.is_empty() and game.gesture_controller.ignored_touches.is_empty(), "Four-finger sequence never triggers triple-tap shortcut")
 	for i in range(3):
 		game._unhandled_input(_touch(20+i, quick_pos + Vector2(40*i, 0), true))
 	for i in range(3):
