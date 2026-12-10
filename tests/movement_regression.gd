@@ -1181,11 +1181,18 @@ func _run() -> void:
 			await physics_frame
 		_check(arrival_first.waiting_code == join_code and arrival_first.global_position.distance_to(join_point) < 0.1, "First arrival holds while partner is en route")
 		arrival_second.set_execution_paused(false)
+		var closest_group_gap := INF
+		var saw_group_release := false
 		for tick in range(300):
 			await physics_frame
+			closest_group_gap = minf(closest_group_gap, arrival_first.global_position.distance_to(arrival_second.global_position))
+			if arrival_first.waiting_code == -1 and arrival_second.waiting_code == -1:
+				saw_group_release = true
 			if not arrival_first.route_executing and not arrival_second.route_executing:
 				break
-		_check(arrival_first.waiting_code == -1 and arrival_second.waiting_code == -1 and arrival_first.global_position.distance_to(shared_target) < 1.0 and arrival_second.global_position.distance_to(shared_target) < 1.0, "Both automatically resume and finish shared route")
+		_check(saw_group_release and closest_group_gap >= TacticalOperative.GROUP_BODY_SPACING - 0.2, "Shared join and subsequent movement maintain body spacing")
+		_check(arrival_first.waiting_code == -1 and arrival_second.waiting_code == -1 and not arrival_first.route_executing and not arrival_second.route_executing, "Both automatically resume and finish shared route")
+		_check(arrival_first.global_position.distance_to(shared_target) < 1.0 and arrival_first.global_position.distance_to(arrival_second.global_position) >= TacticalOperative.GROUP_BODY_SPACING - 0.2 and arrival_second.global_position.distance_to(shared_target) <= TacticalOperative.GROUP_BODY_SPACING + 1.0, "Completed group holds distinct spaced endpoint positions")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)
