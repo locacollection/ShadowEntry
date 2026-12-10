@@ -1666,6 +1666,22 @@ func _run() -> void:
 	_check(lighting_api.INDOOR != lighting_api.OUTDOOR, "G6.1 separate indoor and outdoor ambient profiles")
 	shared_furniture.free()
 	model_root.free()
+	# A0.3 asset-only modules must stay independent of runtime collisions.
+	var asset_api = load("res://scripts/assets/asset_catalog.gd")
+	var architecture_api = load("res://scripts/assets/architecture_models.gd")
+	var asset_errors: PackedStringArray = asset_api.validate()
+	_check(asset_errors.is_empty(), "A0.3 catalog resources resolve")
+	_check(asset_api.query("architecture").size() == 12, "A0.3 architectural catalog coverage")
+	_check(asset_api.audio_stream("footsteps", "wood", 0) is AudioStream and asset_api.audio_stream("weather", "rain") is AudioStream, "A0.2 imported audio streams resolve")
+	for architecture_id in architecture_api.ids():
+		var model: Node3D = asset_api.build_architecture(architecture_id)
+		_check(is_instance_valid(model) and model.get_child_count() > 0, "A0.3 original architectural model builds")
+		if is_instance_valid(model):
+			_check(model.get_meta("asset_id") == architecture_id and model.find_children("*", "MeshInstance3D", true, false).size() > 0, "A0.3 model has mesh and stable identity")
+			model.free()
+	_check(architecture_api.solid_footprint("wall_plaster").size.is_equal_approx(Vector2(2.0, 0.35)), "A0.3 wall footprint matches metre dimensions")
+	_check(not architecture_api.solid_footprint("door_wood").has_area() and not architecture_api.solid_footprint("stairs_straight").has_area(), "A0.3 openings and floor links need explicit map interaction")
+	_check(asset_api.build_architecture("unknown") == null, "A0.3 unknown asset returns null")
 	# C0.1: campaign metadata and building plan share the current layout.
 	var campaign_api = load("res://scripts/campaign/campaign_catalog.gd")
 	var building_api = load("res://scripts/world/building_plan.gd")
