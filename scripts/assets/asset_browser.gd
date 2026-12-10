@@ -44,10 +44,11 @@ func _ready() -> void:
 	for key in ["bed", "electric_stove", "nightstand", "cutting_board", "television", "alarm_clock", "tea_set"]:
 		entries.append({"id":"licensed." + key,"type":"licensed_model","category":"licensed_interior","event":key,"author":"Poly Haven","license":"CC0","review":"preview_pending","path":"res://scripts/assets/realistic_visuals.gd"})
 	# Generated models are preview-only until geometry and orientation are approved.
-	for key in ["BED","WARDROBE","CABINET","COUNTER"]:
-		var path := "res://assets/environment/generated/SE-" + key + "-001.glb"
+	var generated = preload("res://scripts/assets/generated_visuals.gd")
+	for key in ["BED","STOVE","DOOR","COUNTER"]:
+		var path: String = generated.path_for(key)
 		if ResourceLoader.exists(path):
-			entries.append({"id":"generated." + key.to_lower(),"type":"generated_model","category":"generated_interior","event":key,"author":"Shadow Entry / Stable Fast 3D","license":"review pending","review":"LIBRARY ONLY","path":path})
+			entries.append({"id":"generated." + key.to_lower(),"type":"generated_model","category":"generated_interior","event":key,"author":"Shadow Entry / Stable Fast 3D","license":"review pending","review":"EXPERIMENTAL MAP PILOT" if key == "BED" else "LIBRARY ONLY","path":path})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -264,10 +265,17 @@ func _select(index: int) -> void:
 			else:
 				mount.free()
 		"generated_interior":
-			var model_scene := load(String(selected["path"])) as PackedScene
-			if model_scene != null:
-				current = model_scene.instantiate() as Node3D
-				details.text += "\nOriginal imported geometry; scale and orientation not yet approved."
+			var mount := Node3D.new()
+			stage.add_child(mount)
+			var generated = preload("res://scripts/assets/generated_visuals.gd")
+			var model: Node3D = generated.attach(mount,asset_id,Vector2(1.6,2.1) if asset_id == "BED" else Vector2.ZERO)
+			stage.remove_child(mount)
+			if model != null:
+				current = mount
+				elevation = 88.0
+				details.text += "\nCalibrated preview. Bed is an experimental gameplay pilot; others library only."
+			else:
+				mount.free()
 		"vehicle": current = Catalog.build_vehicle(asset_id)
 		"licensed_character":
 			stage.add_child(Node3D.new())

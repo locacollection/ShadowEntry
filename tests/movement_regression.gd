@@ -1621,6 +1621,24 @@ func _run() -> void:
 			var fitted: AABB = licensed_api._bounds(visual,mount)
 			_check(fitted.has_volume() and fitted.size.x <= 1.501 and fitted.size.z <= 1.001 and absf(fitted.position.y) <= 0.001, "A1.0 uniform fit and grounded mesh")
 		mount.free()
+	# A1.9.3: semantic IDs preserve the original upload filenames.
+	var generated_api = load("res://scripts/assets/generated_visuals.gd")
+	_check(generated_api.path_for("STOVE").ends_with("SE-WARDROBE-001.glb") and generated_api.path_for("DOOR").ends_with("SE-CABINET-001.glb"), "A1.9.3 inspected semantic mapping")
+	for key in ["BED","STOVE","DOOR","COUNTER"]:
+		var generated_path: String = generated_api.path_for(key)
+		if not ResourceLoader.exists(generated_path):
+			_check(OS.get_environment("CI") != "true", "A1.9.3 generated asset imported: " + key)
+			continue
+		var generated_mount := Node3D.new()
+		model_root.add_child(generated_mount)
+		var generated_model: Node3D = generated_api.attach(generated_mount,key,Vector2(1.6,2.1) if key == "BED" else Vector2.ZERO)
+		_check(generated_model != null, "A1.9.3 calibrated asset instantiates: " + key)
+		if generated_model != null:
+			var measured: AABB = generated_api.exact_bounds(generated_model,generated_mount)
+			_check(measured.has_volume() and absf(measured.position.y) < 0.002, "A1.9.3 grounded asset: " + key)
+			if key == "BED":
+				_check(absf(measured.size.x - 1.6) < 0.002 and absf(measured.size.z - 2.1) < 0.002 and absf(measured.size.y - 0.83) < 0.002, "A1.9.3 bed fits gameplay footprint")
+		generated_mount.free()
 	# A1.1 source skeleton and all directional clips must resolve in CI.
 	var licensed_character = load("res://scripts/assets/licensed_character.gd")
 	if ResourceLoader.exists(licensed_character.MODEL):
