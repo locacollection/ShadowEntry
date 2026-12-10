@@ -522,6 +522,205 @@ const ASSETS := [
   "license": "project_original",
   "review": "preview_pending"
 }
+,
+{
+  "id": "interior.refrigerator",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "kitchen",
+  "event": "refrigerator",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.oven_range",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "kitchen",
+  "event": "oven_range",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.kitchen_sink",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "kitchen",
+  "event": "kitchen_sink",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.kitchen_island",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "kitchen",
+  "event": "kitchen_island",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.toilet",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "bathroom",
+  "event": "toilet",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.washbasin",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "bathroom",
+  "event": "washbasin",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.bathtub",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "bathroom",
+  "event": "bathtub",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.washing_machine",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "utility",
+  "event": "washing_machine",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.office_desk",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "office",
+  "event": "office_desk",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.office_chair",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "office",
+  "event": "office_chair",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.filing_cabinet",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "office",
+  "event": "filing_cabinet",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.bookshelf",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "residential",
+  "event": "bookshelf",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.wardrobe",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "residential",
+  "event": "wardrobe",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.tv_console",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "residential",
+  "event": "tv_console",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.retail_shelf",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "commercial",
+  "event": "retail_shelf",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.checkout_counter",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "commercial",
+  "event": "checkout_counter",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.storage_rack",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "industrial",
+  "event": "storage_rack",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "interior.wooden_crate",
+  "type": "procedural_model",
+  "category": "interior",
+  "group": "industrial",
+  "event": "wooden_crate",
+  "path": "res://scripts/assets/interior_models.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
@@ -557,4 +756,8 @@ static func validate() -> PackedStringArray:
 # Model factory is deliberately independent of the map's physics.
 static func build_architecture(id: String) -> Node3D:
 	var factory = load("res://scripts/assets/architecture_models.gd")
+	return factory.build(id)
+
+static func build_interior(id: String) -> Node3D:
+	var factory = load("res://scripts/assets/interior_models.gd")
 	return factory.build(id)
