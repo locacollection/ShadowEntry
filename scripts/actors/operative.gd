@@ -162,21 +162,33 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	if not is_visible_in_tree() or not is_instance_valid(wall_mask_material):
+	if not is_visible_in_tree():
 		return
 	var camera := get_viewport().get_camera_2d()
-	var floor_node: TacticalFloor = visual_floors.get(floor_id) as TacticalFloor
-	if not is_instance_valid(camera) or not is_instance_valid(floor_node):
-		wall_mask_material.set_shader_parameter("wall_count", 0)
-		last_occlusion_count = -1
+	if not is_instance_valid(camera):
 		return
 	var viewport_size := get_viewport_rect().size
 	var optical_origin := TacticalFloor.perspective_camera_origin(camera, viewport_size)
 	var ratio := TacticalFloor.perspective_height_ratio(camera.zoom.y, viewport_size.y)
+	if is_instance_valid(character_rig) and not visual_floors.is_empty():
+		character_rig.update_view(optical_origin, global_position, TacticalFloor.WALL_RENDER_HEIGHT, ratio)
+		if is_instance_valid(body_visual):
+			body_visual.queue_redraw()
+	if not is_instance_valid(wall_mask_material):
+		return
+	var floor_node: TacticalFloor = visual_floors.get(floor_id) as TacticalFloor
+	if not is_instance_valid(floor_node):
+		wall_mask_material.set_shader_parameter("wall_count", 0)
+		last_occlusion_count = -1
+		return
 	var factor := 1.0 / (1.0 - ratio)
 	# Broad-phase against the projected silhouette. Include the facing fan
 	# and focus labels; distant route editing remains on its own UI layer.
 	var near_actor := Rect2(global_position - Vector2.ONE * 145.0, Vector2.ONE * 290.0)
+	if is_instance_valid(character_rig):
+		var body_bounds: Rect2 = character_rig.composite_bounds()
+		body_bounds.position += global_position
+		near_actor = near_actor.merge(body_bounds)
 	var boxes := PackedVector4Array()
 	for rect in floor_node.wall_occlusion_rects():
 		var top := Rect2(TacticalFloor.project_wall_top(rect.position, optical_origin, factor), rect.size * factor)
@@ -773,6 +785,6 @@ func draw_style_body() -> void:
 		var texture := character_rig.texture()
 		if texture != null:
 			CharacterVisual.draw_shadow(canvas)
-			canvas.draw_texture_rect(texture, Rect2(Vector2.ONE * -CharacterVisual.DETAILED_SIZE * 0.5, Vector2.ONE * CharacterVisual.DETAILED_SIZE), false)
+			canvas.draw_texture_rect(texture, character_rig.composite_bounds(), false)
 			return
 	CharacterVisual.draw_body(canvas, facing_direction, facing_direction, character_gait, compact_pose.amount)
