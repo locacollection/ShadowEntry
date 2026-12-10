@@ -114,13 +114,25 @@ static func draw_rug(canvas: Node2D, bounds: Rect2, tint: Color) -> void:
 		canvas.draw_line(Vector2(x, bounds.position.y + 4), Vector2(x, bounds.position.y + 8), tint.lightened(0.28), 1.5)
 
 
-# Cheap static lighting: feathered geometry, no new render target or texture.
+# Continuous per-room edge-to-center ambient gradient. Unlike stacked
+# rectangles, these four non-overlapping strips cannot show banding.
 static func draw_room_light(canvas: Node2D, bounds: Rect2, tint: Color) -> void:
-	var inset := minf(bounds.size.x, bounds.size.y) * 0.10
-	for step in range(1, 7):
-		var rect := bounds.grow(-inset * float(step) / 6.0)
-		if rect.has_area():
-			canvas.draw_rect(rect, Color(tint.r, tint.g, tint.b, tint.a / 6.0))
+	var inset := minf(bounds.size.x, bounds.size.y) * 0.20
+	var inner := bounds.grow(-inset)
+	if not inner.has_area():
+		return
+	var outer_points := PackedVector2Array([bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
+	var inner_points := PackedVector2Array([inner.position, Vector2(inner.end.x, inner.position.y), inner.end, Vector2(inner.position.x, inner.end.y)])
+	var edge_color := Color(0.08, 0.10, 0.12, 0.17)
+	var transparent_edge := Color(edge_color.r, edge_color.g, edge_color.b, 0.0)
+	for i in range(4):
+		var next := (i + 1) % 4
+		canvas.draw_polygon(PackedVector2Array([outer_points[i], outer_points[next], inner_points[next], inner_points[i]]), PackedColorArray([edge_color, edge_color, transparent_edge, transparent_edge]))
+	# Wide subtle warm/cool light, fading toward the room perimeter.
+	var clear_light := Color(tint.r, tint.g, tint.b, 0.0)
+	for i in range(4):
+		var next := (i + 1) % 4
+		canvas.draw_polygon(PackedVector2Array([outer_points[i], outer_points[next], bounds.get_center()]), PackedColorArray([clear_light, clear_light, tint]))
 
 
 # The furniture top and its visible apron occupy the same solid footprint.
