@@ -24,6 +24,8 @@ var target_tap_pending := false
 var target_tap_start := Vector2.ZERO
 var mouse_camera_pan := false
 var mouse_pan_previous := Vector2.ZERO
+var mouse_pan_start := Vector2.ZERO
+var mouse_pan_travel := 0.0
 
 
 func _map_touch_pressed(host, index: int, position_on_screen: Vector2) -> void:
@@ -167,7 +169,10 @@ func _map_touch_released(host, index: int, position_on_screen: Vector2, canceled
 	target_tap_pending = false
 	if map_touches.is_empty():
 		if shortcut_eligible and shortcut_max_fingers == 1 and Time.get_ticks_msec() - shortcut_started_ms <= QUICK_TAP_MS:
-			_register_map_tap(host, position_on_screen)
+			if host._try_map_object_tap(position_on_screen):
+				previous_map_tap_ms = -10000
+			else:
+				_register_map_tap(host, position_on_screen)
 		else:
 			previous_map_tap_ms = -10000
 		shortcut_eligible = false
@@ -203,6 +208,8 @@ func _input(host, event: InputEvent) -> void:
 			host._handle_pointer_release(event.position, false)
 			host.get_viewport().set_input_as_handled()
 		elif mouse_camera_pan:
+			if mouse_pan_travel <= QUICK_TAP_SLOP and mouse_pan_start.distance_to(event.position) <= QUICK_TAP_SLOP:
+				host._try_map_object_tap(event.position)
 			mouse_camera_pan = false
 			host.get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
@@ -210,6 +217,7 @@ func _input(host, event: InputEvent) -> void:
 			host._update_route_gesture(event.position)
 			host.get_viewport().set_input_as_handled()
 		elif mouse_camera_pan:
+			mouse_pan_travel += event.position.distance_to(mouse_pan_previous)
 			host._camera_pan(event.position - mouse_pan_previous)
 			mouse_pan_previous = event.position
 			host.get_viewport().set_input_as_handled()
@@ -237,14 +245,19 @@ func _unhandled_input(host, event: InputEvent) -> void:
 				else:
 					mouse_camera_pan = true
 					mouse_pan_previous = event.position
+					mouse_pan_start = event.position
+					mouse_pan_travel = 0.0
 			elif not event.pressed:
 				if pointer_owner == MOUSE_POINTER:
 					host._handle_pointer_release(event.position, false)
+				elif mouse_camera_pan and mouse_pan_travel <= QUICK_TAP_SLOP and mouse_pan_start.distance_to(event.position) <= QUICK_TAP_SLOP:
+					host._try_map_object_tap(event.position)
 				mouse_camera_pan = false
 	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if pointer_owner == MOUSE_POINTER:
 			host._update_route_gesture(event.position)
 		elif mouse_camera_pan:
+			mouse_pan_travel += event.position.distance_to(mouse_pan_previous)
 			host._camera_pan(event.position - mouse_pan_previous)
 			mouse_pan_previous = event.position
 
