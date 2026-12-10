@@ -37,6 +37,19 @@ func objects_on_floor(floor_key: StringName) -> Array[StringName]:
 			ids.append(key)
 	return ids
 
+func object_at(floor_key: StringName, point: Vector2, padding: float = 0.0) -> Prop:
+	var best: Prop = null
+	var best_distance := INF
+	for id in objects_on_floor(floor_key):
+		var prop: Prop = objects[id]
+		var bounds := Rect2(-Prop.BODY_SIZE * 0.5, Prop.BODY_SIZE).grow(padding)
+		var local := prop.to_local(point)
+		if bounds.has_point(local) and local.length_squared() < best_distance:
+			best = prop
+			best_distance = local.length_squared()
+	return best
+
+
 func occupied(prop: Prop, actors: Array[TacticalOperative]) -> bool:
 	var bounds := Rect2(-Prop.BODY_SIZE * 0.5, Prop.BODY_SIZE).grow(14)
 	for actor in actors:
