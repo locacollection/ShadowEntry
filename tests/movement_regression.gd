@@ -1306,6 +1306,55 @@ func _run() -> void:
 		_check(saw_group_release and closest_group_gap >= TacticalOperative.GROUP_BODY_SPACING - 0.2, "Shared join and subsequent movement maintain body spacing")
 		_check(arrival_first.waiting_code == -1 and arrival_second.waiting_code == -1 and not arrival_first.route_executing and not arrival_second.route_executing, "Both automatically resume and finish shared route")
 		_check(arrival_first.global_position.distance_to(shared_target) < 1.0 and arrival_first.global_position.distance_to(arrival_second.global_position) >= TacticalOperative.GROUP_BODY_SPACING - 0.2 and arrival_second.global_position.distance_to(shared_target) <= TacticalOperative.GROUP_BODY_SPACING + 1.0, "Completed group holds distinct spaced endpoint positions")
+	# Rebuild a real registry-backed plan, then pause with one consumed join.
+	actor.global_position = initial_a
+	shared_other.global_position = initial_b
+	var first_commands: Dictionary = joined_a["commands"].duplicate(true)
+	first_commands[leader_index] = game._group_sync_command(join_code, {"mode": "fixed_direction", "value": Vector2.UP, "duration": 0.0})
+	game.shared_route_graph.restore({join_code: segment_record})
+	game.operator_plans[actor.name].capture(joined_a["points"], first_commands, false)
+	game.operator_plans[shared_other.name].capture(shared_b["points"], shared_b["commands"], false)
+	actor.assign_route(joined_a["points"], first_commands)
+	shared_other.assign_route(shared_b["points"], shared_b["commands"])
+	actor.set_execution_paused(false)
+	shared_other.set_execution_paused(true)
+	game.is_paused = false
+	for tick in range(180):
+		await physics_frame
+		if actor.waiting_code == join_code:
+			break
+	_check(actor.waiting_code == join_code, "Live lifecycle fixture reaches join")
+	game.select_operative(actor.name)
+	game._on_pause_pressed()
+	var waiting_path: Array[Vector2] = game.planned_route.duplicate()
+	_check(game.set_waypoint_facing(waiting_path.size() - 1, "fixed_direction", Vector2.LEFT), "Future action edit while waiting")
+	_check(game.pending_group_links.has(join_code) and not game.get_shared_segment(join_code).is_empty(), "Consumed waiter validates against pending partner")
+	game._on_pause_pressed()
+	_check(actor.waiting_code == join_code and actor.pending_waypoint_actions.size() == 1, "Resume preserves current group wait and personal queue")
+	# Diverging partner retains same destination but removes old gate.
+	game._on_pause_pressed()
+	game.select_operative(shared_other.name)
+	var partner_path: Array[Vector2] = game.planned_route.duplicate()
+	var partner_join_index: int = -1
+	for key in game.waypoint_facing:
+		if game.waypoint_facing[key].get("mode", "") == "group_sync":
+			partner_join_index = int(key)
+			break
+	_check(partner_join_index >= 0, "Partner still owns pending join")
+	if partner_join_index >= 0:
+		var changed: Array[Vector2] = partner_path.slice(0, partner_join_index + 1)
+		changed.append(join_point + Vector2(0, 45))
+		changed.append(shared_target)
+		game.planned_route = changed
+		game._commit_current_route()
+		_check(not game.pending_group_links.has(join_code) and not game.waypoint_facing.has(partner_join_index), "Waiting partner does not protect a divergent pending join")
+		game._undo_plan()
+		_check(game.pending_group_links.has(join_code) and game.waypoint_facing.has(partner_join_index), "Undo restores pending join with consumed waiter")
+		game.planned_route = changed
+		game._commit_current_route()
+		game._on_pause_pressed()
+		game._update_auto_gates()
+		_check(actor.waiting_code == -1 and actor.facing_mode == "fixed_direction" and not actor.group_route_ids.has(join_code), "Orphaned live wait releases its personal action and old spacing")
 	game.free()
 	print("Movement regression failures: %d" % failures)
 	quit(1 if failures > 0 else 0)

@@ -393,6 +393,10 @@ func set_planned_route(points: Array[Vector2]) -> void:
 	queue_redraw()
 
 
+func can_preserve_group_wait(points: Array[Vector2]) -> bool:
+	return waiting_code >= 8 and GroupRouteLinks.same_polyline(_remaining_points(), points)
+
+
 func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false) -> void:
 	# A matching endpoint is not proof that a replanned route remains shared.
 	# Preserve already-consumed joins only for an unchanged remaining path.
@@ -401,7 +405,11 @@ func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_sp
 		for code in group_route_ids:
 			if not has_pending_gate(code):
 				retained.append(code)
-	if waiting_code >= 0:
+	var keep_wait := can_preserve_group_wait(points)
+	if keep_wait:
+		if not retained.has(waiting_code):
+			retained.append(waiting_code)
+	elif waiting_code >= 0:
 		waiting_code = -1
 		waiting_auto = false
 		pending_waypoint_actions.clear()
@@ -418,8 +426,9 @@ func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_sp
 		velocity = Vector2.ZERO
 	slice_sweep_remaining = 0.0
 	route_index = 1
-	route_executing = active_route.size() > 1
-	_activate_waypoint(0)
+	route_executing = active_route.size() > 1 or keep_wait
+	if not keep_wait:
+		_activate_waypoint(0)
 	queue_redraw()
 
 

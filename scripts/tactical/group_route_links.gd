@@ -53,9 +53,9 @@ static func _remove_group_command(commands: Dictionary, index: int) -> void:
 
 
 # Input is a snapshot: no mutation of plans until the caller commits all edits.
-# Protected IDs have a character already waiting in the live executor; its
-# consumed marker is not in the remaining plan and cannot be compared here.
-static func reconcile(plans: Dictionary, protected_ids: Array[int] = []) -> Dictionary:
+# Virtual entries represent already-consumed waits with verified geometry.
+# They participate in validation but never remove a real command at index -1.
+static func reconcile(plans: Dictionary, protected_ids: Array[int] = [], waiting_entries: Dictionary = {}) -> Dictionary:
 	var by_code: Dictionary = {}
 	var updates: Dictionary = {}
 	var valid: Dictionary = {}
@@ -75,6 +75,10 @@ static func reconcile(plans: Dictionary, protected_ids: Array[int] = []) -> Dict
 			if index >= 0 and index < points.size():
 				suffix = _canonical_suffix(points, index)
 			by_code[code].append({"member": member_id, "index": index, "floor_id": plan["floor_id"], "suffix": suffix})
+	for code in waiting_entries:
+		if not by_code.has(code):
+			by_code[code] = []
+		by_code[code].append_array(waiting_entries[code])
 	for code in by_code:
 		var entries: Array = by_code[code]
 		if protected_ids.has(int(code)):
@@ -95,6 +99,8 @@ static func reconcile(plans: Dictionary, protected_ids: Array[int] = []) -> Dict
 			valid[code] = best
 		for entry in entries:
 			if best.size() >= 2 and best.has(entry):
+				continue
+			if int(entry["index"]) < 0:
 				continue
 			var member_id: StringName = entry["member"]
 			if not updates.has(member_id):
