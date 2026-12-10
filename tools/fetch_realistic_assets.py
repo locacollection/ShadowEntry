@@ -25,6 +25,9 @@ ASSETS = {
     "electric_stove": "electric_stove",
     "nightstand": "painted_wooden_nightstand",
     "cutting_board": "wooden_cutting_board",
+    "television": "television_02",
+    "alarm_clock": "alarm_clock_01",
+    "tea_set": "tea_set_01",
 }
 TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass"}
 AGENT = "ShadowEntry-AssetBuild/1.5"

@@ -2,7 +2,7 @@ extends RefCounted
 # Licensed static visual meshes; game collision, routing and existing
 # operator occlusion remain independent of these decorative resources.
 const ROOT := "res://assets/environment/realistic/"
-const KEYS := {"sofa":"sofa","chair":"chair","cabinet":"cabinet","outdoor_shrub":"outdoor_shrub","outdoor_tree":"outdoor_tree","outdoor_bench":"outdoor_bench","bed":"bed","electric_stove":"electric_stove","nightstand":"nightstand","cutting_board":"cutting_board"}
+const KEYS := {"sofa":"sofa","chair":"chair","cabinet":"cabinet","outdoor_shrub":"outdoor_shrub","outdoor_tree":"outdoor_tree","outdoor_bench":"outdoor_bench","bed":"bed","electric_stove":"electric_stove","nightstand":"nightstand","cutting_board":"cutting_board","television":"television","alarm_clock":"alarm_clock","tea_set":"tea_set"}
 
 static func key_for(kind: String, id: String) -> String:
 	if kind == "table":
