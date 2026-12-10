@@ -13,7 +13,7 @@ var left_leg: Node3D
 var right_leg: Node3D
 var last_pose: Array = []
 var materials: Dictionary = {}
-var arm_parts: Array[Dictionary] = []
+var arm_joints: Array[Dictionary] = []
 
 
 func _material(color: Color) -> StandardMaterial3D:
@@ -121,11 +121,17 @@ func build() -> void:
 	_part(upper, "Belt", Vector3(0.0, 0.96, 0), Vector3(0.32, 0.075, 0.39), boots)
 	for side in [-1.0, 1.0]:
 		var z := float(side)
-		_track_arm(_part(upper, "Shoulder", Vector3(-0.025, 1.36, z * 0.255), Vector3(0.25, 0.22, 0.22), cloth, true), z, 0.00)
-		_track_arm(_part(upper, "Arm", Vector3(0.01, 1.18, z * 0.28), Vector3(0.20, 0.37, 0.18), cloth, true), z, 0.02)
-		_track_arm(_part(upper, "Forearm", Vector3(0.15, 1.08, z * 0.25), Vector3(0.29, 0.15, 0.16), cloth, true), z, 0.08)
-		_track_arm(_part(upper, "Glove", Vector3(0.27, 1.09, z * 0.22), Vector3(0.14, 0.13, 0.13), boots, true), z, 0.12)
-		_track_arm(_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6")), z, 0.00)
+		# Joint pivots retain the original bind geometry; only rotation changes.
+		var shoulder_origin := Vector3(-0.025, 1.36, z * 0.255)
+		var elbow_origin := Vector3(0.035, 1.045, z * 0.28)
+		var shoulder := _pivot(upper, "ShoulderJointL" if z < 0.0 else "ShoulderJointR", shoulder_origin)
+		var elbow := _pivot(shoulder, "ElbowJoint", elbow_origin - shoulder_origin)
+		_part(upper, "Shoulder", shoulder_origin, Vector3(0.25, 0.22, 0.22), cloth, true)
+		_part(shoulder, "Arm", Vector3(0.01, 1.18, z * 0.28) - shoulder_origin, Vector3(0.20, 0.37, 0.18), cloth, true)
+		_part(elbow, "Forearm", Vector3(0.15, 1.08, z * 0.25) - elbow_origin, Vector3(0.29, 0.15, 0.16), cloth, true)
+		_part(elbow, "Glove", Vector3(0.27, 1.09, z * 0.22) - elbow_origin, Vector3(0.14, 0.13, 0.13), boots, true)
+		_part(upper, "ShoulderPatch", Vector3(-0.025, 1.445, z * 0.255), Vector3(0.12, 0.025, 0.09), Color("#7d94a6"))
+		arm_joints.append({"shoulder": shoulder, "elbow": elbow, "side": z})
 		_part(upper, "Pouch", Vector3(0.17, 1.05, z * 0.12), Vector3(0.12, 0.15, 0.13), dark)
 		_part(upper, "EarProtection", Vector3(0.02, 1.59, z * 0.15), Vector3(0.13, 0.15, 0.065), dark, true)
 		_part(upper, "VestStrap", Vector3(-0.035, 1.405, z * 0.125), Vector3(0.24, 0.035, 0.055), dark)
@@ -137,19 +143,16 @@ func build() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-func _track_arm(node: Node3D, side: float, inset: float) -> void:
-	arm_parts.append({"node": node, "origin": node.position, "side": side, "inset": inset})
-
-
 func _apply_compact_pose(amount: float) -> void:
-	# Animation-only compression of the original abstract model silhouette.
-	for part in arm_parts:
-		var node: Node3D = part["node"]
-		var origin: Vector3 = part["origin"]
-		node.position = origin + Vector3(-float(part["inset"]), 0.06, -float(part["side"]) * 0.085) * amount
-	var width := lerpf(1.0, 0.80, amount)
-	upper.scale = Vector3(width, 1.0, width)
-	lower.scale = Vector3(width, 1.0, width)
+	# Keep body, helmet, limb meshes, and all joint scales constant.
+	# Fold the existing abstract arms through their fixed shoulder/elbow pivots.
+	var blend := clampf(amount, 0.0, 1.0)
+	for joint in arm_joints:
+		var shoulder: Node3D = joint["shoulder"]
+		var elbow: Node3D = joint["elbow"]
+		var side: float = joint["side"]
+		shoulder.rotation = Vector3(side * 0.30, 0.0, -0.18) * blend
+		elbow.rotation = Vector3(0.0, side * 0.72, 0.48) * blend
 
 
 func update_pose(facing: Vector2, gait, visible_on_floor: bool, compact: float = 0.0) -> void:

@@ -2,6 +2,9 @@ extends RefCounted
 # Original layered 2D character renderer. Visual state never mutates movement.
 const LOWER: Texture2D = preload("res://assets/characters/operative_lower.svg")
 const UPPER: Texture2D = preload("res://assets/characters/operative_upper.svg")
+const TORSO: Texture2D = preload("res://assets/characters/operative_torso.svg")
+const ARM_LEFT: Texture2D = preload("res://assets/characters/operative_arm_left.svg")
+const ARM_RIGHT: Texture2D = preload("res://assets/characters/operative_arm_right.svg")
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const SIZE := Vector2.ONE * WorldScale.OPERATOR_ART_METERS * WorldScale.UNITS_PER_METER
 const DETAILED_SIZE := WorldScale.OPERATOR_ORTHO_METERS * WorldScale.UNITS_PER_METER
@@ -23,8 +26,7 @@ static func draw_shadow(canvas: Node2D) -> void:
 
 static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2, gait = null, compact: float = 0.0) -> void:
 	draw_shadow(canvas)
-	var pose_scale := Vector2.ONE * lerpf(1.0, 0.72, compact)
-	canvas.draw_set_transform(Vector2.ZERO, visual_heading(lower_heading), pose_scale)
+	canvas.draw_set_transform(Vector2.ZERO, visual_heading(lower_heading), Vector2.ONE)
 	if gait == null:
 		canvas.draw_texture_rect(LOWER, BODY_RECT, false)
 	else:
@@ -33,9 +35,16 @@ static func draw_body(canvas: Node2D, facing: Vector2, lower_heading: Vector2, g
 		for side in [-1.0, 1.0]:
 			var source := Rect2(0, 0 if side < 0.0 else 64, 128, 64)
 			var dest := Rect2(-SIZE.x * 0.5, -SIZE.y * 0.5 if side < 0.0 else 0.0, SIZE.x, SIZE.y * 0.5)
-			var shift: Vector2 = gait.foot_offset(side).rotated(-visual_heading(lower_heading)) * WorldScale.UNITS_PER_METER
+			var shift: Vector2 = gait.foot_offset(side).rotated(-visual_heading(lower_heading)) * WorldScale.UNITS_PER_METER * (1.0 - compact * 0.4)
 			dest.position += shift
 			canvas.draw_texture_rect_region(LOWER, dest, source)
-	canvas.draw_set_transform(Vector2.ZERO, visual_heading(facing), pose_scale)
-	canvas.draw_texture_rect(UPPER, BODY_RECT, false)
+	# Separate arm artwork pivots around fixed shoulders at native draw size.
+	var heading := visual_heading(facing)
+	for side in [-1.0, 1.0]:
+		var arm_texture := ARM_LEFT if side < 0.0 else ARM_RIGHT
+		var pivot := Vector2(-14.0, side * 30.0) * SIZE.x / 128.0
+		canvas.draw_set_transform(pivot.rotated(heading), heading - side * 0.45 * clampf(compact, 0.0, 1.0), Vector2.ONE)
+		canvas.draw_texture_rect(arm_texture, Rect2(BODY_RECT.position - pivot, SIZE), false)
+	canvas.draw_set_transform(Vector2.ZERO, heading, Vector2.ONE)
+	canvas.draw_texture_rect(TORSO, BODY_RECT, false)
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -1613,6 +1613,24 @@ func _run() -> void:
 	_check(adaptive_pose.amount > 0.99, "Pause freezes adaptive pose")
 	adaptive_pose.advance(100.0, 0.2, false)
 	_check(adaptive_pose.amount < 0.01, "Clear space restores relaxed visual pose")
+	# Exercise the exact rig pose method without allocating a GPU viewport.
+	var pose_rig = rig_api.new()
+	var shoulder := Node3D.new()
+	var elbow := Node3D.new()
+	var fixed_torso := Node3D.new()
+	pose_rig.add_child(fixed_torso)
+	fixed_torso.add_child(shoulder)
+	shoulder.add_child(elbow)
+	pose_rig.upper = fixed_torso
+	pose_rig.arm_joints.append({"shoulder": shoulder, "elbow": elbow, "side": 1.0})
+	var original_shoulder := shoulder.position
+	pose_rig._apply_compact_pose(1.0)
+	_check(fixed_torso.scale == Vector3.ONE and shoulder.scale == Vector3.ONE and elbow.scale == Vector3.ONE and shoulder.position == original_shoulder, "Close obstacle pose never rescales character or moves joint anchors")
+	_check(shoulder.rotation.length() > 0.1 and elbow.rotation.length() > 0.1, "Close obstacle pose rotates shoulder and elbow joints")
+	pose_rig._apply_compact_pose(0.0)
+	_check(shoulder.rotation.is_zero_approx() and elbow.rotation.is_zero_approx(), "Open space restores original arm pose")
+	pose_rig.free()
+	_check(character_visual.TORSO.get_size() == Vector2(128, 128) and character_visual.ARM_LEFT.get_size() == Vector2(128, 128) and character_visual.ARM_RIGHT.get_size() == Vector2(128, 128), "Fallback body and arm layers retain fixed source scale")
 	var tap_door = game.map_objects.get_object(&"ground:door")
 	var tap_position: Vector2 = root.get_canvas_transform() * tap_door.global_position
 	_check(game._try_map_object_tap(tap_position) and game.object_panel.visible and game._selected_map_object() == tap_door, "Direct map tap selects the correct object panel")
