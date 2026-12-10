@@ -348,6 +348,59 @@ const ASSETS := [
   "source": "https://kenney.nl/assets/rpg-audio",
   "review": "audition_pending"
 }
+,
+{
+  "id": "ambience.birds_dawn",
+  "type": "audio",
+  "category": "ambient_outdoor",
+  "event": "birds",
+  "path": "res://assets/audio/ambience/birds_dawn.ogg",
+  "author": "resaural",
+  "license": "CC0-1.0",
+  "source": "https://freesound.org/people/resaural/sounds/634511/",
+  "derivative_source": "https://github.com/euuuuuuan/todak-public/blob/main/CREDITS.md",
+  "loop": true,
+  "review": "audition_pending"
+},
+{
+  "id": "ambience.kitchen_room",
+  "type": "audio",
+  "category": "ambient_indoor",
+  "event": "room_tone",
+  "path": "res://assets/audio/ambience/kitchen_room.ogg",
+  "author": "AlexLane",
+  "license": "CC0-1.0",
+  "source": "https://freesound.org/s/459843/",
+  "derivative_source": "https://github.com/euuuuuuan/todak-public/blob/main/CREDITS.md",
+  "loop": true,
+  "review": "audition_pending"
+},
+{
+  "id": "ambience.city_wet_road",
+  "type": "audio",
+  "category": "ambient_outdoor",
+  "event": "traffic",
+  "path": "res://assets/audio/ambience/city_wet_road.ogg",
+  "author": "klau78",
+  "license": "CC0-1.0",
+  "source": "https://freesound.org/people/klau78/sounds/648786/",
+  "derivative_source": "https://github.com/euuuuuuan/todak-public/blob/main/CREDITS.md",
+  "loop": true,
+  "review": "audition_pending"
+},
+{
+  "id": "ambience.rain_soft",
+  "type": "audio",
+  "category": "weather",
+  "event": "rain",
+  "path": "res://assets/audio/ambience/rain_soft.ogg",
+  "author": "joedeshon",
+  "license": "CC0-1.0",
+  "source": "https://freesound.org/people/joedeshon/sounds/430765/",
+  "derivative_source": "https://github.com/euuuuuuan/todak-public/blob/main/CREDITS.md",
+  "loop": true,
+  "review": "audition_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
