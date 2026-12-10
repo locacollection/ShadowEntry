@@ -558,8 +558,8 @@ func _draw_active_focus(focus: Dictionary) -> void:
 		ink.a = 0.70
 	var target_distance := target.length()
 	# Dashed line tracks the commanded world point; its start follows the actor.
-	if target_distance > 21.0:
-		var line_start := target.normalized() * 20.0
+	if target_distance > CharacterVisual.SELECTION_RADIUS + 1.0:
+		var line_start := target.normalized() * CharacterVisual.SELECTION_RADIUS
 		draw_dashed_line(line_start, target, ink, 4.5, 8.0, true)
 		draw_dashed_line(line_start, target, color, 2.0, 8.0, true)
 	if mode == "look_at_point":
@@ -570,13 +570,13 @@ func _draw_active_focus(focus: Dictionary) -> void:
 	# Solid short arrow shows actual current facing, including smooth rotation.
 	var heading_color := Color(0.98, 0.96, 0.86, color.a)
 	if direction.length_squared() > 0.000001:
-		draw_line(direction * 22.0, actual_tip, ink, 5.0, true)
-		draw_line(direction * 22.0, actual_tip, heading_color, 2.5, true)
+		draw_line(direction * CharacterVisual.SELECTION_RADIUS, actual_tip, ink, 5.0, true)
+		draw_line(direction * CharacterVisual.SELECTION_RADIUS, actual_tip, heading_color, 2.5, true)
 		draw_colored_polygon(PackedVector2Array([actual_tip, actual_tip - direction.rotated(0.55) * 11.0, actual_tip - direction.rotated(-0.55) * 11.0]), heading_color)
 	if selected:
 		var font := ThemeDB.fallback_font
 		var label_width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var label_pos := Vector2(-label_width * 0.5 - 6.0, 27.0)
+		var label_pos := Vector2(-label_width * 0.5 - 6.0, 36.0)
 		draw_rect(Rect2(label_pos, Vector2(label_width + 12.0, 21.0)), ink)
 		draw_string(font, label_pos + Vector2(6, 15), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
 
@@ -599,20 +599,20 @@ func _draw() -> void:
 		draw_line(Vector2.ZERO, fan[1], outline, 1.0, true)
 		draw_line(Vector2.ZERO, fan[fan.size() - 1], outline, 1.0, true)
 		if active_focus.is_empty():
-			draw_line(direction * 20.0, direction * 96.0, Color(0.94, 0.84, 0.55, 0.45), 1.0, true)
-		draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
+			draw_line(direction * CharacterVisual.SELECTION_RADIUS, direction * 96.0, Color(0.94, 0.84, 0.55, 0.45), 1.0, true)
+		draw_arc(Vector2.ZERO, CharacterVisual.SELECTION_RADIUS, 0.0, TAU, 48, Color(0.36, 0.86, 0.68), 2.0, true)
 	if group_selected:
-		draw_arc(Vector2.ZERO, 23.0, 0.0, TAU, 40, Color(0.59, 0.76, 1.0, 0.85), 1.8, true)
+		draw_arc(Vector2.ZERO, CharacterVisual.GROUP_RADIUS, 0.0, TAU, 40, Color(0.59, 0.76, 1.0, 0.85), 1.8, true)
 	draw_style_body()
 	if not active_focus.is_empty():
 		_draw_active_focus(active_focus)
 	if waiting_code >= 0:
 		var label := "JOIN WAIT" if waiting_code >= 8 else (("SYNC " if waiting_auto else "WAIT ") + ActionSchema.CODES.substr(waiting_code, 1))
-		draw_circle(Vector2(0, -35), 16.0, Color(0.08, 0.13, 0.12, 0.94))
-		draw_string(ThemeDB.fallback_font, Vector2(-23, -32), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 0.83, 1.0))
+		draw_circle(Vector2(0, -44), 16.0, Color(0.08, 0.13, 0.12, 0.94))
+		draw_string(ThemeDB.fallback_font, Vector2(-23, -41), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.65, 0.83, 1.0))
 	if facing_mode == "look_direction" and look_arrived and look_hold_total > 0.0:
-		draw_arc(Vector2.ZERO, 24.0, -PI * 0.5, -PI * 0.5 + TAU * look_hold_remaining / look_hold_total, 32, Color(1.0, 0.80, 0.37), 3.0, true)
-		draw_string(ThemeDB.fallback_font, Vector2(-16, -30), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))
+		draw_arc(Vector2.ZERO, CharacterVisual.GROUP_RADIUS + 1.0, -PI * 0.5, -PI * 0.5 + TAU * look_hold_remaining / look_hold_total, 32, Color(1.0, 0.80, 0.37), 3.0, true)
+		draw_string(ThemeDB.fallback_font, Vector2(-16, -39), "%.1fs" % look_hold_remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.87, 0.60))
 
 
 func draw_style_body() -> void:
@@ -620,6 +620,6 @@ func draw_style_body() -> void:
 		var texture := character_rig.texture()
 		if texture != null:
 			CharacterVisual.draw_shadow(self)
-			draw_texture_rect(texture, Rect2(-26.0, -26.0, 52.0, 52.0), false)
+			draw_texture_rect(texture, Rect2(Vector2.ONE * -CharacterVisual.DETAILED_SIZE * 0.5, Vector2.ONE * CharacterVisual.DETAILED_SIZE), false)
 			return
 	CharacterVisual.draw_body(self, facing_direction, facing_direction, character_gait)
