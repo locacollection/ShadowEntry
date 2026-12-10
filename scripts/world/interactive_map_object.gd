@@ -53,12 +53,21 @@ func _apply_state() -> void:
 func _draw() -> void:
 	var bounds := Rect2(-BODY_SIZE * 0.5, BODY_SIZE)
 	var tint := Color(0.47, 0.73, 0.85) if kind == "window" else Color(0.69, 0.54, 0.35)
-	draw_rect(bounds, Color(0.10, 0.16, 0.18), true)
-	draw_rect(bounds, tint, false, 2)
+	# Keep visual state tied to the existing collision/state model.
+	draw_rect(bounds, Color("#253032"))
+	draw_rect(bounds, tint.darkened(0.28), false, 2)
 	if state == CLOSED:
-		draw_rect(bounds.grow(-3), tint)
+		draw_rect(bounds.grow(-3), tint.darkened(0.12))
+		draw_rect(bounds.grow(-5), tint.lightened(0.14), false, 1)
+		if kind == "window":
+			draw_line(Vector2(-5, -25), Vector2(5, -10), Color("#c9e0e8"), 1.5)
+			draw_line(Vector2(-6, 0), Vector2(6, 0), Color("#34484d"), 2)
+		else:
+			draw_line(Vector2(-4, -23), Vector2(-4, 23), tint.lightened(0.18), 1)
+			draw_circle(Vector2(3, 22), 2.2, Color("#e1d5b8"), true, -1, true)
 	elif state == PARTIAL:
 		draw_rect(Rect2(-5, -29, 10, 40), tint)
+		draw_rect(Rect2(-5, -29, 10, 40), tint.lightened(0.16), false, 1)
 	else:
 		draw_line(Vector2(-8, -32), Vector2(8, -32), tint, 3)
 	if locked:
