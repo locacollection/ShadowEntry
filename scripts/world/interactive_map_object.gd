@@ -67,8 +67,7 @@ func _process(_delta: float) -> void:
 	if not is_instance_valid(camera):
 		return
 	var center := to_local(camera.get_screen_center_position())
-	var focal_pixels := get_viewport_rect().size.y * 0.5 / tan(deg_to_rad(TacticalFloor.VERTICAL_FOV * 0.5))
-	var ratio := clampf(TacticalFloor.WALL_RENDER_HEIGHT * camera.zoom.y / maxf(focal_pixels, 1.0), 0.0, 0.16)
+	var ratio := TacticalFloor.perspective_height_ratio(camera.zoom.y, get_viewport_rect().size.y)
 	if center.distance_squared_to(render_camera_center) > 0.0025 or not is_equal_approx(ratio, render_height_ratio):
 		render_camera_center = center
 		render_height_ratio = ratio
@@ -104,11 +103,14 @@ func _draw_extruded_prop(bounds: Rect2, height: float, top_color: Color, face_co
 
 func _draw_integrated_prop() -> void:
 	var half_span := body_size().y * 0.5
-	var half_wall := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER * 0.5
-	var jamb := 3.5
-	var frame_color := Color("#dfd2b9")
-	var jamb_a := Rect2(-half_wall, -half_span, half_wall * 2.0, jamb)
-	var jamb_b := Rect2(-half_wall, half_span - jamb, half_wall * 2.0, jamb)
+	var half_wall := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER * 0.5 - TacticalFloor.WALL_VISUAL_INSET
+	var jamb := 2.0
+	var frame_color := Color("#d6c9b1")
+	# Small trim at the actual opening edge, aligned with the inset wall cap.
+	# Full-height solid jamb boxes used to draw on top of the wall cross section.
+	var inset := TacticalFloor.WALL_VISUAL_INSET
+	var jamb_a := Rect2(-half_wall - 0.5, -half_span - inset, half_wall * 2.0 + 1.0, inset + jamb)
+	var jamb_b := Rect2(-half_wall - 0.5, half_span - jamb, half_wall * 2.0 + 1.0, inset + jamb)
 	var start := -half_span + jamb
 	var span := half_span * 2.0 - jamb * 2.0
 	if kind == "window":
@@ -122,8 +124,12 @@ func _draw_integrated_prop() -> void:
 		_draw_extruded_prop(leaf, 0.92, Color("#b6a28a"), Color("#9d8061"), EnvironmentVisual.WOOD)
 		var handle := Vector2(3.2, start + length - 4.0)
 		draw_circle(_prop_top(handle, 0.5), 1.7, Color("#d8d4c7"))
-	_draw_extruded_prop(jamb_a, 1.0, frame_color, Color("#aaa394"))
-	_draw_extruded_prop(jamb_b, 1.0, frame_color, Color("#aaa394"))
+	# Project only the narrow top trim, not an opaque floor-to-ceiling box.
+	for bounds in [jamb_a, jamb_b]:
+		var p: Vector2 = bounds.position
+		var q: Vector2 = bounds.end
+		var trim := PackedVector2Array([_prop_top(p, 1.0), _prop_top(Vector2(q.x, p.y), 1.0), _prop_top(q, 1.0), _prop_top(Vector2(p.x, q.y), 1.0)])
+		draw_colored_polygon(trim, frame_color)
 	if locked:
 		draw_circle(_prop_top(Vector2.ZERO, 0.93), 2.6, Color("#e9b76c"))
 
