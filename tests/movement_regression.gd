@@ -1465,6 +1465,8 @@ func _run() -> void:
 	var upper_texture: Texture2D = character_visual.UPPER
 	_check(lower_texture.get_size() == Vector2(128, 128) and upper_texture.get_size() == Vector2(128, 128), "Original layered character art imports")
 	_check(absf(character_visual.visual_heading(Vector2.UP) + PI * 0.5) < 0.001 and character_visual.visual_heading(Vector2.ZERO) == 0.0, "Character art uses continuous facing angle and zero fallback")
+	_check(character_visual.DETAILED_SIZE == 84.0 and character_visual.SIZE == Vector2(48, 48), "Both character renderers use larger world-space presentation")
+	_check(character_visual.SELECTION_RADIUS > character_visual.SIZE.x * 0.5 and character_visual.GROUP_RADIUS > character_visual.SELECTION_RADIUS, "Selection markers surround enlarged fallback art")
 	var body_shape := actor.get_node("CollisionShape2D") as CollisionShape2D
 	_check((body_shape.shape as CircleShape2D).radius == 12.0 and actor.collision_layer == 2 and actor.collision_mask == 1, "Graphics upgrade retains original gameplay collision")
 	var visual_position: Vector2 = actor.global_position
