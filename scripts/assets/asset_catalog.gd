@@ -1142,6 +1142,107 @@ const ASSETS := [
   "license": "project_original",
   "review": "preview_pending"
 }
+,
+{
+  "id": "effect.ambient_dust",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "ambient_dust",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.dust_puff",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "dust_puff",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.smoke",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "smoke",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.glass_debris",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "glass_debris",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.surface_debris",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "surface_debris",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.sparks",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "sparks",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.rain",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "rain",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.fire",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "fire",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.water_splash",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "water_splash",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+},
+{
+  "id": "effect.emergency_glow",
+  "type": "procedural_effect",
+  "category": "effect",
+  "event": "emergency_glow",
+  "path": "res://scripts/assets/effect_library.gd",
+  "author": "Shadow Entry",
+  "license": "project_original",
+  "review": "preview_pending"
+}
 ]
 static func entries() -> Array:
 	return ASSETS.duplicate(true)
@@ -1202,3 +1303,7 @@ static func build_character(id: String) -> Node3D:
 static func build_animation(id: String) -> Animation:
 	var factory = load("res://scripts/assets/character_animations.gd")
 	return factory.build_clip(id)
+
+static func build_effect(id: String, quality: float = 1.0, outdoors: bool = true) -> Node3D:
+	var factory = load("res://scripts/assets/effect_library.gd")
+	return factory.build(id, quality, outdoors)
