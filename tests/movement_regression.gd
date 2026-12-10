@@ -1650,6 +1650,20 @@ func _run() -> void:
 		_check(receiver_plane.size.is_equal_approx(ground_bounds.size / world_scale.UNITS_PER_METER) and is_equal_approx(receiver.position.y, float(ground_spec["height"])), "G6.0 receiver preserves exact map footprint and height")
 		_check(receiver.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and receiver.material_override is StandardMaterial3D, "G6.0 receiver uses lit material without casting ground shadows")
 	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G6.0 ground receivers do not alter operator occlusion volumes")
+	# G6.1: lighting zones are independent of zoom and collision geometry.
+	var lighting_api = load("res://scripts/rendering/map_lighting_profile.gd")
+	var lighting_fixture := [{"bounds": Rect2(-160, -80, 160, 160)}, {"bounds": Rect2(0, -80, 160, 160)}]
+	var light_zones: Array = lighting_api.zones_for_rooms(lighting_fixture)
+	var first_layer: int = lighting_api.layer_at(Vector2(-80, 0), light_zones)
+	var second_layer: int = lighting_api.layer_at(Vector2(80, 0), light_zones)
+	_check(first_layer != second_layer and (first_layer & second_layer) == 0 and lighting_api.layer_at(Vector2(500, 500), light_zones) == lighting_api.OUTSIDE_LAYER, "G6.1 indoor zones and exterior have distinct lighting layers")
+	shared_furniture.lighting_zones = light_zones
+	var zone_lights: Node3D = shared_furniture.build_zone_lights(model_root)
+	_check(zone_lights.get_child_count() == 2 and (zone_lights.get_child(0) as OmniLight3D).light_cull_mask == first_layer and (zone_lights.get_child(1) as OmniLight3D).light_cull_mask == second_layer, "G6.1 room lights use their own layer masks")
+	for camera_height in [5.0, 20.0, 50.0, 120.0]:
+		var clip_depth: Vector2 = lighting_api.camera_depth(camera_height, 2.5)
+		_check(clip_depth.x < camera_height - 2.5 and clip_depth.y > camera_height and lighting_api.shadow_distance(camera_height) >= camera_height + 1.0, "G6.1 camera and shadow depth include scene at all tested zooms")
+	_check(lighting_api.INDOOR != lighting_api.OUTDOOR, "G6.1 separate indoor and outdoor ambient profiles")
 	shared_furniture.free()
 	model_root.free()
 	# G4.4: default map uses real openings on both floors, not the fixture.
