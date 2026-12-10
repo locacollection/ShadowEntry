@@ -9,6 +9,8 @@ const PROJECTION_NEAR := 0.1
 const WorldScale = preload("res://scripts/world/world_scale.gd")
 const MaterialCache = preload("res://scripts/rendering/shared_furniture_scene.gd")
 const OperatorMeshLibrary = preload("res://scripts/rendering/operator_mesh_library.gd")
+const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
+var imported_character: Node3D
 const CLOTH_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const ORTHO_SIZE := WorldScale.OPERATOR_ORTHO_METERS
 const CAMERA_POSITION := Vector3(0.0, 4.0, 0.28)
@@ -325,7 +327,37 @@ func build() -> void:
 		_part(upper, "PouchFlap", Vector3(-0.03, 1.003, z * 0.22), Vector3(0.125, 0.020, 0.082), dark, true)
 	for joint in leg_joints:
 		_pose_leg(joint, Vector2.ZERO, 0.0, 0.0, 0.0)
+	# Prefer the sourced skeletal mesh. Keep the original articulated model
+	# as a fallback when editor assets have not been downloaded.
+	imported_character = LicensedCharacter.attach(world)
+	if imported_character != null:
+		upper.hide()
+		lower.hide()
+		_apply_imported_materials()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _apply_imported_materials() -> void:
+	# Existing scene-depth shader is retained for each imported surface.
+	# This source rig has material factors, not photographic texture maps.
+	for node in imported_character.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		if mesh_node.mesh == null:
+			continue
+		mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var source := mesh_node.get_active_material(i) as StandardMaterial3D
+			if source == null:
+				continue
+			var original := _material(source.albedo_color)
+			var imported := original.duplicate() as ShaderMaterial
+			imported.set_shader_parameter("surface_roughness", source.roughness)
+			imported.set_shader_parameter("surface_metallic", source.metallic)
+			var hint := source.resource_name.to_lower()
+			if hint.contains("cloth") or hint.contains("fabric"):
+				imported.set_shader_parameter("weave_strength", 0.18)
+			materials["licensed_" + str(mesh_node.get_instance_id()) + "_" + str(i)] = imported
+			mesh_node.set_surface_override_material(i, imported)
 
 
 # A crop of the same conceptual overhead camera used to project wall height.
@@ -388,6 +420,12 @@ func update_pose(facing: Vector2, gait, visible_on_floor: bool, compact: float =
 	if pose == last_pose:
 		return
 	last_pose = pose
+	if is_instance_valid(imported_character):
+		imported_character.rotation.y = yaw
+		var fraction: float = gait.idle_phase / TAU if gait.mode == "idle" else gait.phase / TAU
+		LicensedCharacter.sample(imported_character, gait.mode, fraction)
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		return
 	_apply_compact_pose(compact)
 	upper.rotation.y = yaw
 	lower.rotation.y = yaw
