@@ -399,7 +399,7 @@ func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_sp
 		waiting_code = -1
 		waiting_auto = false
 		pending_waypoint_actions.clear()
-	var keep_group := route_executing and not points.is_empty() and points.back().distance_to(group_route_destination) < 0.1
+	var keep_group: bool = route_executing and not points.is_empty() and points.back().distance_to(group_route_destination) < 0.1
 	if not keep_group:
 		group_route_ids.clear()
 	if not points.is_empty():
