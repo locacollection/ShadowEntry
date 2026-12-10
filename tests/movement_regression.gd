@@ -1774,6 +1774,16 @@ func _run() -> void:
 			_check(is_equal_approx(top.end.y, apron.position.y) and top.size.x == apron.size.x, "Furniture top and apron meet without a visual gap")
 		var door = game.map_objects.get_object(StringName(str(floor_key) + ":door"))
 		var origin: Vector2 = door.global_position
+		var closed_geometry: Dictionary = door.integrated_door_geometry(0.0)
+		var open_geometry: Dictionary = door.integrated_door_geometry(1.0)
+		var partial_geometry: Dictionary = door.integrated_door_geometry(0.5)
+		var leaf: Rect2 = closed_geometry["leaf"]
+		var hinge: Vector2 = closed_geometry["hinge"]
+		_check(is_zero_approx(float(closed_geometry["angle"])) and leaf.position.y < float(closed_geometry["start"]) and leaf.end.y > float(closed_geometry["end"]), "A1.7.1 closed leaf seats into both jambs")
+		_check(is_equal_approx(float(partial_geometry["angle"]), -PI * 0.25) and is_equal_approx(float(open_geometry["angle"]), -PI), "A1.7.1 partial pose and fully folded open pose")
+		var folded_center: Vector2 = hinge + (leaf.get_center() - hinge).rotated(float(open_geometry["angle"]))
+		var wall_face: float = closed_geometry["half_wall"]
+		_check(folded_center.x - leaf.size.x * 0.5 >= wall_face and folded_center.x - leaf.size.x * 0.5 <= wall_face + 0.5, "A1.7.1 folded door rests immediately beside wall")
 		_check(door.body_size().y > game.route_validator.shape.radius * 2.0, "Integrated doorway fits the scaled swept body")
 		_check(game.map_objects.object_at(floor_key, origin, 0.0) == door and game.map_objects.object_at(floor_key, origin + Vector2(0, 55), 0.0) == null, "Rotated integrated door hit test follows its footprint")
 		var from := origin + Vector2(0, 55)
