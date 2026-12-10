@@ -1638,6 +1638,11 @@ func _run() -> void:
 			_check(measured.has_volume() and absf(measured.position.y) < 0.002, "A1.9.3 grounded asset: " + key)
 			if key == "BED":
 				_check(absf(measured.size.x - 1.6) < 0.002 and absf(measured.size.z - 2.1) < 0.002 and absf(measured.size.y - 0.83) < 0.002, "A1.9.3 bed fits gameplay footprint")
+				for child in generated_model.find_children("*","MeshInstance3D",true,false):
+					var bed_part := child as MeshInstance3D
+					var bed_mat := bed_part.get_active_material(0) as StandardMaterial3D
+					if bed_mat != null:
+						_check(bed_mat.albedo_color.r < 0.85 and float(bed_mat.get_meta("generated_ambient_scale",1.0)) < 0.5, "A1.9.4 generated bed highlights and ambient correction")
 		generated_mount.free()
 	# A1.1 source skeleton and all directional clips must resolve in CI.
 	var licensed_character = load("res://scripts/assets/licensed_character.gd")

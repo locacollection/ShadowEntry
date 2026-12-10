@@ -3,7 +3,7 @@ extends RefCounted
 # Semantic IDs below are based on inspection of the embedded color textures.
 const ROOT := "res://assets/environment/generated/"
 const PROFILES := {
-	"BED": {"file":"SE-BED-001.glb","yaw":152.0,"height":0.83,"metal":0.0,"rough":0.88},
+	"BED": {"file":"SE-BED-001.glb","yaw":152.0,"height":0.83,"metal":0.0,"rough":0.88,"albedo":Color(0.79,0.79,0.79),"ambient_scale":0.35},
 	"STOVE": {"file":"SE-WARDROBE-001.glb","yaw":164.0,"height":0.90,"metal":0.45,"rough":0.38},
 	"DOOR": {"file":"SE-CABINET-001.glb","yaw":0.0,"height":2.05,"metal":0.0,"rough":0.72},
 	"COUNTER": {"file":"SE-COUNTER-001.glb","yaw":159.0,"height":1.08,"metal":0.0,"rough":0.68}
@@ -82,6 +82,10 @@ static func attach(parent: Node3D, key: String, footprint: Vector2 = Vector2.ZER
 			var material := original.duplicate() as StandardMaterial3D
 			material.metallic = float(profile["metal"])
 			material.roughness = float(profile["rough"])
+			# The generator bakes some lighting into the color atlas. Reduce
+			# imported highlight intensity, without changing shared room lights.
+			material.albedo_color *= Color(profile.get("albedo",Color.WHITE))
+			material.set_meta("generated_ambient_scale",float(profile.get("ambient_scale",1.0)))
 			part.set_surface_override_material(surface,material)
 	wrapper.set_meta("source_file",path)
 	wrapper.set_meta("semantic_id",key)
