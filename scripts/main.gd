@@ -1593,7 +1593,7 @@ func _reconcile_pending_group_links() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		plans[member.name] = {"points": state.points, "commands": state.commands, "floor_id": state.floor_id}
-		if member.waiting_code >= 8 and member.can_preserve_group_wait(state.points):
+		if member.waiting_code >= 8 and member.can_preserve_group_wait(state.points, state.commands, state.cancel_active_on_resume):
 			var code := member.waiting_code
 			var record := shared_route_graph.get_segment(code)
 			if not record.is_empty() and record["floor_id"] == state.floor_id and record["members"].has(member.name):
@@ -1705,8 +1705,9 @@ func _on_pause_pressed() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		if not is_paused and state.dirty and not state.points.is_empty():
-			member.assign_route(_compiled_member_route(member), state.commands)
+			member.assign_route(_compiled_member_route(member), state.commands, false, state.cancel_active_on_resume)
 			state.dirty = false
+			state.cancel_active_on_resume = false
 		member.set_execution_paused(is_paused)
 	if not is_paused:
 		_prune_live_group_segments()
@@ -1757,7 +1758,7 @@ func _record_plan_history() -> void:
 	var snapshot: Dictionary = {}
 	for member in operator_roster:
 		var state = operator_plans[member.name]
-		snapshot[member.name] = {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty}
+		snapshot[member.name] = {"points": state.points.duplicate(), "commands": state.commands.duplicate(true), "dirty": state.dirty, "cancel_active": state.cancel_active_on_resume}
 	snapshot[&"__shared_segments"] = shared_route_graph.snapshot()
 	plan_history.append(snapshot)
 	if plan_history.size() > HISTORY_LIMIT:
@@ -1775,13 +1776,14 @@ func _undo_plan() -> void:
 	for member in operator_roster:
 		var state = operator_plans[member.name]
 		var old: Dictionary = snapshot[member.name]
-		if state.points == old["points"] and state.commands == old["commands"]:
+		if state.points == old["points"] and state.commands == old["commands"] and state.cancel_active_on_resume == old.get("cancel_active", false):
 			continue
 		var restored: Array[Vector2] = old["points"].duplicate()
 		# A cleared plan must stop the old executor on the next Play.
 		if restored.is_empty():
 			restored.append(member.global_position)
 		state.capture(restored, old["commands"], true)
+		state.cancel_active_on_resume = old.get("cancel_active", false)
 		member.set_planned_route(restored)
 	_reload_selected_plan()
 	_reconcile_pending_group_links()
@@ -1802,6 +1804,7 @@ func _reset_plans() -> void:
 		var state = operator_plans[member.name]
 		var stopped: Array[Vector2] = [member.global_position]
 		state.capture(stopped, {}, true)
+		state.cancel_active_on_resume = true
 		member.set_planned_route(stopped)
 	_reload_selected_plan()
 	_reconcile_pending_group_links()
@@ -1875,10 +1878,16 @@ func _gate_hud_state(code: int) -> Dictionary:
 		var state = operator_plans[member.name]
 		if is_paused and state.dirty:
 			# Display the pending edit instead of an executor that will be replaced.
+			var preserved := member.can_preserve_active_action(state.points, state.commands, state.cancel_active_on_resume)
+			var planned_gate := false
 			for action in state.commands.values():
 				if ActionSchema.contains_gate(action, code):
-					assigned += 1
+					planned_gate = true
 					break
+			if planned_gate or (preserved and member.has_active_queue_gate(code)):
+				assigned += 1
+				if preserved and member.waiting_code == code:
+					waiting += 1
 		elif member.has_pending_gate(code):
 			assigned += 1
 			if member.waiting_code == code:

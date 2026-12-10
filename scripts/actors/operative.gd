@@ -307,6 +307,8 @@ func _finish_stationary_action() -> void:
 	else:
 		facing_mode = "follow_movement"
 		look_arrived = false
+		look_hold_total = 0.0
+		look_hold_remaining = 0.0
 	if waiting_code < 0 and not _is_stationary_look() and route_executing and route_index >= active_route.size():
 		_complete_route()
 
@@ -408,27 +410,51 @@ func set_planned_route(points: Array[Vector2]) -> void:
 	queue_redraw()
 
 
-func can_preserve_group_wait(points: Array[Vector2]) -> bool:
-	return waiting_code >= 8 and GroupRouteLinks.same_polyline(_remaining_points(), points)
+func can_preserve_active_action(points: Array[Vector2], commands: Dictionary = {}, cancel_active: bool = false) -> bool:
+	# An explicit current-position command replaces the consumed action.
+	return not cancel_active and not commands.has(0) and (waiting_code >= 0 or _is_stationary_look()) and GroupRouteLinks.same_polyline(_remaining_points(), points)
 
 
-func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false) -> void:
+func can_preserve_group_wait(points: Array[Vector2], commands: Dictionary = {}, cancel_active: bool = false) -> bool:
+	return waiting_code >= 8 and can_preserve_active_action(points, commands, cancel_active)
+
+
+func has_active_queue_gate(code: int) -> bool:
+	if waiting_code == code:
+		return true
+	for action in pending_waypoint_actions:
+		if ActionSchema.contains_gate(action, code):
+			return true
+	return false
+
+
+func _cancel_finite_action() -> void:
+	waiting_code = -1
+	waiting_auto = false
+	pending_waypoint_actions.clear()
+	if _is_stationary_look():
+		facing_mode = "follow_movement"
+		look_hold_remaining = 0.0
+		look_hold_total = 0.0
+		look_arrived = false
+		moving_look_remaining = 0.0
+
+
+func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false, cancel_active: bool = false) -> void:
 	_clear_spacing_stall()
 	# A matching endpoint is not proof that a replanned route remains shared.
 	# Preserve already-consumed joins only for an unchanged remaining path.
 	var retained: Array[int] = []
-	if route_executing and GroupRouteLinks.same_polyline(_remaining_points(), points):
+	if not cancel_active and route_executing and GroupRouteLinks.same_polyline(_remaining_points(), points):
 		for code in group_route_ids:
 			if not has_pending_gate(code):
 				retained.append(code)
-	var keep_wait := can_preserve_group_wait(points)
-	if keep_wait:
-		if not retained.has(waiting_code):
+	var keep_action := can_preserve_active_action(points, commands, cancel_active)
+	if keep_action:
+		if waiting_code >= 8 and not retained.has(waiting_code):
 			retained.append(waiting_code)
-	elif waiting_code >= 0:
-		waiting_code = -1
-		waiting_auto = false
-		pending_waypoint_actions.clear()
+	else:
+		_cancel_finite_action()
 	group_route_ids = retained
 	if not points.is_empty():
 		group_route_destination = points.back()
@@ -442,9 +468,12 @@ func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_sp
 		velocity = Vector2.ZERO
 	slice_sweep_remaining = 0.0
 	route_index = 1
-	route_executing = active_route.size() > 1 or keep_wait
-	if not keep_wait:
+	route_executing = active_route.size() > 1 or keep_action
+	if not keep_action:
 		_activate_waypoint(0)
+	# A finite command at the current position still needs a completion
+	# event, even if the plan contains no movement segment.
+	route_executing = route_executing or waiting_code >= 0 or _is_stationary_look()
 	queue_redraw()
 
 
