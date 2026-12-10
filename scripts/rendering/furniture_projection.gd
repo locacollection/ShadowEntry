@@ -92,7 +92,7 @@ func build() -> void:
 	mount.scale = fit_scale(bounds, target_size)
 	var material := StandardMaterial3D.new()
 	material.albedo_texture = WOOD
-	material.albedo_color = Color("#d3c1a7")
+	material.albedo_color = Color("#887762")
 	material.roughness = 0.82
 	material.uv1_triplanar = true
 	material.uv1_scale = Vector3(2.0, 2.0, 2.0)
@@ -124,12 +124,12 @@ func build() -> void:
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#d5d9db")
-	environment.ambient_light_energy = 0.65
+	environment.ambient_light_energy = 0.48
 	camera.environment = environment
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-55, -35, 0)
 	light.light_color = Color("#fff0db")
-	light.light_energy = 1.0
+	light.light_energy = 1.15
 	light.shadow_enabled = false
 	world.add_child(light)
 	RenderingServer.frame_post_draw.connect(_on_rendered, CONNECT_ONE_SHOT)
