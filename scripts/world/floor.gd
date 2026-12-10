@@ -290,6 +290,20 @@ func _build_wall_visual_cache() -> void:
 	wall_visual_cache = {"base": base, "shadows": shadows, "hatch": hatch, "outlines": outlines}
 
 
+# Exact rectangles from the joined visual footprint, not the larger collision
+# shapes. The actor compositor uses the same geometry as the rendered walls.
+func wall_occlusion_rects() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	if wall_visual_cache.is_empty():
+		return result
+	var base: Dictionary = wall_visual_cache["base"]
+	for bounds in base["strips"]:
+		var rect: Rect2 = bounds
+		rect.position = to_global(rect.position)
+		result.append(rect)
+	return result
+
+
 func _draw_joined_wall_shadows() -> void:
 	if wall_visual_cache.is_empty():
 		_build_wall_visual_cache()
