@@ -1635,6 +1635,21 @@ func _run() -> void:
 		full_height = maxf(full_height, wall_bounds.end.y)
 	_check(opening_clear and is_equal_approx(full_height, 112.0 / world_scale.UNITS_PER_METER), "G5.9 walls preserve openings and exact cutaway height")
 	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G5.9 wall volumes are not duplicated into furniture occlusion")
+	# G6.0: real ground receivers use the gameplay plane without new collisions.
+	var ground_fixture := [
+		{"id": "Foundation", "bounds": Rect2(-160, -120, 320, 240), "material": "concrete", "tint": Color.WHITE, "repeat": 256.0, "height": -0.008},
+		{"id": "Room", "bounds": Rect2(-120, -80, 240, 160), "material": "wood", "tint": Color.WHITE, "repeat": 200.0, "height": 0.0},
+		{"id": "Rug", "bounds": Rect2(-40, -30, 80, 60), "material": "carpet", "tint": Color.WHITE, "repeat": 180.0, "height": 0.009}
+	]
+	var shared_ground: Node3D = shared_furniture.build_ground_geometry(model_root, ground_fixture)
+	_check(shared_furniture.ground_in_scene and shared_ground.get_child_count() == ground_fixture.size(), "G6.0 ground surfaces share 3D world with walls and furniture")
+	for ground_spec in ground_fixture:
+		var receiver := shared_ground.get_node(String(ground_spec["id"])) as MeshInstance3D
+		var receiver_plane := receiver.mesh as PlaneMesh
+		var ground_bounds: Rect2 = ground_spec["bounds"]
+		_check(receiver_plane.size.is_equal_approx(ground_bounds.size / world_scale.UNITS_PER_METER) and is_equal_approx(receiver.position.y, float(ground_spec["height"])), "G6.0 receiver preserves exact map footprint and height")
+		_check(receiver.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and receiver.material_override is StandardMaterial3D, "G6.0 receiver uses lit material without casting ground shadows")
+	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G6.0 ground receivers do not alter operator occlusion volumes")
 	shared_furniture.free()
 	model_root.free()
 	# G4.4: default map uses real openings on both floors, not the fixture.

@@ -11,6 +11,10 @@ const TEXTILE: Texture2D = preload("res://assets/environment/licensed/book_patte
 const TEXTILE_NORMAL: Texture2D = preload("res://assets/environment/licensed/cotton_jersey_nor_gl_1k.jpg")
 const TEXTILE_ROUGH: Texture2D = preload("res://assets/environment/licensed/book_pattern_rough_1k.jpg")
 const PLASTER: Texture2D = preload("res://assets/environment/licensed/grey_plaster_03_diff_1k.jpg")
+const FLOOR_WOOD: Texture2D = preload("res://assets/environment/licensed/wood_floor_worn.jpg")
+const FLOOR_TILE: Texture2D = preload("res://assets/environment/licensed/floor_tiles_06.jpg")
+const FLOOR_CONCRETE: Texture2D = preload("res://assets/environment/licensed/concrete_floor.jpg")
+const FLOOR_CARPET: Texture2D = preload("res://assets/environment/licensed/dirty_carpet_diff_1k.jpg")
 const NEAR := 0.1
 const MAX_TARGET := Vector2(1920, 1200)
 const SUPERSAMPLE := 1.25
@@ -28,6 +32,7 @@ var materials: Dictionary = {}
 var depth_boxes: Array[AABB] = []
 var ground_shadows: Array[PackedVector2Array] = []
 var walls_in_scene := false
+var ground_in_scene := false
 const WALL_CAP_CODE := """
 shader_type spatial;
 render_mode diffuse_burley;
@@ -46,7 +51,7 @@ void fragment() {
 """
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 
-func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0) -> void:
+func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = []) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
 		return
 	viewport = SubViewport.new()
@@ -87,6 +92,8 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0)
 	build_geometry(world, specs)
 	if not wall_base.is_empty():
 		build_wall_geometry(world, wall_base, wall_height)
+	if not ground_specs.is_empty():
+		build_ground_geometry(world, ground_specs)
 
 
 # This also runs in headless geometry tests, without creating a viewport.
@@ -163,6 +170,46 @@ func _wall_piece(parent: Node3D, center: Vector3, size: Vector3, material: Mater
 	parent.add_child(node)
 	return node
 
+
+# Ground is real mesh geometry in the same world as the light and props.
+# Surface heights are visual-only; the ground-plane gameplay transform stays
+# at y=0. A small separation prevents coplanar depth fighting.
+func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
+	var mount := Node3D.new()
+	mount.name = "SharedGround"
+	parent.add_child(mount)
+	var textures := {"concrete": FLOOR_CONCRETE, "wood": FLOOR_WOOD, "tile": FLOOR_TILE, "carpet": FLOOR_CARPET}
+	var ground_materials: Dictionary = {}
+	for spec in specs:
+		var bounds: Rect2 = spec["bounds"]
+		if not bounds.has_area():
+			continue
+		var kind: String = spec["material"]
+		var tint: Color = spec["tint"]
+		var repeat_metres: float = float(spec["repeat"]) / Scale.UNITS_PER_METER
+		var key := kind + str(tint) + str(repeat_metres)
+		if not ground_materials.has(key):
+			var material := _material(tint, 0.96 if kind != "tile" else 0.78)
+			if textures.has(kind):
+				material.albedo_texture = mipmapped(textures[kind])
+				material.uv1_triplanar = true
+				material.uv1_world_triplanar = true
+				material.uv1_scale = Vector3.ONE / maxf(repeat_metres, 0.01)
+				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			ground_materials[key] = material
+		var center := bounds.get_center() / Scale.UNITS_PER_METER
+		var plane := PlaneMesh.new()
+		plane.size = bounds.size / Scale.UNITS_PER_METER
+		var surface := MeshInstance3D.new()
+		surface.name = String(spec["id"])
+		surface.mesh = plane
+		surface.material_override = ground_materials[key]
+		surface.position = Vector3(center.x, float(spec["height"]), center.y)
+		# Ground must receive shadow but never cast a shadow onto itself.
+		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mount.add_child(surface)
+	ground_in_scene = mount.get_child_count() > 0
+	return mount
 
 func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wall_height: float, height_ratio: float) -> bool:
 	if not is_instance_valid(camera) or screen_rect.size.x <= 0.0 or screen_rect.size.y <= 0.0:
