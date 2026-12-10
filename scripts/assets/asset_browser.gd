@@ -1,6 +1,9 @@
 extends CanvasLayer
 # A0.9: isolated developer asset browser. Only the selected asset is instantiated.
 const Catalog = preload("res://scripts/assets/asset_catalog.gd")
+const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
+const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
+const PROBE_POSES := ["idle","walk","walk_b","strafe_l","strafe_r"]
 const FURNITURE = {"sofa":Vector2(0.95,2.15),"table":Vector2(1.45,0.85),"chair":Vector2(0.5,0.5),"bed":Vector2(1.55,2.05),"cabinet":Vector2(1.0,0.45),"counter":Vector2(1.65,0.65)}
 var entries: Array
 var visible_entries: Array = []
@@ -9,6 +12,11 @@ var search_field: LineEdit
 var listing: ItemList
 var details: Label
 var viewport_container: SubViewportContainer
+var preview_viewport: SubViewport
+var probe_pose: OptionButton
+var probe_button: Button
+var probe_result: Label
+var preview_serial := 0
 var texture_preview: TextureRect
 var stage: Node3D
 var camera: Camera3D
@@ -29,7 +37,8 @@ func _ready() -> void:
 	was_paused = get_tree().paused
 	get_tree().paused = true
 	entries = Catalog.entries()
-	entries.append({"id":"licensed.operator_bamen","type":"procedural_model","category":"licensed_character","event":"operator_bamen","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"preview_pending","path":"res://scripts/assets/licensed_character.gd"})
+	entries.append({"id":"licensed.operator_bamen.native","type":"skeletal_model","category":"licensed_character","event":"native_material","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: original materials","path":"res://scripts/assets/licensed_character.gd"})
+	entries.append({"id":"licensed.operator_bamen.depth_shader","type":"skeletal_model","category":"licensed_character","event":"depth_shader","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: gameplay shader, no occluders","path":"res://scripts/assets/licensed_character.gd"})
 	var backdrop := PanelContainer.new()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,6 +102,7 @@ func _ready() -> void:
 	viewport_container.stretch = true
 	viewport_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var viewport := SubViewport.new()
+	preview_viewport = viewport
 	viewport.own_world_3d = true
 	viewport.size = Vector2i(640,360)
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
@@ -131,6 +141,26 @@ func _ready() -> void:
 	_button(actions,"ZOOM +",_change_zoom.bind(0.8))
 	_button(actions,"ZOOM -",_change_zoom.bind(1.25))
 	_button(actions,"REPLAY / PLAY",_replay)
+	var diagnostics := HBoxContainer.new()
+	right.add_child(diagnostics)
+	probe_pose = OptionButton.new()
+	for mode in PROBE_POSES:
+		probe_pose.add_item(mode)
+	probe_pose.custom_minimum_size = Vector2(120,44)
+	diagnostics.add_child(probe_pose)
+	probe_pose.item_selected.connect(_probe_select_pose)
+	probe_button = Button.new()
+	probe_button.text = "CHECK DRAW"
+	probe_button.custom_minimum_size.y = 44
+	diagnostics.add_child(probe_button)
+	probe_button.pressed.connect(_check_draw)
+	probe_result = Label.new()
+	probe_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	probe_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	diagnostics.add_child(probe_result)
+	probe_pose.hide()
+	probe_button.hide()
+	probe_result.hide()
 	audio = AudioStreamPlayer.new()
 	add_child(audio)
 	category.item_selected.connect(func(_index: int): _filter())
@@ -167,6 +197,13 @@ func _filter() -> void:
 		details.text = "No matching assets."
 
 func _clear_preview() -> void:
+	preview_serial += 1
+	probe_pose.hide()
+	probe_button.hide()
+	probe_button.disabled = false
+	probe_result.hide()
+	probe_result.text = ""
+	preview_viewport.transparent_bg = false
 	audio.stop()
 	audio.stream = null
 	texture_preview.texture = null
@@ -206,14 +243,25 @@ func _select(index: int) -> void:
 		"licensed_character":
 			stage.add_child(Node3D.new())
 			var mount := stage.get_child(stage.get_child_count() - 1) as Node3D
-			var api = preload("res://scripts/assets/licensed_character.gd")
-			var model: Node3D = api.attach(mount)
-			stage.remove_child(mount)
+			var model: Node3D = LicensedCharacter.attach(mount)
 			if model != null:
 				current = mount
-				details.text += "\n" + api.CREDIT + "\n" + api.SOURCE
+				if asset_id == "depth_shader":
+					# Reuse the exact gameplay surface override, but without map depth.
+					var shader_probe = CharacterRig.new()
+					mount.add_child(shader_probe)
+					shader_probe.imported_character = model
+					shader_probe._apply_imported_materials()
+				details.text += "\n" + LicensedCharacter.CREDIT + "\n" + LicensedCharacter.SOURCE
+				probe_pose.select(0)
+				probe_pose.show()
+				probe_button.show()
+				probe_result.show()
+				probe_result.text = "Select pose, then check draw."
 			else:
 				mount.free()
+			if current != null:
+				stage.remove_child(current)
 		"character": current = Catalog.build_character(asset_id)
 		"animation": current = Catalog.build_character("civilian_casual")
 		"effect": current = Catalog.build_effect(asset_id)
@@ -246,7 +294,10 @@ func _select(index: int) -> void:
 	details.text += "\nApprox. mesh bounds: %.2f × %.2f × %.2f m" % [bounds.size.x,bounds.size.y,bounds.size.z] if group != "effect" else "\nEffect preview; outdoors enabled."
 	zoom = 1.0
 	_update_camera()
-	_replay()
+	if group == "licensed_character":
+		_probe_select_pose(0)
+	else:
+		_replay()
 
 func _mesh_bounds(node: Node3D) -> AABB:
 	var bounds := AABB()
@@ -271,13 +322,13 @@ func _replay() -> void:
 		var effects = load("res://scripts/assets/effect_library.gd")
 		effects.set_emitting(current,true)
 	elif group == "licensed_character":
-		var api = preload("res://scripts/assets/licensed_character.gd")
-		var player: AnimationPlayer = api.animation_player(current)
+		var player: AnimationPlayer = LicensedCharacter.animation_player(current)
 		if player != null:
-			var clip: StringName = api.clip_for(player,"walk")
+			var clip: StringName = LicensedCharacter.clip_for(player,PROBE_POSES[probe_pose.selected])
 			player.speed_scale = 1.0
 			player.stop()
 			player.play(clip)
+			probe_result.text = "Playing selected clip."
 	elif group in ["character","animation"]:
 		var player := current.get_node_or_null("PreviewAnimations") as AnimationPlayer
 		if player != null:
@@ -285,6 +336,56 @@ func _replay() -> void:
 			if player.has_animation(clip):
 				player.stop()
 				player.play(clip)
+
+# A fixed sampled pose makes the two material variants comparable.
+func _probe_select_pose(index: int) -> void:
+	if not is_instance_valid(current) or String(selected.get("category","")) != "licensed_character":
+		return
+	if index < 0 or index >= PROBE_POSES.size():
+		return
+	var player := LicensedCharacter.animation_player(current)
+	if player != null:
+		player.speed_scale = 0.0
+		LicensedCharacter.sample(current,PROBE_POSES[index],0.35)
+		probe_result.text = "Frozen pose: " + PROBE_POSES[index]
+
+# Explicit GPU readback, never on the gameplay frame loop.
+# Transparent background makes nonzero alpha a direct visibility signal.
+func _check_draw() -> void:
+	if not is_instance_valid(current) or String(selected.get("category","")) != "licensed_character":
+		return
+	var serial := preview_serial
+	_probe_select_pose(probe_pose.selected)
+	probe_button.disabled = true
+	preview_viewport.transparent_bg = true
+	probe_result.text = "Checking rendered pixels..."
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree() or serial != preview_serial:
+		return
+	var image := preview_viewport.get_texture().get_image()
+	preview_viewport.transparent_bg = false
+	probe_button.disabled = false
+	if image == null or image.is_empty():
+		probe_result.text = "GPU readback unavailable."
+		return
+	var w := image.get_width()
+	var h := image.get_height()
+	if image.get_pixel(0,0).a > 0.1 or image.get_pixel(w-1,0).a > 0.1 or image.get_pixel(0,h-1).a > 0.1 or image.get_pixel(w-1,h-1).a > 0.1:
+		probe_result.text = "Inconclusive: background or frame edges are opaque. Zoom out and retry."
+		return
+	var hits := 0
+	var samples := 0
+	for y in range(0,h,2):
+		for x in range(0,w,2):
+			samples += 1
+			if image.get_pixel(x,y).a > 0.1:
+				hits += 1
+	var percent := 100.0 * float(hits) / float(maxi(samples,1))
+	if hits == 0:
+		probe_result.text = "NOT VISIBLE: no model pixels."
+	else:
+		probe_result.text = "VISIBLE: %.2f%% of sampled frame." % percent
 
 func _rotate() -> void:
 	yaw = fposmod(yaw + 45.0,360.0)
