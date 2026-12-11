@@ -1,0 +1,75 @@
+{
+  "id": "SE-AUDIO-01",
+  "status": "provisional",
+  "sample_rate_hz": 48000,
+  "buses": {
+    "Master": {
+      "parent": null
+    },
+    "Music": {
+      "parent": "Master"
+    },
+    "Ambience": {
+      "parent": "Master"
+    },
+    "Effects": {
+      "parent": "Master"
+    },
+    "Interface": {
+      "parent": "Master"
+    },
+    "Voice": {
+      "parent": "Master"
+    }
+  },
+  "categories": {
+    "footstep": {
+      "bus": "Effects",
+      "spatial": true,
+      "channels": 1,
+      "variants_min": 3
+    },
+    "interaction": {
+      "bus": "Effects",
+      "spatial": true,
+      "channels": 1,
+      "variants_min": 1
+    },
+    "ambience": {
+      "bus": "Ambience",
+      "spatial": false,
+      "channels": 2,
+      "variants_min": 1
+    },
+    "interface": {
+      "bus": "Interface",
+      "spatial": false,
+      "channels": 1,
+      "variants_min": 1
+    },
+    "music": {
+      "bus": "Music",
+      "spatial": false,
+      "channels": 2,
+      "variants_min": 1
+    },
+    "voice": {
+      "bus": "Voice",
+      "spatial": true,
+      "channels": 1,
+      "variants_min": 1
+    }
+  },
+  "surface_events": {
+    "wood": "footstep.wood",
+    "tile": "footstep.tile",
+    "concrete": "footstep.concrete"
+  },
+  "encoding": {
+    "codec": "libvorbis",
+    "quality": 5,
+    "peak_dbfs": -3,
+    "max_seconds": 120
+  },
+  "approval": "manual source, listening, mix and device review"
+}

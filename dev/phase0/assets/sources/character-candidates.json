@@ -1,0 +1,27 @@
+{
+  "status": "discovered-not-acquired",
+  "candidates": [
+    {
+      "id": "quaternius-base",
+      "provider": "Quaternius",
+      "title": "Universal Base Characters",
+      "source": "https://quaternius.com/packs/universalbasecharacters.html",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "download_page": "https://quaternius.itch.io/universal-base-characters",
+      "tier": "free standard only",
+      "approval": false
+    },
+    {
+      "id": "quaternius-motion",
+      "provider": "Quaternius",
+      "title": "Universal Animation Library",
+      "source": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "download_page": "https://quaternius.itch.io/universal-animation-library",
+      "tier": "free standard only",
+      "approval": false
+    }
+  ]
+}

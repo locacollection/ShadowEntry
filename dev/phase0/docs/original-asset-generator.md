@@ -1,0 +1,4 @@
+# Independent asset generation
+DK2 private research may inform broad style, scale and usability targets; no DK2 meshes, textures, rigs or audio are inputs to this generator. Small modifications do not remove third-party rights.
+The first independently authored preset is a manufactured desk, with two dimensions/finish configurations, bevels, weighted normals, separate metal/wood/rubber PBR materials, a triangle budget, coarse collision metadata and provenance hashes. It is a technical candidate rather than a photorealistic asset. No automatic approval. CI validates each GLB and generates separate orthographic previews. Seeds reproduce material parameters, not a guarantee of byte-identical GLB across Blender versions.
+Remaining: licensed realistic PBR texture sets with UV scale validation, expanded independent geometry presets, LOD and collision validation, scene comparison and device profiling. Do not label this as a completed graphics library.

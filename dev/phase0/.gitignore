@@ -1,0 +1,13 @@
+/.work/
+/raw/
+/staging/
+/artifacts/
+**/.godot/
+**/__pycache__/
+**/node_modules/
+*.apk
+*.aab
+*.keystore
+*.jks
+.env
+.env.*

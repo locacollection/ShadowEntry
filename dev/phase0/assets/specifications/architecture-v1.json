@@ -1,0 +1,23 @@
+{
+  "id": "SE-ARCH-01",
+  "style": "SE-INTERIOR-01",
+  "units": "meters",
+  "wall_height": 2.7,
+  "wall_thickness": 0.15,
+  "floor_thickness": 0.12,
+  "door": {
+    "module_width": 1.5,
+    "opening_width": 0.9,
+    "opening_height": 2.1,
+    "frame_width": 0.045,
+    "leaf_thickness": 0.045,
+    "clearance": 0.006
+  },
+  "window": {
+    "module_width": 2,
+    "opening_width": 1.2,
+    "sill_height": 0.9,
+    "opening_height": 1.2,
+    "frame_width": 0.045
+  }
+}
