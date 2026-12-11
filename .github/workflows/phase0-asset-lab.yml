@@ -299,6 +299,15 @@ jobs:
           NODE_PATH="$PWD/.work/node_modules" node tools/validate-glb.cjs .work/bedroom-candidates/character/soldier.glb artifacts/bedroom/character-validation.json
           .work/blender-4.5.3-linux-x64/blender --background --python-exit-code 1 --python tools/bedroom_benchmark.py -- assets/specifications/bedroom-benchmark-v1.json .work/bedroom-candidates artifacts/pbr "$GITHUB_WORKSPACE" artifacts/bedroom
           python3 -c 'import json,pathlib; p=pathlib.Path("artifacts/bedroom"); r=json.loads((p/"review.json").read_text()); assert len(r["models"])==5 and not r["approval"] and not r["device_reviewed"]; assert all((p/(name+".png")).stat().st_size>0 for name in ("top","oblique","detail"))'
+      - name: Blender production review of DEV 255 bedroom
+        run: |
+          set -euo pipefail
+          dest=artifacts/bedroom-v2
+          .work/blender-4.5.3-linux-x64/blender --background --python-exit-code 1 --python tools/bedroom_benchmark.py -- assets/specifications/bedroom-benchmark-v2.json .work/bedroom-candidates artifacts/pbr "$GITHUB_WORKSPACE" "$dest"
+          for slot in bed cabinet nightstand clock; do
+            NODE_PATH="$PWD/.work/node_modules" node tools/validate-glb.cjs "$dest/models/$slot.glb" "$dest/models/$slot-validation.json"
+          done
+          python3 -c 'import json,pathlib,hashlib; p=pathlib.Path("artifacts/bedroom-v2"); r=json.loads((p/"review.json").read_text()); assert not r["approval"] and not r["device_reviewed"]; assert len(r["exports"])==4; assert all(hashlib.sha256((p/e["file"]).read_bytes()).hexdigest()==e["sha256"] for e in r["exports"]); assert all((p/name).stat().st_size>0 for name in ("top.png","oblique.png","detail.png","bedroom-review.blend"))'
       - name: Record evidence
         run: |
           { git rev-parse HEAD; python3 --version; node --version; ffmpeg -version; .work/blender-4.5.3-linux-x64/blender --version; } > artifacts/tool-versions.txt
