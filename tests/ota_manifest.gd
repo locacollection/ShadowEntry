@@ -10,6 +10,12 @@ func _initialize() -> void:
 		not updater._valid_meta({"abi": 1, "engine": "4.7.2", "run": 12, "commit": "../", "sha256": "b".repeat(64)}, 10),
 		not updater._valid_pack(valid, 10)
 	]
+	# Graphics pack regression: 142,762,515-byte artifact was rejected by the old 100 MiB limit.
+	checks.append(updater._artifact_size_allowed(142762515))
+	checks.append(updater._artifact_size_allowed(256 * 1024 * 1024))
+	checks.append(not updater._artifact_size_allowed(256 * 1024 * 1024 + 1))
+	checks.append(not updater._artifact_size_allowed(0))
+	checks.append(not updater._artifact_size_allowed(-1))
 	# Isolated dummy value, never a real GitHub credential.
 	var path := "user://shadow_entry_token_regression_%d.txt" % Time.get_ticks_usec()
 	var dummy := "test-only-token"
