@@ -287,6 +287,18 @@ jobs:
           if grep -E 'SCRIPT ERROR|ERROR:' artifacts/licensed-playback/godot.log; then exit 1; fi
           .work/blender-4.5.3-linux-x64/blender --background --python-exit-code 1 --python tools/review_licensed_deformation.py -- "$OUTPUT" artifacts/licensed-playback/deformation
           python3 -c 'import json,pathlib; p=pathlib.Path("artifacts/licensed-playback"); a=json.loads((p/"playback.json").read_text()); b=json.loads((p/"deformation/deformation-report.json").read_text()); assert len(a["clips"])==len(b["clips"])==5 and not a["failures"] and not a["approval"] and not b["approval"]; assert len(list((p/"deformation").glob("*.png")))==11'
+      - name: Assemble and render original game bedroom art benchmark
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bedroom
+          python3 tools/stage_bedroom.py assets/specifications/bedroom-benchmark-v1.json .work/bedroom-candidates artifacts/bedroom "$GITHUB_WORKSPACE"
+          for slot in bed cabinet nightstand clock; do
+            root="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root"])' ".work/bedroom-candidates/$slot/bundle.json")"
+            NODE_PATH="$PWD/.work/node_modules" node tools/validate-gltf.cjs ".work/bedroom-candidates/$slot/$root" "artifacts/bedroom/$slot-validation.json"
+          done
+          NODE_PATH="$PWD/.work/node_modules" node tools/validate-glb.cjs .work/bedroom-candidates/character/soldier.glb artifacts/bedroom/character-validation.json
+          .work/blender-4.5.3-linux-x64/blender --background --python-exit-code 1 --python tools/bedroom_benchmark.py -- assets/specifications/bedroom-benchmark-v1.json .work/bedroom-candidates artifacts/pbr "$GITHUB_WORKSPACE" artifacts/bedroom
+          python3 -c 'import json,pathlib; p=pathlib.Path("artifacts/bedroom"); r=json.loads((p/"review.json").read_text()); assert len(r["models"])==5 and not r["approval"] and not r["device_reviewed"]; assert all((p/(name+".png")).stat().st_size>0 for name in ("top","oblique","detail"))'
       - name: Record evidence
         run: |
           { git rev-parse HEAD; python3 --version; node --version; ffmpeg -version; .work/blender-4.5.3-linux-x64/blender --version; } > artifacts/tool-versions.txt
