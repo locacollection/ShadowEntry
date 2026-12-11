@@ -42,6 +42,7 @@ var ground_in_scene := false
 var opening_models: Dictionary = {}
 var opening_materials: Dictionary = {}
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
+const ContactAmbient = preload("res://scripts/rendering/contact_ambient.gd")
 
 func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = [], outdoor_specs: Array = []) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
@@ -98,7 +99,43 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 		build_ground_geometry(world, ground_specs)
 	build_outdoor_geometry(world, outdoor_specs)
 	build_zone_lights(world)
+	build_contact_ambient(world, wall_base, specs, ground_specs)
 
+
+# One static room-space contact layer. Ground and actual furniture still use
+# the existing directional shadows and per-room lights. No gameplay nodes.
+func build_contact_ambient(parent: Node3D, wall_base: Dictionary, props: Array, ground_specs: Array) -> void:
+	var extent := Rect2()
+	for spec in ground_specs:
+		if String(spec["id"]).begins_with("Room"):
+			var rect: Rect2 = spec["bounds"]
+			extent = extent.merge(rect) if extent.has_area() else rect
+	if not extent.has_area():
+		return
+	var footprints: Array[Rect2] = []
+	for strip in wall_base.get("strips", []):
+		var rect: Rect2 = strip
+		footprints.append(rect)
+	for spec in props:
+		var rect: Rect2 = spec["bounds"]
+		footprints.append(rect)
+	var image := ContactAmbient.mask(extent, footprints, Vector2i(ContactAmbient.WIDTH, ContactAmbient.HEIGHT), ContactAmbient.RANGE_METRES * Scale.UNITS_PER_METER)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	material.albedo_texture = ImageTexture.create_from_image(image)
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	var plane := PlaneMesh.new()
+	plane.size = extent.size / Scale.UNITS_PER_METER
+	var receiver := MeshInstance3D.new()
+	receiver.name = "InteriorContactAmbient"
+	receiver.mesh = plane
+	receiver.material_override = material
+	receiver.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var center := extent.get_center() / Scale.UNITS_PER_METER
+	receiver.position = Vector3(center.x, 0.013, center.y)
+	parent.add_child(receiver)
 
 # Decorative exterior art has independent mounts and no indoor depth proxies.
 # Only place solid-looking scenery outside the current playable rectangle.
@@ -412,6 +449,8 @@ func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 				_apply_surface_maps(material, "interior_wood", 0.32)
 			elif kind == "tile":
 				_apply_surface_maps(material, "interior_tile", 0.40)
+			elif kind == "carpet":
+				_apply_surface_maps(material, "interior_carpet", 0.23)
 			ground_materials[key] = material
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		var plane := PlaneMesh.new()
@@ -580,8 +619,8 @@ func _build_materials() -> void:
 		"fabric": _fabric(Color("#52635e"), 3.0),
 		"cushion": _fabric(Color("#697972"), 3.0),
 		"seam": _material(Color("#434d48")),
-		"linen": _fabric(Color("#d4d0c2"), 3.5),
-		"blanket": _fabric(Color("#647c88"), 2.2),
+		"linen": _fabric(Color("#b7b4a7"), 3.5),
+		"blanket": _fabric(Color("#68736d"), 2.2),
 		"metal": _material(Color("#777b77"), 0.48),
 		"ceramic": _material(Color("#9a9a88"), 0.60),
 		"cup": _material(Color("#41665e"), 0.56),
@@ -593,7 +632,7 @@ func _build_materials() -> void:
 		"plant": _material(Color("#596c42"), 0.94),
 		"soil": _material(Color("#4b382a"), 1.0),
 		"terracotta": _material(Color("#96654e"), 0.87),
-		"fold": _fabric(Color("#82939a"), 2.2),
+		"fold": _fabric(Color("#8b9384"), 2.2),
 		"screen": _material(Color("#20272b"), 0.40)
 	}
 	materials["metal"].metallic = 0.65
@@ -677,6 +716,42 @@ func _legs(parent: Node3D, width: float, depth: float, height: float, material: 
 		for z in [-1.0, 1.0]:
 			_box(parent, Vector3(float(x) * (width * 0.5 - thickness), height * 0.5, float(z) * (depth * 0.5 - thickness)), Vector3(thickness, height, thickness), material, 0.008)
 
+# Authored bedding surface, with restrained fabric drape and stitched edge.
+# A single mesh replaces the flat blanket slab, bounded by the old footprint.
+func _bedspread(parent: Node3D, width: float, depth: float) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := 20
+	var rows := 26
+	var points := PackedVector3Array()
+	var uv := PackedVector2Array()
+	for j in range(rows + 1):
+		var v := float(j) / float(rows)
+		for i in range(cols + 1):
+			var u := float(i) / float(cols)
+			var side := absf(u - 0.5) * 2.0
+			var drop := 0.068 * pow(side, 10.0) + 0.045 * pow(v, 14.0)
+			var fold := 0.012 * sin(u * TAU * 3.0 + v * 1.8) * sin(v * PI) + 0.006 * sin(v * TAU * 2.0 + u * 2.4)
+			points.append(Vector3((u - 0.5) * (width - 0.035), 0.62 + fold - drop, (-0.12 + v * 0.60) * depth))
+			uv.append(Vector2(u, v))
+	for j in range(rows):
+		for i in range(cols):
+			var a := j * (cols + 1) + i
+			var b := a + 1
+			var c := a + cols + 1
+			var d := c + 1
+			for index in [a, b, d, a, d, c]:
+				st.set_uv(uv[index])
+				st.add_vertex(points[index])
+	st.index()
+	st.generate_normals()
+	var node := MeshInstance3D.new()
+	node.name = "DrapedBedspread"
+	node.mesh = st.commit()
+	node.material_override = materials["blanket"]
+	parent.add_child(node)
+	return node
+
 func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2, include_hob: bool = true) -> void:
 	var w := footprint.x
 	var d := footprint.y
@@ -721,10 +796,8 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2, i
 			_box(parent, Vector3(0, 0.48, -d * 0.5 + 0.055), Vector3(w, 0.70, 0.11), "darkwood", 0.025)
 			for x in [-0.24, 0.24]:
 				_box(parent, Vector3(w * float(x), 0.60, -d * 0.28), Vector3(w * 0.41, 0.12, 0.38), "linen", 0.055)
-			_box(parent, Vector3(0, 0.565, d * 0.16), Vector3(w - 0.09, 0.055, d * 0.63), "blanket", 0.018)
-			_box(parent, Vector3(0, 0.601, -d * 0.12), Vector3(w - 0.10, 0.035, 0.18), "fold", 0.016)
-			for seam in [-0.29, 0.29]:
-				_box(parent, Vector3(w * float(seam), 0.594, d * 0.21), Vector3(0.009, 0.008, d * 0.49), "fold", 0.003)
+			_bedspread(parent, w, d)
+			_box(parent, Vector3(0, 0.615, -d * 0.12), Vector3(w - 0.13, 0.038, 0.16), "fold", 0.018)
 		"cabinet":
 			var front := -1.0 if id == "Cabinet" else 1.0
 			_legs(parent, w, d, 0.09, "darkwood")
