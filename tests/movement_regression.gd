@@ -1730,13 +1730,13 @@ func _run() -> void:
 	room_trial_renderer.build_geometry(room_trial_root, room_trial_specs)
 	_check(room_trial_specs.size() == 3, "A1.13 coordinated bedroom furniture set")
 	for spec in room_trial_specs:
-		var prop := room_trial_root.get_node(String(spec["id"])) as Node3D
+		var trial_prop := room_trial_root.get_node(String(spec["id"])) as Node3D
 		var resource_path: String = licensed_api.path_for(String(spec["kind"]), String(spec["id"]))
 		if ResourceLoader.exists(resource_path):
-			var imported := prop.get_node_or_null("LicensedVisual") as Node3D
+			var imported := trial_prop.get_node_or_null("LicensedVisual") as Node3D
 			_check(imported != null and imported.has_meta("room_trial") and imported.scale.is_equal_approx(Vector3.ONE), "A1.13 verified native room model: " + String(spec["id"]))
 			if imported != null:
-				var fit_bounds: AABB = licensed_api._bounds(imported, prop)
+				var fit_bounds: AABB = licensed_api._bounds(imported, trial_prop)
 				var footprint: Rect2 = spec["bounds"]
 				_check(absf(fit_bounds.position.y) < 0.005 and fit_bounds.size.x <= footprint.size.x / 80.0 + 0.005 and fit_bounds.size.z <= footprint.size.y / 80.0 + 0.005, "A1.13 native model grounded inside collision footprint")
 		else:
