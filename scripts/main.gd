@@ -204,6 +204,11 @@ func _spawn_initial_operative() -> void:
 		var points := BuildingPlanData.deployment_points(mission_context["building"], "ground")
 		first = InteriorLayout.find_clear_spawn(points[0], false, clearance)
 		second = InteriorLayout.find_clear_spawn(points[1], false, clearance, [first])
+		if EnvironmentMode.selected != EnvironmentMode.CLASSIC:
+			var preview_points := EnvironmentMode.preview_spawns(clearance, EnvironmentMode.selected)
+			assert(preview_points.size() == 2, "Blender room requires two clear deployment points")
+			first = preview_points[0]
+			second = preview_points[1]
 		# A broken layout must not silently place an operator inside a solid.
 		assert(first.is_finite() and second.is_finite(), "Interior requires two clear operator spawns")
 	operative = _spawn_member("Alpha01", first, true)
