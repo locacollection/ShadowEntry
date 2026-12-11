@@ -42,8 +42,21 @@ def block(name,loc,dim,material,uv=None):
 block("Floor",(0,0,-0.06),(w,d,0.12),floor,material_record)
 uv={"tile_width_m":2,"tile_height_m":2}
 for x,name in [(-w/2-t/2,"West"),(w/2+t/2,"East")]:
-    block(name,(x,0,h/2),(t,d,h),wall,uv)
-    block(name+" baseboard",(math.copysign(w/2-0.015,x),0,0.06),(0.03,d,0.12),trim)
+    opening=room.get("east_door") if name=="East" else None
+    runs=[(-d/2,d/2)]
+    if opening:
+        a=opening["y"]-opening["width"]/2;b=opening["y"]+opening["width"]/2
+        runs=[(-d/2,a),(b,d/2)]
+        block("Connecting door review proxy",(x,(a+b)/2,h/2),(0.05,b-a,h),wood)
+    for i,(a,b) in enumerate(runs):
+        block(name+str(i),(x,(a+b)/2,h/2),(t,b-a,h),wall,uv)
+        block(name+" baseboard"+str(i),(math.copysign(w/2-0.015,x),(a+b)/2,0.06),(0.03,b-a,0.12),trim)
+if "rug" in room:
+    rug=room["rug"]; rugmat=mat("Licensed carpet",(.35,.35,.35),.96)
+    texture=rugmat.node_tree.nodes.new("ShaderNodeTexImage")
+    texture.image=bpy.data.images.load(str(game_root/"assets/environment/licensed/dirty_carpet_diff_1k.jpg"),check_existing=True)
+    rugmat.node_tree.links.new(texture.outputs["Color"],rugmat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"])
+    block("Bedroom rug",(*rug["center"],.008),(*rug["size"],.016),rugmat,{"tile_width_m":1,"tile_height_m":1})
 def split_wall(name,y,opening):
     x,gap=opening["x"],opening["width"]
     left,right=x-gap/2,x+gap/2
@@ -61,7 +74,7 @@ block("Window sill",(x,d/2+t/2,sill/2),(gap,t,sill),wall,uv)
 block("Window ledge",(x,d/2+t/2,sill+0.025),(gap+0.08,t+0.08,0.05),trim)
 block("Window pane (opaque review proxy)",(x,d/2+t/2,(h+sill)/2),(gap-0.14,0.025,h-sill),glass)
 block("Window mullion",(x,d/2+t/2,(h+sill)/2),(0.045,0.07,h-sill),trim)
-records=[];placed={}
+records=[];placed={};exports=[]
 
 def bounds(objects):
     deps=bpy.context.evaluated_depsgraph_get()
@@ -84,6 +97,20 @@ def load_model(name,path,center,yaw=0,z=0,character=False):
     objects=set(scene.objects)-before
     roots=[o for o in objects if o.parent not in objects]
     if not roots:raise ValueError("empty model "+name)
+    if spec.get("export_candidates") and not character:
+        # Export actual artist geometry and textures from Blender before room yaw/translation.
+        # Keep the original orientation and native scale; never export the review room as a prop.
+        folder=out/"models";folder.mkdir(exist_ok=True)
+        dest=folder/(name+".glb")
+        material_audit=[]
+        for material in sorted({m for o in objects if o.type=="MESH" for m in o.data.materials if m},key=lambda m:m.name):
+            for node in material.node_tree.nodes if material.use_nodes else []:
+                if node.type!="BSDF_PRINCIPLED":continue
+                material_audit.append({"name":material.name,"inputs":{k:{"linked":node.inputs[k].is_linked,"value":float(node.inputs[k].default_value)} for k in ("Metallic","Roughness","Specular IOR Level")}})
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objects:o.select_set(True)
+        bpy.ops.export_scene.gltf(filepath=str(dest),export_format="GLB",use_selection=True)
+        exports.append({"id":name,"file":"models/"+dest.name,"sha256":hashlib.sha256(dest.read_bytes()).hexdigest(),"source_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"materials":material_audit,"approval":False})
     pose="native import rest state"
     rig_actions=[]
     if character:
@@ -184,7 +211,7 @@ def area(name,location,target,power,size,color):
     o.data.energy=power;o.data.size=size;o.data.color=color
     o.rotation_euler=(Vector(target)-o.location).to_track_quat("-Z","Y").to_euler()
 area("Bedroom key",(0,-0.3,3),(0,0,0),spec["lighting"]["area_energy"],spec["lighting"]["area_size"],(1,0.91,0.81))
-area("Window daylight",(0.125,2.5,2.3),(0,0,0.3),180,1.5,(0.77,0.86,1))
+area("Window daylight",(0.125,2.5,2.3),(0,0,0.3),spec["lighting"].get("window_energy",180),spec["lighting"].get("window_size",1.5),(0.77,0.86,1))
 bpy.ops.object.camera_add();cam=bpy.context.object;cam.data.type="ORTHO";scene.camera=cam
 for v in spec["views"]:
     target=Vector((0,0,0.5))
@@ -193,5 +220,10 @@ for v in spec["views"]:
     cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
     cam.data.ortho_scale=v["scale"];scene.render.filepath=str(out/(v["name"]+".png"));bpy.ops.render.render(write_still=True)
 report={"schema":1,"spec":spec["id"],"source_layout":spec["source"],"floor":material_record,"wall_texture_sha256":hashlib.sha256(plaster.read_bytes()).hexdigest(),"models":records,"overlaps":overlaps,"approval":False,"visual_reviewed":False,"device_reviewed":False,"limitations":["Offline Blender render, not Godot output","Cutaway door and window materials are authored proxies","Bed/cabinet footprint mismatches reported, not resolved","Character calibrated to original game 1.80m rest height; rejected poses are recorded; not final police art","No live game changes"]}
+if spec.get("export_candidates"):
+    report["exports"]=exports
+    report["limitations"]=["Offline Blender scene with current furniture footprints and revised lighting; not pixel-identical Godot output","Original artist material maps retained; exports are unapproved candidates","Architectural opening and rug materials are review proxies","Character rest-pose fallback is diagnostic only","No live game changes"]
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=str(out/"bedroom-review.blend"))
 (out/"review.json").write_text(json.dumps(report,indent=2))
 print("BEDROOM_REVIEW_RENDERED",len(records),"overlaps",overlaps)
