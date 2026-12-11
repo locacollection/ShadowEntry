@@ -29,7 +29,9 @@ ASSETS = {
     "alarm_clock": "alarm_clock_01",
     "tea_set": "tea_set_01",
 }
-TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass"}
+TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass",
+           "interior_wood": "wood_floor", "interior_tile": "floor_tiles_06",
+           "interior_plaster": "grey_plaster_03"}
 AGENT = "ShadowEntry-AssetBuild/1.5"
 MAX_FILE = 64 * 1024 * 1024
 
@@ -47,6 +49,9 @@ def request(url):
 def fetch(record):
     data = request(record["url"])
     expected = record.get("md5")
+    size = record.get("size")
+    if isinstance(size, int) and len(data) != size:
+        raise ValueError("Asset size mismatch: " + record["url"])
     if expected and hashlib.md5(data).hexdigest().lower() != expected.lower():
         raise ValueError("Asset hash mismatch: " + record["url"])
     return data
@@ -87,6 +92,8 @@ def download_terrain(directory):
             record = next((normalized[name.casefold()].get("1k", {}).get("jpg") for name in api_names if isinstance(normalized.get(name.casefold()), dict) and normalized[name.casefold()].get("1k", {}).get("jpg")), None)
             if not isinstance(record, dict) or "url" not in record:
                 raise ValueError(f"{asset_id}: missing 1k JPG {channel}; available API labels: {sorted(files)}")
+            if not isinstance(record.get("size"), int) or not record.get("md5"):
+                raise ValueError(f"{asset_id}: missing provider size/hash for {channel}")
             data = fetch(record)
             (directory / f"{key}_{channel}.jpg").write_bytes(data)
             records.append({"id": key, "channel": channel, "source": "https://polyhaven.com/a/" + asset_id, "license": "CC0-1.0", "sha256": hashlib.sha256(data).hexdigest()})

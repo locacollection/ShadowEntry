@@ -117,7 +117,7 @@ func ground_surface_specs() -> Array:
 	for index in range(InteriorLayout.ROOM_SPECS.size()):
 		var room: Dictionary = InteriorLayout.ROOM_SPECS[index]
 		var tiled: bool = room["material"] == "tile"
-		specs.append({"id": "Room" + str(index), "bounds": room["bounds"], "material": room["material"], "tint": Color("#b7c5c5") if tiled else Color("#b7b4af"), "repeat": 200.0, "height": 0.0})
+		specs.append({"id": "Room" + str(index), "bounds": room["bounds"], "material": room["material"], "tint": Color("#d2d0c8") if tiled else Color("#b3b9bb"), "repeat": 160.0 if tiled else 136.0, "height": 0.0})
 	var rugs := [
 		{"bounds": Rect2(-408, 49, 246, 180), "tint": Color("#798a7e")},
 		{"bounds": Rect2(177, 119, 211, 91), "tint": Color("#a28e80")}
@@ -237,7 +237,7 @@ func _draw_connected_rooms() -> void:
 	for spec in InteriorLayout.ROOM_SPECS:
 		var bounds: Rect2 = spec["bounds"]
 		var tiled: bool = spec["material"] == "tile"
-		EnvironmentVisual.draw_surface(self, bounds, EnvironmentVisual.TILE if tiled else EnvironmentVisual.WOOD, Color("#b7c5c5") if tiled else Color("#c0b6a6"), 200.0)
+		EnvironmentVisual.draw_surface(self, bounds, EnvironmentVisual.TILE if tiled else EnvironmentVisual.WOOD, Color("#d2d0c8") if tiled else Color("#b3b9bb"), 160.0 if tiled else 136.0)
 		EnvironmentVisual.draw_room_light(self, bounds, Color(0.86, 0.94, 1.0, 0.09) if tiled else Color(1.0, 0.9, 0.75, 0.085))
 	EnvironmentVisual.draw_rug(self, Rect2(-408, 49, 246, 180), Color("#596960"))
 	EnvironmentVisual.draw_rug(self, Rect2(177, 119, 211, 91), Color("#77635b"))

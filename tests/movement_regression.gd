@@ -1691,6 +1691,12 @@ func _run() -> void:
 		full_height = maxf(full_height, wall_bounds.end.y)
 	_check(opening_clear and is_equal_approx(full_height, 112.0 / world_scale.UNITS_PER_METER), "G5.9 walls preserve openings and exact cutaway height")
 	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G5.9 wall volumes are not duplicated into furniture occlusion")
+	var cap_part := shared_walls.get_child(1) as MeshInstance3D
+	_check(cap_part.material_override is ShaderMaterial and (cap_part.material_override as ShaderMaterial).shader != null, "A1.11 architectural cut section uses shared world-space markings")
+	var rim_fixture := [{"strips": [Rect2(-80,-8,160,16)], "edges": [[Vector2(-80,-8), Vector2(80,-8), Vector2.UP]]}]
+	var rim_wall: Node3D = shared_furniture.build_wall_geometry(model_root, rim_fixture[0], 112.0)
+	var rim := rim_wall.get_node_or_null("CutawayRim") as MeshInstance3D
+	_check(rim != null and rim.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and rim.mesh.get_surface_count() == 1, "A1.11 perimeter marking uses one non-shadow-casting mesh")
 	# G6.0: real ground receivers use the gameplay plane without new collisions.
 	var ground_fixture := [
 		{"id": "Foundation", "bounds": Rect2(-160, -120, 320, 240), "material": "concrete", "tint": Color.WHITE, "repeat": 256.0, "height": -0.008},
@@ -1706,6 +1712,13 @@ func _run() -> void:
 		_check(receiver_plane.size.is_equal_approx(ground_bounds.size / world_scale.UNITS_PER_METER) and is_equal_approx(receiver.position.y, float(ground_spec["height"])), "G6.0 receiver preserves exact map footprint and height")
 		_check(receiver.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and receiver.material_override is StandardMaterial3D, "G6.0 receiver uses lit material without casting ground shadows")
 	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G6.0 ground receivers do not alter operator occlusion volumes")
+	if ResourceLoader.exists("res://assets/environment/realistic/terrain/interior_wood_diff.jpg"):
+		var wood_receiver := shared_ground.get_node("Room") as MeshInstance3D
+		var wood_material := wood_receiver.material_override as StandardMaterial3D
+		_check(wood_material.normal_enabled and wood_material.normal_texture != null and wood_material.roughness_texture != null, "A1.11 scanned wood uses matched PBR channels")
+		var plaster_part := shared_walls.get_child(0) as MeshInstance3D
+		var plaster_material := plaster_part.material_override as StandardMaterial3D
+		_check(plaster_material.normal_enabled and plaster_material.roughness_texture != null, "A1.11 scanned plaster uses matched PBR channels")
 	# G6.1: lighting zones are independent of zoom and collision geometry.
 	var lighting_api = load("res://scripts/rendering/map_lighting_profile.gd")
 	var lighting_fixture := [{"bounds": Rect2(-160, -80, 160, 160)}, {"bounds": Rect2(0, -80, 160, 160)}]
