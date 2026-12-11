@@ -89,7 +89,9 @@
       -0.35
     ],
     "yaw": 0,
-    "role": "scale and appearance candidate only; not approved police operator"
+    "role": "scale and appearance candidate only; not approved police operator",
+    "target_height_m": 1.8,
+    "scale_reference": "scripts/assets/licensed_character.gd HEIGHT=1.80; uniform rest-height normalization; furniture stays native scale"
   },
   "views": [
     {

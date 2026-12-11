@@ -72,7 +72,7 @@ def bounds(objects):
         e=o.evaluated_get(deps);mesh=e.to_mesh()
         try:
             mesh.calc_loop_triangles();triangles+=len(mesh.loop_triangles)
-            pts.extend(e.matrix_world@Vector(c) for c in e.bound_box)
+            pts.extend(e.matrix_world@v.co for v in mesh.vertices)
         finally:e.to_mesh_clear()
     if not pts or not all(math.isfinite(v) for p in pts for v in p):raise ValueError("invalid mesh bounds")
     lo=Vector(tuple(min(p[i] for p in pts) for i in range(3)))
@@ -85,18 +85,19 @@ def load_model(name,path,center,yaw=0,z=0,character=False):
     roots=[o for o in objects if o.parent not in objects]
     if not roots:raise ValueError("empty model "+name)
     pose="native import rest state"
+    rig_actions=[]
     if character:
         for o in objects:
-            if o.type!="ARMATURE" or not o.animation_data:continue
+            if o.type!="ARMATURE":continue
             ad=o.animation_data
-            candidates=[(strip.action,strip.action_slot) for track in ad.nla_tracks for strip in track.strips if strip.action and (strip.action.name.startswith("ready_idle") or track.name.startswith("ready_idle"))]
-            for track in ad.nla_tracks:track.mute=True
-            if candidates:
-                action,slot=sorted(candidates,key=lambda pair:pair[0].name)[0]
-                ad.action=action
-                if slot:ad.action_slot=slot
-                scene.frame_set(int(action.frame_range[0]))
-                pose=action.name
+            if ad:
+                candidates=[(strip.action,strip.action_slot) for track in ad.nla_tracks for strip in track.strips if strip.action and (strip.action.name.startswith("ready_idle") or track.name.startswith("ready_idle"))]
+                for track in ad.nla_tracks:track.mute=True
+                ad.action=None
+                if candidates:
+                    action,slot=sorted(candidates,key=lambda pair:pair[0].name)[0]
+                    rig_actions.append((o,action,slot))
+            for bone in o.pose.bones:bone.matrix_basis.identity()
     bpy.context.view_layer.update()
     pivot=bpy.data.objects.new(name,None);scene.collection.objects.link(pivot)
     for o in roots:
@@ -104,14 +105,49 @@ def load_model(name,path,center,yaw=0,z=0,character=False):
     pivot.rotation_euler.z=math.radians(yaw)
     bpy.context.view_layer.update()
     lo,hi,tris=bounds(objects)
-    size=hi-lo
-    if min(size)<=0:raise ValueError("invalid dimensions "+name)
-    if character and not 1.2<=size.z<=2.4:raise ValueError("implausible character height "+str(size.z))
-    if max(size)>4.0:raise ValueError("implausible model extent "+name)
+    native_size=hi-lo
+    if min(native_size)<=0:raise ValueError("invalid dimensions "+name)
+    factor=1.0
+    rejected_pose=None
+    if character:
+        # The original game's LicensedCharacter.attach uses a uniform 1.80m
+        # normalization before sampling idle. Do not fit individual posed axes.
+        target=float(spec["character"]["target_height_m"])
+        if not 0.5<=native_size.z<=4.0 or max(native_size)>5.0:
+            raise ValueError("implausible source rest dimensions "+str(native_size))
+        factor=target/native_size.z
+        pivot.scale=(factor,factor,factor)
+        bpy.context.view_layer.update()
+        rest_lo,rest_hi,_=bounds(objects)
+        if abs((rest_hi-rest_lo).z-target)>0.02:
+            raise ValueError("rest normalization failed")
+        for rig,action,slot in rig_actions:
+            rig.animation_data.action=action
+            if slot:rig.animation_data.action_slot=slot
+            scene.frame_set(int(action.frame_range[0]))
+            pose=action.name
+        bpy.context.view_layer.update()
+        lo,hi,tris=bounds(objects)
+        size=hi-lo
+        # If the animation has an incompatible scale or deformation, expose the
+        # failure and render the calibrated rest mesh only, never resize the pose.
+        if not 1.2<=size.z<=2.1 or max(size)>2.6:
+            rejected_pose={"name":pose,"size_m":list(size),"reason":"posed dimensions outside calibrated human bounds"}
+            for o in objects:
+                if o.type!="ARMATURE":continue
+                if o.animation_data:o.animation_data.action=None
+                for bone in o.pose.bones:bone.matrix_basis.identity()
+            pose="calibrated rest pose; animation rejected"
+            bpy.context.view_layer.update()
+            lo,hi,tris=bounds(objects)
+        if not 1.2<=(hi-lo).z<=2.1 or max(hi-lo)>2.6:
+            raise ValueError("calibrated character bounds invalid "+str(hi-lo))
+    elif max(native_size)>4.0:
+        raise ValueError("implausible model extent "+name)
     pivot.location=Vector((center[0]-(lo.x+hi.x)/2,center[1]-(lo.y+hi.y)/2,z-lo.z))
     bpy.context.view_layer.update()
     lo,hi,tris=bounds(objects)
-    row={"id":name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"size_m":list(hi-lo),"bounds_min_m":list(lo),"bounds_max_m":list(hi),"triangles":tris,"native_scale_preserved":True,"pose":pose}
+    row={"id":name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"source_rest_size_m":list(native_size),"size_m":list(hi-lo),"bounds_min_m":list(lo),"bounds_max_m":list(hi),"triangles":tris,"native_scale_preserved":factor==1.0,"uniform_scale_factor":factor,"pose":pose,"rejected_pose":rejected_pose}
     records.append(row);placed[name]=(lo,hi)
     return row
 
@@ -156,6 +192,6 @@ for v in spec["views"]:
     cam.location=target+Vector(v["direction"]).normalized()*12
     cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
     cam.data.ortho_scale=v["scale"];scene.render.filepath=str(out/(v["name"]+".png"));bpy.ops.render.render(write_still=True)
-report={"schema":1,"spec":spec["id"],"source_layout":spec["source"],"floor":material_record,"wall_texture_sha256":hashlib.sha256(plaster.read_bytes()).hexdigest(),"models":records,"overlaps":overlaps,"approval":False,"visual_reviewed":False,"device_reviewed":False,"limitations":["Offline Blender render, not Godot output","Cutaway door and window materials are authored proxies","Bed/cabinet footprint mismatches reported, not resolved","Character is existing licensed soldier candidate, not final police art","No live game changes"]}
+report={"schema":1,"spec":spec["id"],"source_layout":spec["source"],"floor":material_record,"wall_texture_sha256":hashlib.sha256(plaster.read_bytes()).hexdigest(),"models":records,"overlaps":overlaps,"approval":False,"visual_reviewed":False,"device_reviewed":False,"limitations":["Offline Blender render, not Godot output","Cutaway door and window materials are authored proxies","Bed/cabinet footprint mismatches reported, not resolved","Character calibrated to original game 1.80m rest height; rejected poses are recorded; not final police art","No live game changes"]}
 (out/"review.json").write_text(json.dumps(report,indent=2))
 print("BEDROOM_REVIEW_RENDERED",len(records),"overlaps",overlaps)
