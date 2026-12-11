@@ -1796,6 +1796,22 @@ func _run() -> void:
 		var clip_depth: Vector2 = lighting_api.camera_depth(camera_height, 2.5)
 		_check(clip_depth.x < camera_height - 2.5 and clip_depth.y > camera_height and lighting_api.shadow_distance(camera_height) >= camera_height + 1.0, "G6.1 camera and shadow depth include scene at all tested zooms")
 	_check(lighting_api.INDOOR != lighting_api.OUTDOOR, "G6.1 separate indoor and outdoor ambient profiles")
+	var preview_art_api = load("res://scripts/rendering/preview_art_profile.gd")
+	var preview_lights: Array = preview_art_api.zones(light_zones)
+	_check(preview_lights[0]["layer"] == light_zones[0]["layer"] and preview_lights[0]["energy"] < light_zones[0]["energy"], "A1.19 preview lighting retains room masks with balanced energy")
+	_check(preview_lights[0]["height"] != light_zones[0]["height"], "A1.19 preview lighting does not mutate Classic source")
+	var finish_renderer = shared_furniture_api.new()
+	finish_renderer.preview_art = true
+	finish_renderer.lighting_zones = preview_lights
+	var finish_base := StandardMaterial3D.new()
+	var finish_edges := [[Vector2(-140,-60),Vector2(-20,-60),Vector2.DOWN],[Vector2(-140,-60),Vector2(-20,-60),Vector2.UP],[Vector2(400,400),Vector2(500,400),Vector2.DOWN]]
+	var finish_mount: Node3D = finish_renderer._build_room_wall_finishes(model_root,finish_edges,1.375,finish_base)
+	_check(finish_mount.get_child_count() == 4, "A1.19 room finishes exclude exterior edges and create paired panel and trim")
+	for finish_part in finish_mount.get_children():
+		_check(finish_part is MeshInstance3D and finish_part.layers == first_layer and finish_part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "A1.19 wall finish is room-lit render-only geometry")
+	_check(finish_renderer.depth_boxes.is_empty(), "A1.19 wall finishes do not modify existing prop occlusion")
+	finish_mount.free()
+	finish_renderer.free()
 	shared_furniture.free()
 	model_root.free()
 	# A0.3 asset-only modules must stay independent of runtime collisions.

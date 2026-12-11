@@ -63,6 +63,7 @@ func _ready() -> void:
 	_build_wall_visual_cache()
 	if not legacy_test_layout and DisplayServer.get_name() != "headless":
 		furniture_scene = SharedFurnitureScene.new()
+		furniture_scene.preview_art = environment_variant != EnvironmentMode.CLASSIC
 		add_child(furniture_scene)
 		furniture_scene.projection_ready.connect(_on_shared_scene_ready)
 		furniture_scene.build(furniture_specs(), wall_visual_cache["base"], WALL_RENDER_HEIGHT, ground_surface_specs(), LightingProfile.zones_for_rooms(InteriorLayout.ROOM_SPECS), outdoor_art_specs())

@@ -5,6 +5,8 @@ signal projection_ready
 
 const Scale = preload("res://scripts/world/world_scale.gd")
 const LightingProfile = preload("res://scripts/rendering/map_lighting_profile.gd")
+const PreviewArt = preload("res://scripts/rendering/preview_art_profile.gd")
+var preview_art := false
 const WOOD: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_diff_1k.jpg")
 const WOOD_NORMAL: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_nor_gl_1k.jpg")
 const WOOD_ROUGH: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_rough_1k.jpg")
@@ -61,23 +63,23 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 	world.add_child(camera)
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.current = true
-	lighting_zones = zones
+	lighting_zones = PreviewArt.zones(zones) if preview_art else zones
 	tallest_scene_point = maxf(2.5, wall_height / Scale.UNITS_PER_METER)
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#e1e4e7")
-	environment.ambient_light_energy = LightingProfile.COMMON_AMBIENT + 0.08
+	environment.ambient_light_energy = PreviewArt.AMBIENT if preview_art else LightingProfile.COMMON_AMBIENT + 0.08
 	camera.environment = environment
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = LightingProfile.SUN["rotation"]
 	sun.light_color = LightingProfile.SUN["color"]
-	sun.light_energy = LightingProfile.SUN["energy"] * 0.88
+	sun.light_energy = PreviewArt.SUN_ENERGY if preview_art else float(LightingProfile.SUN["energy"]) * 0.88
 	# Retain the reference sun direction and lift the darkest shadows.
 	# Compatibility does not support physical PCSS directional penumbras.
-	sun.shadow_opacity = 0.78
-	sun.shadow_blur = 1.4
+	sun.shadow_opacity = PreviewArt.SHADOW_OPACITY if preview_art else 0.78
+	sun.shadow_blur = PreviewArt.SHADOW_BLUR if preview_art else 1.4
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 100.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -89,7 +91,7 @@ func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0,
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-65, 145, 0)
 	fill.light_color = Color("#c4d4df")
-	fill.light_energy = 0.18
+	fill.light_energy = PreviewArt.FILL_ENERGY if preview_art else 0.18
 	fill.light_specular = 0.0
 	world.add_child(fill)
 	build_geometry(world, specs)
@@ -307,7 +309,10 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 	# painted concrete surface. Its world-space pattern stays aligned at joins.
 	var cap_material := ShaderMaterial.new()
 	cap_material.shader = WALL_SECTION_SHADER
-	var trim := _material(Color("#bcb6a9"), 0.88)
+	if preview_art:
+		cap_material.set_shader_parameter("section_color", PreviewArt.WALL_TOP)
+		cap_material.set_shader_parameter("mark_color", PreviewArt.WALL_MARK)
+	var trim := _material(PreviewArt.SKIRT if preview_art else Color("#bcb6a9"), 0.88)
 	var height := height_units / Scale.UNITS_PER_METER
 	# Visual cut surface only; full wall height and ground footprint are unchanged.
 	var cap_thickness := minf(0.025, height * 0.1)
@@ -318,6 +323,8 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 		_wall_piece(mount, Vector3(center.x, (height - cap_thickness) * 0.5, center.y), Vector3(size.x, height - cap_thickness, size.y), plaster)
 		_wall_piece(mount, Vector3(center.x, height - cap_thickness * 0.5, center.y), Vector3(size.x, cap_thickness, size.y), cap_material)
 	_build_cutaway_rim(mount, base["edges"], height)
+	if preview_art:
+		_build_room_wall_finishes(mount, base["edges"], height - cap_thickness, plaster)
 	for edge in base["edges"]:
 		var a: Vector2 = edge[0]
 		var b: Vector2 = edge[1]
@@ -328,6 +335,44 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 		var size := Vector3(length if horizontal else 0.016, 0.12, 0.016 if horizontal else length)
 		_wall_piece(mount, Vector3(center.x, 0.06, center.y), size, trim)
 	walls_in_scene = not base["strips"].is_empty()
+	return mount
+
+# Interior faces receive their own room light instead of being lit as exterior.
+# Thin render-only panels track existing edge segments, preserving apertures.
+func _build_room_wall_finishes(parent: Node3D, edges: Array, height: float, base: StandardMaterial3D) -> Node3D:
+	var mount := Node3D.new()
+	mount.name = "RoomWallFinishes"
+	parent.add_child(mount)
+	var finishes: Dictionary = {}
+	var rails: Dictionary = {}
+	for edge in edges:
+		var a: Vector2 = edge[0]
+		var b: Vector2 = edge[1]
+		var normal: Vector2 = edge[2]
+		var sample := (a + b) * 0.5 + normal * 12.0
+		var layer := LightingProfile.layer_at(sample, lighting_zones)
+		if layer == LightingProfile.OUTSIDE_LAYER:
+			continue
+		var length := a.distance_to(b) / Scale.UNITS_PER_METER
+		if length < 0.035:
+			continue
+		if not finishes.has(layer):
+			var paint := base.duplicate() as StandardMaterial3D
+			paint.albedo_color = PreviewArt.wall_tint(layer)
+			finishes[layer] = paint
+			rails[layer] = _material(PreviewArt.SKIRT, 0.84)
+		var center := (a + b) * 0.5 / Scale.UNITS_PER_METER + normal * 0.0015
+		var horizontal := absf(normal.y) > 0.5
+		var panel_size := Vector3(length, height, 0.002) if horizontal else Vector3(0.002, height, length)
+		var panel := _wall_piece(mount, Vector3(center.x, height * 0.5, center.y), panel_size, finishes[layer])
+		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_apply_zone(panel, layer)
+		# Narrow painted top molding on the existing skirting, no collision.
+		var rail_center := center + normal * 0.010
+		var rail_size := Vector3(length, 0.024, 0.018) if horizontal else Vector3(0.018, 0.024, length)
+		var rail := _wall_piece(mount, Vector3(rail_center.x, 0.129, rail_center.y), rail_size, rails[layer])
+		rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_apply_zone(rail, layer)
 	return mount
 
 # One batched, thin perimeter highlight inside the existing wall union.
@@ -355,7 +400,7 @@ func _build_cutaway_rim(parent: Node3D, edges: Array, height: float) -> void:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_color = Color("#d8cdb7")
+	material.albedo_color = PreviewArt.WALL_RIM if preview_art else Color("#d8cdb7")
 	rim.material_override = material
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(rim)
@@ -484,7 +529,7 @@ func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 		if not bounds.has_area():
 			continue
 		var kind: String = spec["material"]
-		var tint: Color = spec["tint"]
+		var tint: Color = PreviewArt.ground_tint(kind, spec["tint"]) if preview_art and String(spec["id"]).begins_with("Room") else spec["tint"]
 		var repeat_metres: float = float(spec["repeat"]) / Scale.UNITS_PER_METER
 		var key := kind + str(tint) + str(repeat_metres)
 		if not ground_materials.has(key):
@@ -588,7 +633,7 @@ func _zone_material(base: StandardMaterial3D, outside: bool) -> StandardMaterial
 		var mat := base.duplicate() as StandardMaterial3D
 		mat.emission_enabled = true
 		mat.emission = base.albedo_color * Color(ambient["color"])
-		mat.emission_energy_multiplier = float(ambient["energy"]) * float(base.get_meta("generated_ambient_scale",1.0))
+		mat.emission_energy_multiplier = (PreviewArt.ROOM_EMISSION if preview_art and not outside else float(ambient["energy"])) * float(base.get_meta("generated_ambient_scale",1.0))
 		if base.albedo_texture != null:
 			mat.emission_texture = base.albedo_texture
 			mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
