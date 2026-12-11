@@ -1,0 +1,38 @@
+{
+  "id": "SE-RIG-01",
+  "status": "provisional",
+  "units": "meters",
+  "height_m": 1.78,
+  "up_axis": "Y",
+  "forward_axis": "-Z",
+  "required_joints": [
+    "root",
+    "pelvis",
+    "spine",
+    "head",
+    "upper_arm_l",
+    "forearm_l",
+    "upper_arm_r",
+    "forearm_r",
+    "thigh_l",
+    "shin_l",
+    "foot_l",
+    "thigh_r",
+    "shin_r",
+    "foot_r"
+  ],
+  "required_clips": [
+    "idle",
+    "walk_forward",
+    "walk_backward",
+    "strafe_left",
+    "strafe_right"
+  ],
+  "clip_policy": {
+    "locomotion": "in-place",
+    "root_motion": "disabled for diagnostic clips",
+    "sample_rate_hz": 30,
+    "loop": true
+  },
+  "approval": "manual rig, deformation, visual and device review"
+}

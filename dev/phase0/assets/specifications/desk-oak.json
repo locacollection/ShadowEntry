@@ -1,0 +1,10 @@
+{
+  "origin": "independent-parametric",
+  "kind": "desk",
+  "id": "desk_oak_01",
+  "seed": 203,
+  "width": 1.2,
+  "depth": 0.6,
+  "height": 0.74,
+  "finish": "oak"
+}

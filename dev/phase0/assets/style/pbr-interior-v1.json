@@ -1,0 +1,27 @@
+{
+  "id": "SE-PBR-INTERIOR-01",
+  "style_profile": "SE-INTERIOR-01",
+  "resolution": 1024,
+  "slots": {
+    "plaster": {
+      "asset": "painted_plaster_wall",
+      "tile_width_m": 2,
+      "saturation": 0.72,
+      "gain_limits": [
+        0.75,
+        1.25
+      ],
+      "normal_strength": 0.65
+    },
+    "floor": {
+      "asset": "wood_floor",
+      "tile_width_m": 1.7,
+      "saturation": 0.85,
+      "gain_limits": [
+        0.75,
+        1.25
+      ],
+      "normal_strength": 0.8
+    }
+  }
+}

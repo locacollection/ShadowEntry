@@ -24,3 +24,6 @@ For every gameplay, UI, input, animation, camera, AI, or environment feature and
 - As new mechanics arrive, extend this checklist and the existing regression suite. Do not introduce speculative exact timings; tune against evidence and device testing.
 
 See docs/SHADOW_ENTRY_FEATURE_ROADMAP.md for larger milestones and docs/REFERENCE_AUDIT_2026-12-09.md for scope of previous source audit. This file establishes the user's standing reference-first requirement; it does not claim complete parity or that all uploaded material has been inspected.
+
+## Director-approved Phase 0 integration (2026-12-11)
+Primary repository is locacollection/ShadowEntry. Continue this game's existing architecture, gameplay, assets and OTA rather than the discontinued Native prototype. The isolated dev/phase0 lab contains verified historical development infrastructure; its archived instructions refer to the source project and do not override this file. Read docs/PHASE0_INTEGRATION.md for scope and acceptance. Keep live Godot 4.7.2 and package/OTA identity. Require original Godot CI plus both new lab checks for integration. Preserve DK2-level visual quality target, room-first licensed art, existing controls, no paid services or Codex. Never bundle raw lab assets or replace the game with diagnostic fixtures.
