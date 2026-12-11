@@ -31,7 +31,8 @@ ASSETS = {
 }
 TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass",
            "interior_wood": "wood_floor", "interior_tile": "floor_tiles_06",
-           "interior_plaster": "grey_plaster_03", "interior_carpet": "dirty_carpet"}
+           "interior_plaster": "grey_plaster_03", "interior_carpet": "dirty_carpet",
+           "furniture_cotton": "cotton_jersey", "furniture_linen": "rough_linen"}
 AGENT = "ShadowEntry-AssetBuild/1.5"
 MAX_FILE = 64 * 1024 * 1024
 
