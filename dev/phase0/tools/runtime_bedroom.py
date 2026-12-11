@@ -96,7 +96,7 @@ def build(kind,palette):
         # Foot-to-head orientation: quilt extends from foot to midbed, below pillows.
         cloth("Draped quilt",w-.085,1.17,duvet)
         quilt=bpy.data.objects["Draped quilt"];quilt.rotation_euler.z=math.pi
-        quilt.location.y=-.14
+        quilt.location.y=0.0
         box("Folded runner",(0,-.68,.602),(w-.14,.23,.045),accent,.015)
     elif kind=="nightstand":cabinet(.51,.51,.64,2,wood,paint,metal,dark)
     else:cabinet(1.40,.51,.90,3,wood,paint,metal,dark)
@@ -107,10 +107,11 @@ def build(kind,palette):
     offset=Vector(((lo.x+hi.x)/2,(lo.y+hi.y)/2,lo.z))
     for o in meshes:o.location-=offset
     bpy.context.view_layer.update()
-    triangles=sum(len(o.data.loop_triangles) for o in meshes)
     for o in meshes:o.data.calc_loop_triangles()
     triangles=sum(len(o.data.loop_triangles) for o in meshes)
     used=sorted({m.name for o in meshes for m in o.data.materials if m})
+    footprint={"bed":(1.55,2.05),"nightstand":(.55,.55),"cabinet":(1.45,.55)}[kind]
+    assert hi.x-lo.x<=footprint[0] and hi.y-lo.y<=footprint[1], (kind,list(hi-lo))
     assert triangles<24000 and len(used)>=3
     stem=palette+"_"+kind;dest=out/(stem+".glb")
     bpy.ops.export_scene.gltf(filepath=str(dest),export_format="GLB")
