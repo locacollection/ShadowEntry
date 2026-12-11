@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "id": "SE-BEDROOM-01",
+  "approval": false,
+  "source": {
+    "commit": "626431689c43b3f6bcce53204f608a4411aee1b7",
+    "layout": "scripts/world/interior_layout.gd",
+    "scale": "scripts/world/world_scale.gd",
+    "lighting": "scripts/rendering/map_lighting_profile.gd",
+    "units_per_meter": 80,
+    "room_rect": [
+      -446,
+      -296,
+      512,
+      242
+    ],
+    "note": "Coordinates converted into centered Blender X/Y; Y north positive. Existing bed/cabinet anchor and footprint preserved for comparison only."
+  },
+  "room": {
+    "width": 6.4,
+    "depth": 3.025,
+    "wall_thickness": 0.35,
+    "cutaway_height": 1.4,
+    "door": {
+      "x": 0.125,
+      "width": 1.05
+    },
+    "window": {
+      "x": 0.125,
+      "width": 1.05,
+      "sill": 0.8
+    }
+  },
+  "models": [
+    {
+      "id": "bed",
+      "asset": "vintage_day_bed",
+      "center": [
+        -2,
+        0.1625
+      ],
+      "footprint": [
+        1.6,
+        2.1
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "cabinet",
+      "asset": "drawer_cabinet",
+      "center": [
+        2.05,
+        0.9625
+      ],
+      "footprint": [
+        1.6,
+        0.6
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "nightstand",
+      "asset": "painted_wooden_nightstand",
+      "center": [
+        -0.8,
+        0.95
+      ],
+      "footprint": [
+        0.6,
+        0.6
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "clock",
+      "asset": "alarm_clock_01",
+      "on": "nightstand",
+      "offset": [
+        0,
+        0
+      ],
+      "yaw": 0
+    }
+  ],
+  "character": {
+    "id": "BAMEN existing licensed soldier",
+    "center": [
+      0.75,
+      -0.35
+    ],
+    "yaw": 0,
+    "role": "scale and appearance candidate only; not approved police operator",
+    "target_height_m": 1.8,
+    "scale_reference": "scripts/assets/licensed_character.gd HEIGHT=1.80; uniform rest-height normalization; furniture stays native scale"
+  },
+  "views": [
+    {
+      "name": "top",
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "scale": 8
+    },
+    {
+      "name": "oblique",
+      "direction": [
+        2,
+        -3,
+        8
+      ],
+      "scale": 8
+    },
+    {
+      "name": "detail",
+      "direction": [
+        0,
+        -2,
+        4
+      ],
+      "scale": 5
+    }
+  ],
+  "lighting": {
+    "world_strength": 0.35,
+    "area_energy": 260,
+    "area_size": 2.2,
+    "temperature_note": "Neutral-warm overhead key, daylight fill; offline candidate, not matched Godot luminance."
+  }
+}
