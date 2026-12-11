@@ -6,6 +6,10 @@ const InteriorLayout = preload("res://scripts/world/interior_layout.gd")
 const CampaignCatalog = preload("res://scripts/campaign/campaign_catalog.gd")
 const BuildingPlanData = preload("res://scripts/world/building_plan.gd")
 var mission_context: Dictionary = {}
+const EnvironmentMode = preload("res://scripts/world/environment_mode.gd")
+var environment_choice: OptionButton
+var environment_confirm: ConfirmationDialog
+var pending_environment := 0
 const ROUTE_ANCHOR_RADIUS := 38.0
 const DRAG_START_THRESHOLD := 12.0
 const WAYPOINT_SPACING := 12.0
@@ -164,6 +168,7 @@ var pending_look_duration := 0.0
 func _enter_tree() -> void:
 	var ground := get_node("World/GroundFloor") as TacticalFloor
 	ground.legacy_test_layout = legacy_test_map
+	ground.environment_variant = EnvironmentMode.CLASSIC if legacy_test_map else EnvironmentMode.selected
 
 
 func _ready() -> void:
@@ -184,6 +189,11 @@ func _ready() -> void:
 		member.set_execution_paused(is_paused)
 	_update_roster_hud()
 	_update_status("LIVE • DRAG TO MOVE")
+	if not legacy_test_map and EnvironmentMode.selected != EnvironmentMode.CLASSIC:
+		map_camera.global_position = Vector2(-190,-175)
+		map_camera.zoom = Vector2.ONE * 1.7
+		map_camera.force_update_scroll()
+		_refresh_route_visual_scale()
 
 
 func _spawn_initial_operative() -> void:
@@ -624,6 +634,8 @@ func _build_hud() -> void:
 	header_row.add_child(_make_button("OBJECTS", _toggle_object_panel))
 	header_row.add_child(_make_button("CONTROLS", _toggle_controls_panel))
 	header_row.add_child(_make_button("ASSETS", _open_asset_browser))
+	if not legacy_test_map:
+		_build_environment_selector(header_row, root)
 	gate_panel = PanelContainer.new()
 	gate_panel.name = "ActiveGoCodes"
 	gate_panel.anchor_left = 0.5
@@ -1139,6 +1151,36 @@ func _panel_style(fill_color: Color, border_color: Color, corner: int) -> StyleB
 	style.content_margin_bottom = 5
 	return style
 
+
+func _build_environment_selector(header: HBoxContainer, root: Control) -> void:
+	environment_choice = OptionButton.new()
+	environment_choice.name = "EnvironmentSelector"
+	environment_choice.custom_minimum_size = Vector2(132,46)
+	environment_choice.focus_mode = Control.FOCUS_NONE
+	for caption in EnvironmentMode.LABELS:
+		environment_choice.add_item(caption)
+	environment_choice.select(EnvironmentMode.selected)
+	environment_choice.item_selected.connect(_request_environment)
+	header.add_child(environment_choice)
+	environment_confirm = ConfirmationDialog.new()
+	environment_confirm.title = "Switch environment?"
+	environment_confirm.dialog_text = "Start a fresh mission in the selected environment? Current routes and mission progress will be reset."
+	environment_confirm.confirmed.connect(_confirm_environment)
+	environment_confirm.canceled.connect(func(): environment_choice.select(EnvironmentMode.selected))
+	root.add_child(environment_confirm)
+
+func _request_environment(index: int) -> void:
+	if index < 0 or index >= EnvironmentMode.LABELS.size() or index == EnvironmentMode.selected:
+		return
+	pending_environment = index
+	environment_choice.select(EnvironmentMode.selected)
+	_cancel_route_gesture()
+	_cancel_facing_selection()
+	environment_confirm.popup_centered()
+
+func _confirm_environment() -> void:
+	EnvironmentMode.selected = pending_environment
+	get_tree().call_deferred("reload_current_scene")
 
 func _make_button(caption: String, callback: Callable) -> Button:
 	var button := Button.new()
