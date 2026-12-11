@@ -32,6 +32,12 @@ ASSETS = {
 TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass",
            "interior_wood": "wood_floor", "interior_tile": "floor_tiles_06",
            "interior_plaster": "grey_plaster_03", "interior_carpet": "dirty_carpet"}
+ROOM_TRIAL_ROOT_SHA256 = {
+    "bed": "fb255992b6e651de9709b17c083a14b405e99cbc26774b31bf252e38cf9287fb",
+    "cabinet": "899581e6a041644139a138f909c6ba001684cc55b5d1702e08f01094e20d0617",
+    "nightstand": "fbdc51ee41f2ee2dc7c455cd6f8321ff14e80c7a7d1e7736b194ca0b3e48b304",
+    "alarm_clock": "ca16e83e334e28f8eaf2bf1fbf8ce043b7e4fe5d0e171d01a264b12f5f42a78c"
+}
 AGENT = "ShadowEntry-AssetBuild/1.5"
 MAX_FILE = 64 * 1024 * 1024
 
@@ -66,6 +72,8 @@ def download_asset(key, asset_id, directory):
     files = json.loads(request("https://api.polyhaven.com/files/" + urllib.parse.quote(asset_id, safe="")))
     record = files["gltf"]["1k"]["gltf"]
     data = fetch(record)
+    if key in ROOM_TRIAL_ROOT_SHA256 and hashlib.sha256(data).hexdigest() != ROOM_TRIAL_ROOT_SHA256[key]:
+        raise ValueError("Reviewed bedroom source changed: " + key)
     gltf = json.loads(data)
     (directory / "model.gltf").write_bytes(data)
     includes = record.get("include", record.get("includes", {}))

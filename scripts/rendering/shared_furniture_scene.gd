@@ -174,6 +174,27 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		parent.add_child(mount)
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		mount.position = Vector3(center.x, 0.0, center.y)
+		if bool(spec.get("room_trial", false)):
+			var library = preload("res://scripts/assets/realistic_visuals.gd")
+			var candidate: Node3D = library.attach_room_trial(mount, String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
+			if candidate != null:
+				var zone := LightingProfile.layer_at(bounds.get_center(), lighting_zones)
+				if String(spec["id"]) == "BedroomNightstand":
+					_attach_nightstand_clock(mount, zone)
+				# Use imported mesh bounds, not the now-inapplicable double-bed/low-cabinet proxies.
+				var trial_parts: Array[AABB] = []
+				for child in mount.find_children("*", "MeshInstance3D", true, false):
+					var part := child as MeshInstance3D
+					_apply_zone(part, zone)
+					var box: AABB = part.global_transform * part.get_aabb()
+					if box.has_volume():
+						depth_boxes.append(box)
+						trial_parts.append(box)
+						tallest_scene_point = maxf(tallest_scene_point, box.end.y)
+				var trial_shadow := GroundShadow.mesh_parts(trial_parts, Scale.UNITS_PER_METER)
+				if trial_shadow.size() >= 3:
+					ground_shadows.append(trial_shadow)
+				continue
 		_build_prop(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
 		var parts: Array[AABB] = []
 		for child in mount.find_children("*", "MeshInstance3D", true, false):
@@ -209,6 +230,20 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 			if shadow.size() >= 3:
 				ground_shadows.append(shadow)
 
+
+# The nightstand top was measured at 0.6155m in the actual benchmark.
+func _attach_nightstand_clock(mount: Node3D, layer: int) -> void:
+	var socket := Node3D.new()
+	socket.name = "ClockSocket"
+	socket.position = Vector3(0.0, 0.616, 0.0)
+	mount.add_child(socket)
+	var library = preload("res://scripts/assets/realistic_visuals.gd")
+	var clock: Node3D = library.attach(socket, "alarm_clock", "BedroomClock", Vector2(0.14,0.075), PI, true)
+	if clock == null:
+		socket.free()
+		return
+	for child in clock.find_children("*", "MeshInstance3D", true, false):
+		_apply_zone(child as MeshInstance3D, layer)
 
 # Author-defined surface sockets, in local metres. No automatic rotation
 # or placement based on the tallest point of unrelated model geometry.
@@ -798,7 +833,15 @@ func _build_prop(parent: Node3D, kind: String, id: String, footprint: Vector2, i
 				_box(parent, Vector3(w * float(x), 0.60, -d * 0.28), Vector3(w * 0.41, 0.12, 0.38), "linen", 0.055)
 			_bedspread(parent, w, d)
 			_box(parent, Vector3(0, 0.615, -d * 0.12), Vector3(w - 0.13, 0.038, 0.16), "fold", 0.018)
+		"nightstand":
+			_legs(parent, w, d, 0.58, "darkwood", 0.055)
+			_box(parent, Vector3(0, 0.596, 0), Vector3(w, 0.038, d), "wood", 0.012)
 		"cabinet":
+			if id == "BedroomCabinet" and w < 1.2:
+				_box(parent, Vector3(0, 0.94, 0), Vector3(w, 1.88, d), "darkwood", 0.015)
+				for drawer in range(4):
+					_box(parent, Vector3(0, 0.25 + 0.37 * float(drawer), d * 0.5 - 0.02), Vector3(w - 0.05, 0.33, 0.04), "wood", 0.006)
+				return
 			var front := -1.0 if id == "Cabinet" else 1.0
 			_legs(parent, w, d, 0.09, "darkwood")
 			_box(parent, Vector3(0, 0.41, 0), Vector3(w, 0.66, d - 0.04), "wood", 0.018)

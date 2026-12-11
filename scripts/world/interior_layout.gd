@@ -48,21 +48,23 @@ static func _add_segment(result: Array, prefix: String, index: int, horizontal: 
 
 # Dimensions in metres; original meshes, collision and depth bounds share these
 # footprints. The legacy fixture remains unchanged in TacticalFloor.
-const BED_METERS := Vector2(1.60, 2.10)
+const BED_METERS := Vector2(0.87, 1.99)
+const NIGHTSTAND_METERS := Vector2(0.52, 0.53)
 const SOFA_METERS := Vector2(0.95, 2.10)
 const COFFEE_TABLE_METERS := Vector2(1.35, 0.75)
 const DINING_TABLE_METERS := Vector2(1.60, 0.90)
 const CHAIR_METERS := Vector2(0.70, 0.70)
 const CABINET_METERS := Vector2(1.80, 0.65)
-const BEDROOM_CABINET_METERS := Vector2(1.60, 0.60)
+const BEDROOM_CABINET_METERS := Vector2(1.16, 0.50)
 const COUNTER_METERS := Vector2(2.00, 0.65)
 const START_POINTS := [Vector2(-105, 75), Vector2(-105, 220)]
 
 static func furniture_specs(upper: bool) -> Array:
 	var u := WorldScale.UNITS_PER_METER
 	return [
-		{"id": "Bed", "kind": "bed", "bounds": Rect2(Vector2(-414, -272), BED_METERS * u)},
-		{"id": "BedroomCabinet", "kind": "cabinet", "bounds": Rect2(Vector2(-90, -276), BEDROOM_CABINET_METERS * u)},
+		{"id": "Bed", "kind": "bed", "bounds": Rect2(Vector2(-414, -272), BED_METERS * u), "room_trial": true},
+		{"id": "BedroomNightstand", "kind": "nightstand", "bounds": Rect2(Vector2(-334, -272), NIGHTSTAND_METERS * u), "room_trial": true},
+		{"id": "BedroomCabinet", "kind": "cabinet", "bounds": Rect2(Vector2(-90, -276), BEDROOM_CABINET_METERS * u), "room_trial": true},
 		{"id": "KitchenCounter", "kind": "counter", "bounds": Rect2(Vector2(112, -280), COUNTER_METERS * u)},
 		{"id": "Sofa", "kind": "sofa", "bounds": Rect2(Vector2(-418, 38), SOFA_METERS * u)},
 		{"id": "CoffeeTable", "kind": "table", "bounds": Rect2(Vector2(-280, 115), COFFEE_TABLE_METERS * u)},
