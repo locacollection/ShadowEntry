@@ -1750,6 +1750,7 @@ func _run() -> void:
 	var classic_specs: Array = environment_api.furniture(false, 0)
 	_check(classic_specs == load("res://scripts/world/interior_layout.gd").furniture_specs(false), "A1.15 Classic layout unchanged")
 	for variant in [1,2]:
+		_check(environment_api.preview_spawns(22.0, variant).size() == 2, "A1.15 preview room has independent clear deployment points")
 		var preview_specs: Array = environment_api.furniture(false, variant)
 		var preview_root := Node3D.new()
 		model_root.add_child(preview_root)
