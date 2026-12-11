@@ -25,3 +25,16 @@ static func furniture(upper: bool, variant: int) -> Array:
 		if String(spec["id"]) not in ["Bed","BedroomNightstand","BedroomCabinet"]:
 			specs.append(spec)
 	return specs
+
+# Dedicated bedroom deployment points for the new room. All coordinates are
+# checked against this environment's own walls and furniture.
+static func preview_spawns(radius: float, variant: int) -> Array[Vector2]:
+	var points: Array[Vector2] = [Vector2(-204,-181), Vector2(-116,-114)]
+	for point in points:
+		for spec in Layout.wall_specs() + furniture(false, variant):
+			var bounds: Rect2 = spec["bounds"]
+			if bounds.grow(radius).has_point(point):
+				return []
+	if points[0].distance_to(points[1]) < radius * 2.0 + 8.0:
+		return []
+	return points
