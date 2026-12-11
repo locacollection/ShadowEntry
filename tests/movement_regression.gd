@@ -1719,6 +1719,14 @@ func _run() -> void:
 	contact_rects.append(contact_rects[0])
 	var duplicated_contact: Image = contact_api.mask(Rect2(0, 0, 100, 100), contact_rects, Vector2i(100, 100), 12.0)
 	_check(contact_image.get_data() == duplicated_contact.get_data(), "A1.12 overlapping contact shadows do not accumulate")
+	if ResourceLoader.exists("res://assets/environment/realistic/terrain/furniture_cotton_diff.jpg"):
+		var cotton: StandardMaterial3D = shared_furniture._fabric(Color.WHITE, 3.3)
+		_check(cotton.albedo_texture != null and cotton.normal_texture != null and cotton.roughness_texture != null, "A1.13 cotton uses matched photographic PBR maps")
+		_check(cotton.albedo_texture.resource_path.ends_with("furniture_cotton_diff.jpg"), "A1.13 cotton diffuse is from the selected source")
+	if ResourceLoader.exists("res://assets/environment/realistic/terrain/furniture_linen_diff.jpg"):
+		var linen: StandardMaterial3D = shared_furniture._fabric(Color.WHITE, 3.3, "furniture_linen")
+		_check(linen.albedo_texture != null and linen.normal_texture != null and linen.roughness_texture != null, "A1.13 linen uses matched photographic PBR maps")
+		_check(linen.albedo_texture.resource_path.ends_with("furniture_linen_diff.jpg"), "A1.13 linen diffuse is from the selected source")
 	var bedding_root := Node3D.new()
 	model_root.add_child(bedding_root)
 	shared_furniture._build_prop(bedding_root, "bed", "Bed", Vector2(1.6, 2.1))
