@@ -58,6 +58,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/phase0-blender" ci-logs/blender-runtime
+          # Diagnostic Blender sources are artifacts, not Godot runtime inputs.
+          touch ci-logs/.gdignore
           (cd dev/phase0 && bash tools/download-blender.sh "$RUNNER_TEMP/phase0-blender/blender.tar.xz")
           tar -xf "$RUNNER_TEMP/phase0-blender/blender.tar.xz" -C "$RUNNER_TEMP/phase0-blender"
           "$RUNNER_TEMP/phase0-blender/blender-4.5.3-linux-x64/blender" --background --python-exit-code 1 --python dev/phase0/tools/runtime_bedroom.py -- "$GITHUB_WORKSPACE" ci-logs/blender-runtime
