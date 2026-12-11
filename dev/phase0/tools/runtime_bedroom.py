@@ -119,4 +119,58 @@ def build(kind,palette):
     return {"asset":stem,"dimensions_m":list(hi-lo),"triangles":triangles,"material_regions":used,"sha256":hashlib.sha256(dest.read_bytes()).hexdigest()}
 report=[build(kind,palette) for palette in ("sage","slate") for kind in ("bed","nightstand","cabinet")]
 (evidence/"runtime-pack.json").write_text(json.dumps({"blender":bpy.app.version_string,"origin":"original geometry, licensed CC0 textures","source_textures":{n:hashlib.sha256((licensed/n).read_bytes()).hexdigest() for n in texture_names},"assets":report,"device_approved":False},indent=2))
+
+def room_preview(palette):
+    # Assemble exported runtime GLBs, not separate substitutes, at live map anchors.
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene=bpy.context.scene
+    scene.unit_settings.system="METRIC"
+    floor=material("Warm timber","9f8970",.8)
+    floor_tex=floor.node_tree.nodes.new("ShaderNodeTexImage")
+    floor_tex.image=bpy.data.images.load(str(root/"assets/environment/realistic/terrain/interior_wood_diff.jpg"),check_existing=True)
+    floor.node_tree.links.new(floor_tex.outputs["Color"],floor.node_tree.nodes.get("Principled BSDF").inputs["Base Color"])
+    plaster=material("Neutral plaster","b8b3a8",.92)
+    section=material("Wall section","565f61",.85)
+    trim=material("Painted skirting","c5c0b1",.83)
+    rug=material("Muted woven rug","8a9889" if palette=="sage" else "8292a5",.96,fabric=True)
+    block=box
+    block("Floor",(0,0,-.035),(6.4,3.025,.07),floor,0)
+    block("Rug",(-1.6625,-.0125,.008),(2.725,2.7,.016),rug,.007)
+    def wall(name,x,y,w,d):
+        block(name,(x,y,.70),(w,d,1.4),plaster,0)
+        block(name+" section",(x,y,1.405),(w,d,.01),section,0)
+    wall("West",-3.375,0,.35,3.025)
+    # Real opening centres; architectural render proxies, not collision changes.
+    for y,name in [(1.6875,"North"),(-1.6875,"South")]:
+        for a,b in [(-3.2,-.4),(.65,3.2)]:
+            wall(name,(a+b)/2,y,b-a,.35)
+    for a,b in [(-1.5125,-.7125),(.3375,1.5125)]:
+        wall("East",3.375,(a+b)/2,.35,b-a)
+    block("West baseboard",(-3.185,0,.05),(.03,3.025,.10),trim,.003)
+    locations={"bed":(-2.125,.1875),"nightstand":(-.8875,.9375),"cabinet":(2.0875,.9375)}
+    for kind,(x,y) in locations.items():
+        before=set(scene.objects)
+        bpy.ops.import_scene.gltf(filepath=str(out/(palette+"_"+kind+".glb")))
+        objects=set(scene.objects)-before
+        for o in objects:
+            if o.parent not in objects:o.location+=Vector((x,y,0))
+    scene.world=bpy.data.worlds.new("Room preview world");scene.world.use_nodes=True
+    scene.world.node_tree.nodes["Background"].inputs[0].default_value=(.66,.68,.72,1)
+    scene.world.node_tree.nodes["Background"].inputs[1].default_value=.38
+    for pos,energy,size in [((0,-.2,3.5),185,3.8),((.125,2.5,2.3),100,2.3)]:
+        bpy.ops.object.light_add(type="AREA",location=pos)
+        light=bpy.context.object;light.data.energy=energy;light.data.size=size
+        light.rotation_euler=(Vector((0,0,.3))-light.location).to_track_quat("-Z","Y").to_euler()
+    bpy.ops.object.camera_add(location=(0,-4,11))
+    cam=bpy.context.object;cam.rotation_euler=(Vector((0,0,.4))-cam.location).to_track_quat("-Z","Y").to_euler()
+    cam.data.type="ORTHO";cam.data.ortho_scale=8;scene.camera=cam
+    scene.render.engine="CYCLES";scene.cycles.device="CPU";scene.cycles.samples=12
+    scene.view_settings.view_transform="AgX"
+    scene.render.resolution_x=800;scene.render.resolution_y=520;scene.render.resolution_percentage=100
+    scene.render.filepath=str(evidence/(palette+"_room.png"))
+    bpy.ops.render.render(write_still=True)
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=str(evidence/(palette+"_room.blend")))
+for palette in ("sage","slate"):room_preview(palette)
+
 print("BLENDER_RUNTIME_PACK",len(report))
