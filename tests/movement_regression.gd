@@ -1746,6 +1746,28 @@ func _run() -> void:
 		_check(room_trial_root.has_node("BedroomNightstand/ClockSocket/LicensedVisual"), "A1.13 clock placed on measured nightstand surface")
 	room_trial_root.free()
 	room_trial_renderer.free()
+	var environment_api = load("res://scripts/world/environment_mode.gd")
+	var classic_specs: Array = environment_api.furniture(false, 0)
+	_check(classic_specs == load("res://scripts/world/interior_layout.gd").furniture_specs(false), "A1.15 Classic layout unchanged")
+	for variant in [1,2]:
+		var preview_specs: Array = environment_api.furniture(false, variant)
+		var preview_root := Node3D.new()
+		model_root.add_child(preview_root)
+		var preview_renderer = shared_furniture_api.new()
+		preview_renderer.build_geometry(preview_root, preview_specs.slice(0,3))
+		for preview_spec in preview_specs.slice(0,3):
+			var preview_mount := preview_root.get_node(String(preview_spec["id"])) as Node3D
+			var authored_model := preview_mount.get_node_or_null("BlenderRuntime") as Node3D
+			if authored_model != null:
+				var authored_bounds: AABB = licensed_api._bounds(authored_model, preview_mount)
+				var target: Rect2 = preview_spec["bounds"]
+				_check(authored_bounds.size.x <= target.size.x / 80.0 + 0.005 and authored_bounds.size.z <= target.size.y / 80.0 + 0.005 and absf(authored_bounds.position.y) < 0.005, "A1.15 Blender model fits solid footprint")
+				_check(authored_model.get_meta("blender_palette") == environment_api.palette(variant), "A1.15 requested finish selected")
+			else:
+				_check(OS.get_environment("CI") != "true", "A1.15 CI must load authored Blender model")
+		_check(not preview_renderer.depth_boxes.is_empty(), "A1.15 Blender depth bounds populated")
+		preview_root.free()
+		preview_renderer.free()
 	var bedding_root := Node3D.new()
 	model_root.add_child(bedding_root)
 	shared_furniture._build_prop(bedding_root, "bed", "Bed", Vector2(1.6, 2.1))
