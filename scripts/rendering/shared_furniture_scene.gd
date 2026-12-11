@@ -600,9 +600,9 @@ func _apply_maps(mat: StandardMaterial3D, diffuse: Texture2D, normals: Texture2D
 	mat.uv1_scale = Vector3.ONE * repeats
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
-func _fabric(color: Color, repeats: float) -> StandardMaterial3D:
-	# Keep the dye color independent of the scanned fabric pattern. Fine
-	# photographic cotton normals provide the weave without camouflage noise.
+func _fabric(color: Color, repeats: float, surface: String = "furniture_cotton") -> StandardMaterial3D:
+	# Matched CC0 photographic diffuse, normal and roughness maps.
+	# Retain the local cotton normal as the offline development fallback.
 	var mat := _material(color, 0.96)
 	mat.normal_enabled = true
 	mat.normal_texture = mipmapped(TEXTILE_NORMAL, true)
@@ -610,17 +610,18 @@ func _fabric(color: Color, repeats: float) -> StandardMaterial3D:
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3.ONE * repeats
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_apply_surface_maps(mat, surface, 0.22)
 	return mat
 
 func _build_materials() -> void:
 	materials = {
-		"wood": _material(Color("#aa8666"), 0.88, true),
-		"darkwood": _material(Color("#795e49"), 0.90, true),
+		"wood": _material(Color("#bea58b"), 0.88, true),
+		"darkwood": _material(Color("#8b7865"), 0.90, true),
 		"fabric": _fabric(Color("#52635e"), 3.0),
 		"cushion": _fabric(Color("#697972"), 3.0),
 		"seam": _material(Color("#434d48")),
-		"linen": _fabric(Color("#b7b4a7"), 3.5),
-		"blanket": _fabric(Color("#68736d"), 2.2),
+		"linen": _fabric(Color("#e0dcd3"), 3.3),
+		"blanket": _fabric(Color("#a2acaa"), 3.3, "furniture_linen"),
 		"metal": _material(Color("#777b77"), 0.48),
 		"ceramic": _material(Color("#9a9a88"), 0.60),
 		"cup": _material(Color("#41665e"), 0.56),
@@ -632,7 +633,7 @@ func _build_materials() -> void:
 		"plant": _material(Color("#596c42"), 0.94),
 		"soil": _material(Color("#4b382a"), 1.0),
 		"terracotta": _material(Color("#96654e"), 0.87),
-		"fold": _fabric(Color("#8b9384"), 2.2),
+		"fold": _fabric(Color("#b1b9b3"), 3.3, "furniture_linen"),
 		"screen": _material(Color("#20272b"), 0.40)
 	}
 	materials["metal"].metallic = 0.65
