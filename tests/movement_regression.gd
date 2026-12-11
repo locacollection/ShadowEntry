@@ -1712,6 +1712,19 @@ func _run() -> void:
 		_check(receiver_plane.size.is_equal_approx(ground_bounds.size / world_scale.UNITS_PER_METER) and is_equal_approx(receiver.position.y, float(ground_spec["height"])), "G6.0 receiver preserves exact map footprint and height")
 		_check(receiver.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and receiver.material_override is StandardMaterial3D, "G6.0 receiver uses lit material without casting ground shadows")
 	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G6.0 ground receivers do not alter operator occlusion volumes")
+	var contact_api = load("res://scripts/rendering/contact_ambient.gd")
+	var contact_rects: Array[Rect2] = [Rect2(40, 40, 20, 20)]
+	var contact_image: Image = contact_api.mask(Rect2(0, 0, 100, 100), contact_rects, Vector2i(100, 100), 12.0)
+	_check(contact_image.get_pixel(50, 50).a > 0.30 and contact_image.get_pixel(65, 50).a > contact_image.get_pixel(70, 50).a and is_zero_approx(contact_image.get_pixel(90, 90).a), "A1.12 contact layer fades outside footprint")
+	contact_rects.append(contact_rects[0])
+	var duplicated_contact: Image = contact_api.mask(Rect2(0, 0, 100, 100), contact_rects, Vector2i(100, 100), 12.0)
+	_check(contact_image.get_data() == duplicated_contact.get_data(), "A1.12 overlapping contact shadows do not accumulate")
+	var bedding_root := Node3D.new()
+	model_root.add_child(bedding_root)
+	shared_furniture._build_prop(bedding_root, "bed", "Bed", Vector2(1.6, 2.1))
+	var spread := bedding_root.get_node_or_null("DrapedBedspread") as MeshInstance3D
+	_check(spread != null and spread.mesh is ArrayMesh and spread.get_aabb().size.x <= 1.6 and spread.get_aabb().size.z <= 2.1 and spread.get_aabb().size.y > 0.05, "A1.12 draped textile stays inside bed footprint with actual fold depth")
+	bedding_root.free()
 	if ResourceLoader.exists("res://assets/environment/realistic/terrain/interior_wood_diff.jpg"):
 		var wood_receiver := shared_ground.get_node("Room") as MeshInstance3D
 		var wood_material := wood_receiver.material_override as StandardMaterial3D

@@ -3,13 +3,13 @@ extends RefCounted
 # light heights and ranges are metres. No gameplay geometry is changed.
 const OUTSIDE_LAYER := 1
 const ARCHITECTURE_LAYER := 2
-const COMMON_AMBIENT := 0.34
+const COMMON_AMBIENT := 0.30
 const OUTDOOR := {"color": Color("#c4d5ed"), "energy": 0.16}
-const INDOOR := {"color": Color("#e5dfd3"), "energy": 0.23}
+const INDOOR := {"color": Color("#dddcd5"), "energy": 0.18}
 const SUN := {"color": Color("#f3eee5"), "energy": 0.57, "rotation": Vector3(-62, -35, 0)}
 const ROOM_LIGHTS := [
-	{"id": "Bedroom", "color": Color("#ffe6ce"), "energy": 0.45, "range": 5.2, "height": 2.15},
-	{"id": "Kitchen", "color": Color("#e5efff"), "energy": 0.55, "range": 4.8, "height": 2.15},
+	{"id": "Bedroom", "color": Color("#f4e3cf"), "energy": 0.53, "range": 5.2, "height": 2.15},
+	{"id": "Kitchen", "color": Color("#e0edfa"), "energy": 0.57, "range": 4.8, "height": 2.15},
 	{"id": "Living", "color": Color("#ffead6"), "energy": 0.48, "range": 5.8, "height": 2.15},
 	{"id": "Dining", "color": Color("#fff0dc"), "energy": 0.43, "range": 5.0, "height": 2.15}
 ]
