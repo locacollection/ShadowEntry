@@ -5,7 +5,8 @@ const ROOT := "user://shadow_ota/"
 const BASE_INFO := "res://build_info.json"
 const ABI := 1
 const ENGINE := "4.7.2"
-const LIMIT := 100 * 1024 * 1024
+const LIMIT := 256 * 1024 * 1024
+# Bounded archive and unpacked PCK, not an unlimited download.
 const API := "https://api.github.com/repos/locacollection/ShadowEntry"
 const ARTIFACT := "ShadowEntry-OTA-v1"
 
@@ -320,7 +321,7 @@ func _process(_delta: float) -> void:
 func _request(url: String, authorized: bool, path: String = "") -> Array:
 	var http := HTTPRequest.new()
 	http.max_redirects = 0
-	http.timeout = 120.0 if not path.is_empty() else 25.0
+	http.timeout = 600.0 if not path.is_empty() else 25.0
 	http.body_size_limit = LIMIT if not path.is_empty() else 1024 * 1024
 	http.use_threads = true
 	var headers := PackedStringArray(["Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28"]) if authorized else PackedStringArray()
@@ -357,6 +358,9 @@ func _finish(value: String) -> void:
 	_refresh_restart_button()
 	_show(value)
 
+func _artifact_size_allowed(size: int) -> bool:
+	return size > 0 and size <= LIMIT
+
 func _check(install: bool) -> void:
 	if busy or restart_requested or token.is_empty():
 		return
@@ -369,6 +373,8 @@ func _check(install: bool) -> void:
 		return
 	var best: Dictionary = {}
 	var best_run := current_run
+	var oversized_run := 0
+	var oversized_size := 0
 	for candidate in listing["artifacts"]:
 		if not candidate is Dictionary or candidate.get("expired", true) or candidate.get("name", "") != ARTIFACT:
 			continue
@@ -385,10 +391,18 @@ func _check(install: bool) -> void:
 			continue
 		var digest := str(candidate.get("digest", ""))
 		var size := int(candidate.get("size_in_bytes", 0))
-		if not digest.begins_with("sha256:") or not _hex(digest.substr(7), 64) or size <= 0 or size > LIMIT:
+		if not digest.begins_with("sha256:") or not _hex(digest.substr(7), 64) or size <= 0:
+			continue
+		if not _artifact_size_allowed(size):
+			if number > oversized_run:
+				oversized_run = number
+				oversized_size = size
 			continue
 		best_run = number
 		best = {"id": int(candidate["id"]), "run": number, "commit": str(run["head_sha"]), "digest": digest.substr(7)}
+	if oversized_run > best_run:
+		_finish("Update #%d is %.1f MiB, above this APK's %d MiB limit. Install a newer signed APK." % [oversized_run, float(oversized_size) / 1048576.0, LIMIT / 1048576])
+		return
 	if best.is_empty():
 		_finish("No newer verified compatible-channel build found.")
 		return
@@ -443,7 +457,7 @@ func _check(install: bool) -> void:
 	zip.close()
 	_remove("download.zip")
 	if bytes.is_empty() or bytes.size() > LIMIT:
-		_finish("Pack size is invalid.")
+		_finish("Unpacked update exceeds the supported size or is empty. Install a newer signed APK if required.")
 		return
 	var path := _pack_path(best_run)
 	var file := FileAccess.open(path, FileAccess.WRITE)
