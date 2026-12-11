@@ -37,7 +37,33 @@ static func _bounds(root: Node3D, reference: Node3D) -> AABB:
 		found = true
 	return result
 
-static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2, fixed_yaw: float = INF) -> Node3D:
+# A specific room trial, not global approval of previously rejected replacements.
+# Measured from the actual Phase 0 benchmark, converted Blender XYZ to Godot XZY.
+const BEDROOM_TRIAL := {
+	"Bed": {"kind":"bed", "yaw":PI * 0.5, "size":Vector3(0.8548,1.1273,1.9726)},
+	"BedroomNightstand": {"kind":"nightstand", "yaw":0.0, "size":Vector3(0.5046,0.6155,0.5087)},
+	"BedroomCabinet": {"kind":"cabinet", "yaw":0.0, "size":Vector3(1.1411,1.8813,0.4881)}
+}
+
+static func attach_room_trial(parent: Node3D, id: String, footprint: Vector2) -> Node3D:
+	if not BEDROOM_TRIAL.has(id):
+		return null
+	var profile: Dictionary = BEDROOM_TRIAL[id]
+	var visual := attach(parent, String(profile["kind"]), id, footprint, float(profile["yaw"]), true)
+	if visual == null:
+		return null
+	var measured := _bounds(visual, parent)
+	var expected: Vector3 = profile["size"]
+	var error := (measured.size - expected).abs()
+	if not measured.has_volume() or maxf(error.x, maxf(error.y,error.z)) > 0.035 or absf(measured.position.y) > 0.005 or measured.size.x > footprint.x + 0.005 or measured.size.z > footprint.y + 0.005:
+		print("ROOM_TRIAL_REJECTED ", id, " measured=", measured.size, " expected=", expected)
+		visual.free()
+		return null
+	visual.set_meta("room_trial", true)
+	print("ROOM_TRIAL_NATIVE ", id, " dimensions=", measured.size)
+	return visual
+
+static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2, fixed_yaw: float = INF, native_scale: bool = false) -> Node3D:
 	var path := path_for(kind,id)
 	if path.is_empty() or not ResourceLoader.exists(path) or footprint.x <= 0.0 or footprint.y <= 0.0:
 		return null
@@ -68,7 +94,7 @@ static func attach(parent: Node3D, kind: String, id: String, footprint: Vector2,
 	var fit := minf(footprint.x / bounds.size.x,footprint.y / bounds.size.z)
 	# Uniform scale protects real proportions; bottom sits at floor height.
 	pivot.position = -Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
-	wrapper.scale = Vector3.ONE * fit
+	wrapper.scale = Vector3.ONE * (1.0 if native_scale else fit)
 	wrapper.set_meta("source","Poly Haven / CC0")
 	wrapper.set_meta("visual_asset",key_for(kind,id))
 	return wrapper

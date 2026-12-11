@@ -1719,6 +1719,33 @@ func _run() -> void:
 	contact_rects.append(contact_rects[0])
 	var duplicated_contact: Image = contact_api.mask(Rect2(0, 0, 100, 100), contact_rects, Vector2i(100, 100), 12.0)
 	_check(contact_image.get_data() == duplicated_contact.get_data(), "A1.12 overlapping contact shadows do not accumulate")
+	# Actual native-size room set is exercised without a viewport.
+	var room_trial_root := Node3D.new()
+	model_root.add_child(room_trial_root)
+	var room_trial_specs: Array = []
+	for spec in load("res://scripts/world/interior_layout.gd").furniture_specs(false):
+		if bool(spec.get("room_trial", false)):
+			room_trial_specs.append(spec)
+	var room_trial_renderer = shared_furniture_api.new()
+	room_trial_renderer.build_geometry(room_trial_root, room_trial_specs)
+	_check(room_trial_specs.size() == 3, "A1.13 coordinated bedroom furniture set")
+	for spec in room_trial_specs:
+		var trial_prop := room_trial_root.get_node(String(spec["id"])) as Node3D
+		var resource_path: String = licensed_api.path_for(String(spec["kind"]), String(spec["id"]))
+		if ResourceLoader.exists(resource_path):
+			var imported := trial_prop.get_node_or_null("LicensedVisual") as Node3D
+			_check(imported != null and imported.has_meta("room_trial") and imported.scale.is_equal_approx(Vector3.ONE), "A1.13 verified native room model: " + String(spec["id"]))
+			if imported != null:
+				var fit_bounds: AABB = licensed_api._bounds(imported, trial_prop)
+				var footprint: Rect2 = spec["bounds"]
+				_check(absf(fit_bounds.position.y) < 0.005 and fit_bounds.size.x <= footprint.size.x / 80.0 + 0.005 and fit_bounds.size.z <= footprint.size.y / 80.0 + 0.005, "A1.13 native model grounded inside collision footprint")
+		else:
+			_check(OS.get_environment("CI") != "true", "A1.13 CI imported room model: " + resource_path)
+	_check(not room_trial_renderer.depth_boxes.is_empty(), "A1.13 imported art participates in occlusion")
+	if ResourceLoader.exists(licensed_api.path_for("alarm_clock","BedroomClock")) and ResourceLoader.exists(licensed_api.path_for("nightstand","BedroomNightstand")):
+		_check(room_trial_root.has_node("BedroomNightstand/ClockSocket/LicensedVisual"), "A1.13 clock placed on measured nightstand surface")
+	room_trial_root.free()
+	room_trial_renderer.free()
 	var bedding_root := Node3D.new()
 	model_root.add_child(bedding_root)
 	shared_furniture._build_prop(bedding_root, "bed", "Bed", Vector2(1.6, 2.1))
@@ -1804,7 +1831,7 @@ func _run() -> void:
 		var current_floor: TacticalFloor = game.floor_registry.floors[floor_key]
 		for point in layout_api.START_POINTS:
 			_check(layout_api.spawn_is_clear(point, floor_key == &"upper", clearance), "G5.3 planned start has clearance on both floor layouts")
-		var expected_props := ["Bed", "BedroomCabinet", "KitchenCounter", "Sofa", "CoffeeTable", "Cabinet", "DiningTable", "DiningChair"]
+		var expected_props := ["Bed", "BedroomNightstand", "BedroomCabinet", "KitchenCounter", "Sofa", "CoffeeTable", "Cabinet", "DiningTable", "DiningChair"]
 		var actual_props: Array = []
 		var interior_body := current_floor.get_node("Furniture") as StaticBody2D
 		for item in current_floor.furniture_specs():
