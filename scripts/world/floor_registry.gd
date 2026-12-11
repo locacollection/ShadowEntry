@@ -17,6 +17,7 @@ func build(world: Node2D) -> void:
 	upper.floor_label = "First Floor"
 	upper.floor_elevation = 3.0
 	upper.legacy_test_layout = ground.legacy_test_layout
+	upper.environment_variant = ground.environment_variant
 	# Each floor owns its camera-relative furniture render targets.
 	# The hidden floor does not request perspective updates.
 	upper.position = Vector2(SEPARATION, 0)

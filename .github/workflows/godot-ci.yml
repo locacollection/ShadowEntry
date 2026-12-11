@@ -53,6 +53,21 @@ jobs:
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
         run: python3 tools/fetch_realistic_assets.py
+      - name: Build Blender-authored runtime bedroom pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/phase0-blender" ci-logs/blender-runtime
+          # Diagnostic Blender sources are artifacts, not Godot runtime inputs.
+          touch ci-logs/.gdignore
+          (cd dev/phase0 && bash tools/download-blender.sh "$RUNNER_TEMP/phase0-blender/blender.tar.xz")
+          tar -xf "$RUNNER_TEMP/phase0-blender/blender.tar.xz" -C "$RUNNER_TEMP/phase0-blender"
+          "$RUNNER_TEMP/phase0-blender/blender-4.5.3-linux-x64/blender" --background --python-exit-code 1 --python dev/phase0/tools/runtime_bedroom.py -- "$GITHUB_WORKSPACE" ci-logs/blender-runtime
+          npm install --prefix "$RUNNER_TEMP/phase0-validator" --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+          for model in assets/environment/blender_runtime/*.glb; do
+            NODE_PATH="$RUNNER_TEMP/phase0-validator/node_modules" node dev/phase0/tools/validate-glb.cjs "$model" "ci-logs/blender-runtime/$(basename "$model").validation.json"
+          done
+          test "$(find assets/environment/blender_runtime -name '*.glb' | wc -l)" -eq 6
       - name: Fetch pinned licensed skeletal character
         run: python3 tools/fetch_licensed_character.py
       - name: Import project and smoke-test startup
