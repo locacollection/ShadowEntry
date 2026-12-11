@@ -1,5 +1,5 @@
 """Build actual static runtime furniture in the verified Phase 0 Blender toolchain."""
-import bpy, sys, math, json, hashlib
+import bpy, sys, math, json, hashlib, struct
 from pathlib import Path
 from mathutils import Vector
 root,evidence=map(lambda x:Path(x).resolve(),sys.argv[sys.argv.index("--")+1:])
@@ -7,8 +7,15 @@ out=root/"assets/environment/blender_runtime"
 out.mkdir(parents=True,exist_ok=True);evidence.mkdir(parents=True,exist_ok=True)
 licensed=root/"assets/environment/licensed"
 texture_names=["american_walnut_veneer_diff_1k.jpg","american_walnut_veneer_nor_gl_1k.jpg","american_walnut_veneer_rough_1k.jpg","cotton_jersey_nor_gl_1k.jpg"]
-for n in texture_names:
-    if not (licensed/n).is_file():raise FileNotFoundError(n)
+terrain=root/"assets/environment/realistic/terrain"
+fabric_sources={"cotton":"furniture_cotton","linen":"furniture_linen"}
+fabric_paths={key:{channel:terrain/(stem+"_"+channel+".jpg") for channel in ("diff","nor_gl","rough")} for key,stem in fabric_sources.items()}
+for path in [*(licensed/n for n in texture_names),*(p for maps in fabric_paths.values() for p in maps.values())]:
+    if not path.is_file():raise FileNotFoundError(path)
+# Export color factors explicitly to retain both the scanned weave and the
+# director-approved Sage/Slate palettes. Source .blend uses equivalent multiply.
+fabric_tints={}
+
 def srgb(x):return x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4
 def rgb(s):return tuple(srgb(int(s[i:i+2],16)/255) for i in (0,2,4))
 def material(name,color,rough=.8,metal=0,wood=False,fabric=False):
@@ -19,17 +26,71 @@ def material(name,color,rough=.8,metal=0,wood=False,fabric=False):
     m.diffuse_color=(*rgb(color),1)
     def image(filename,noncolor):
         n=nodes.new("ShaderNodeTexImage")
-        n.image=bpy.data.images.load(str(licensed/filename),check_existing=True)
+        n.image=bpy.data.images.load(str(filename if isinstance(filename,Path) else licensed/filename),check_existing=True)
         if noncolor:n.image.colorspace_settings.name="Non-Color"
         return n
     if wood:
         links.new(image(texture_names[0],False).outputs["Color"],p.inputs["Base Color"])
         links.new(image(texture_names[2],True).outputs["Color"],p.inputs["Roughness"])
+    if fabric:
+        key=fabric if isinstance(fabric,str) else "cotton"
+        maps=fabric_paths[key]
+        links.new(image(maps["diff"],False).outputs["Color"],p.inputs["Base Color"])
+        links.new(image(maps["rough"],True).outputs["Color"],p.inputs["Roughness"])
+        fabric_tints[m.name]=list(rgb(color))+[1.0]
+        m["fabric_source"]=key
     if wood or fabric:
-        n=nodes.new("ShaderNodeNormalMap");n.inputs["Strength"].default_value=.28 if wood else .17
-        links.new(image(texture_names[1 if wood else 3],True).outputs["Color"],n.inputs["Color"])
+        n=nodes.new("ShaderNodeNormalMap");n.inputs["Strength"].default_value=.28 if wood else .22
+        links.new(image(texture_names[1] if wood else maps["nor_gl"],True).outputs["Color"],n.inputs["Color"])
         links.new(n.outputs["Normal"],p.inputs["Normal"])
     return m
+
+def fabric_uv(obj):
+    mesh=obj.data
+    uv=mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    for face in mesh.polygons:
+        axis=max(range(3),key=lambda i:abs(face.normal[i]))
+        axes=[i for i in range(3) if i!=axis]
+        for loop in face.loop_indices:
+            v=mesh.vertices[mesh.loops[loop].vertex_index].co
+            uv.data[loop].uv=(v[axes[0]]/.30,v[axes[1]]/.30)
+
+def tint_export(path):
+    # glTF standard baseColorFactor multiplies the sRGB texture in linear space.
+    # Keep the BIN chunk, accessors and buffer offsets unchanged.
+    data=path.read_bytes()
+    magic,version,total=struct.unpack_from("<4sII",data,0)
+    assert magic==b"glTF" and version==2 and total==len(data)
+    length,tag=struct.unpack_from("<I4s",data,12)
+    assert tag==b"JSON"
+    doc=json.loads(data[20:20+length])
+    applied={}
+    for mat in doc.get("materials",[]):
+        name=mat.get("name","")
+        if name not in fabric_tints:continue
+        pbr=mat["pbrMetallicRoughness"]
+        assert "baseColorTexture" in pbr and "metallicRoughnessTexture" in pbr and "normalTexture" in mat, name
+        pbr["baseColorFactor"]=fabric_tints[name]
+        applied[name]=pbr["baseColorFactor"]
+    chunk=json.dumps(doc,separators=(",",":")).encode()
+    chunk+=b" "*((-len(chunk))%4)
+    rest=data[20+length:]
+    path.write_bytes(struct.pack("<4sII",magic,version,20+len(chunk)+len(rest))+struct.pack("<I4s",len(chunk),b"JSON")+chunk+rest)
+    return applied
+
+def tint_blender_materials():
+    for name,factor in fabric_tints.items():
+        mat=bpy.data.materials.get(name)
+        if mat is None:continue
+        nodes=mat.node_tree.nodes;links=mat.node_tree.links
+        p=nodes.get("Principled BSDF")
+        target=p.inputs["Base Color"]
+        if not target.is_linked:continue
+        original=target.links[0].from_socket
+        mix=nodes.new("ShaderNodeMixRGB");mix.blend_type="MULTIPLY"
+        mix.inputs[0].default_value=1.0;mix.inputs[2].default_value=factor
+        links.new(original,mix.inputs[1]);links.new(mix.outputs[0],target)
+
 def box(name,loc,dim,mat,r=.012):
     bpy.ops.mesh.primitive_cube_add(size=1,location=loc)
     o=bpy.context.object;o.name=name;o.dimensions=dim
@@ -40,6 +101,7 @@ def box(name,loc,dim,mat,r=.012):
         bpy.ops.object.modifier_apply(modifier=mod.name)
         mod=o.modifiers.new("Weighted normals","WEIGHTED_NORMAL")
         bpy.ops.object.modifier_apply(modifier=mod.name)
+    if mat.get("fabric_source"):fabric_uv(o)
     return o
 def cloth(name,width,length,mat):
     cols,rows=20,28;verts=[];faces=[]
@@ -59,7 +121,7 @@ def cloth(name,width,length,mat):
     for poly in mesh.polygons:
         poly.use_smooth=True
         for loop in poly.loop_indices:
-            x,y,_=verts[mesh.loops[loop].vertex_index];uv.data[loop].uv=(x/width+.5,(y+.2)/length)
+            x,y,_=verts[mesh.loops[loop].vertex_index];uv.data[loop].uv=(x/.30,y/.30)
     bpy.context.view_layer.objects.active=o;o.select_set(True)
     mod=o.modifiers.new("Textile thickness","SOLIDIFY");mod.thickness=.012
     bpy.ops.object.modifier_apply(modifier=mod.name)
@@ -75,14 +137,15 @@ def cabinet(w,d,h,drawers,wood,paint,metal,dark):
         box("Metal pull",(0,-d/2+.007,z+.025),(min(.15,w*.35),.014,.018),metal,.004)
 def build(kind,palette):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    fabric_tints.clear()
     sage=palette=="sage"
     wood=material("Walnut veneer","b8946e",wood=True)
     paint=material("Sage enamel" if sage else "Slate enamel","7b8e80" if sage else "6f7e91",.62)
     dark=material("Dark timber","4c423a")
     metal=material("Brushed metal","8b8880",.42,.7)
     linen=material("Warm ivory mattress","c9c3b6",.94,fabric=True)
-    duvet=material("Sage woven blanket" if sage else "Slate woven blanket","82998b" if sage else "778fa7",.93,fabric=True)
-    accent=material("Muted accent textile","b8a17e" if sage else "a9a2a0",.91,fabric=True)
+    duvet=material("Sage woven blanket" if sage else "Slate woven blanket","82998b" if sage else "778fa7",.93,fabric="linen")
+    accent=material("Muted accent textile","b8a17e" if sage else "a9a2a0",.91,fabric="linen")
     if kind=="bed":
         w,d=1.51,2.01
         for x in [-w/2+.065,w/2-.065]:
@@ -115,14 +178,18 @@ def build(kind,palette):
     assert triangles<24000 and len(used)>=3
     stem=palette+"_"+kind;dest=out/(stem+".glb")
     bpy.ops.export_scene.gltf(filepath=str(dest),export_format="GLB")
+    applied=tint_export(dest)
+    if kind=="bed":assert len(applied)==3, applied
+    tint_blender_materials()
     bpy.ops.file.pack_all();bpy.ops.wm.save_as_mainfile(filepath=str(evidence/(stem+".blend")))
-    return {"asset":stem,"dimensions_m":list(hi-lo),"triangles":triangles,"material_regions":used,"sha256":hashlib.sha256(dest.read_bytes()).hexdigest()}
+    return {"asset":stem,"dimensions_m":list(hi-lo),"triangles":triangles,"material_regions":used,"photographic_material_factors":applied,"sha256":hashlib.sha256(dest.read_bytes()).hexdigest()}
 report=[build(kind,palette) for palette in ("sage","slate") for kind in ("bed","nightstand","cabinet")]
-(evidence/"runtime-pack.json").write_text(json.dumps({"blender":bpy.app.version_string,"origin":"original geometry, licensed CC0 textures","source_textures":{n:hashlib.sha256((licensed/n).read_bytes()).hexdigest() for n in texture_names},"assets":report,"device_approved":False},indent=2))
+(evidence/"runtime-pack.json").write_text(json.dumps({"blender":bpy.app.version_string,"origin":"original geometry, licensed CC0 textures","source_textures":{str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [*(licensed/n for n in texture_names),*(p for maps in fabric_paths.values() for p in maps.values())]},"assets":report,"device_approved":False},indent=2))
 
 def room_preview(palette):
     # Assemble exported runtime GLBs, not separate substitutes, at live map anchors.
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    fabric_tints.clear()
     scene=bpy.context.scene
     scene.unit_settings.system="METRIC"
     floor=material("Warm timber","9f8970",.8)
@@ -136,6 +203,7 @@ def room_preview(palette):
     block=box
     block("Floor",(0,0,-.035),(6.4,3.025,.07),floor,0)
     block("Rug",(-1.6625,-.0125,.008),(2.725,2.7,.016),rug,.007)
+    tint_blender_materials()
     def wall(name,x,y,w,d):
         block(name,(x,y,.70),(w,d,1.4),plaster,0)
         block(name+" section",(x,y,1.405),(w,d,.01),section,0)

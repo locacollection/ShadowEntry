@@ -31,7 +31,8 @@ ASSETS = {
 }
 TERRAIN = {"asphalt": "asphalt_01", "grass": "sparse_grass",
            "interior_wood": "wood_floor", "interior_tile": "floor_tiles_06",
-           "interior_plaster": "grey_plaster_03", "interior_carpet": "dirty_carpet"}
+           "interior_plaster": "grey_plaster_03", "interior_carpet": "dirty_carpet",
+           "furniture_cotton": "cotton_jersey", "furniture_linen": "rough_linen"}
 ROOM_TRIAL_ROOT_SHA256 = {
     "bed": "fb255992b6e651de9709b17c083a14b405e99cbc26774b31bf252e38cf9287fb",
     "cabinet": "899581e6a041644139a138f909c6ba001684cc55b5d1702e08f01094e20d0617",
