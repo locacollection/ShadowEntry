@@ -29,6 +29,8 @@ var wall_camera_center := Vector2.ZERO
 var wall_projection_scale := 1.0
 var wall_cap_layer: Node2D
 @export var legacy_test_layout := false
+var environment_variant := 0
+const EnvironmentMode = preload("res://scripts/world/environment_mode.gd")
 # Small furnishing zone in the previously unused lower-right corner.
 # Each visible solid shares its exact rectangle with collision.
 const FURNITURE := [
@@ -38,7 +40,7 @@ const FURNITURE := [
 
 
 func furniture_specs() -> Array:
-	return FURNITURE.duplicate(true) if legacy_test_layout else InteriorLayout.furniture_specs(floor_id == &"upper")
+	return FURNITURE.duplicate(true) if legacy_test_layout else EnvironmentMode.furniture(floor_id == &"upper", environment_variant)
 
 
 func _ready() -> void:
@@ -119,7 +121,7 @@ func ground_surface_specs() -> Array:
 		var tiled: bool = room["material"] == "tile"
 		specs.append({"id": "Room" + str(index), "bounds": room["bounds"], "material": room["material"], "tint": Color("#d2d0c8") if tiled else Color("#b3b9bb"), "repeat": 160.0 if tiled else 136.0, "height": 0.0})
 	var rugs := [
-		{"bounds": Rect2(-428, -281, 185, 205), "tint": Color("#a6a18b")},
+		{"bounds": Rect2(-428, -281, 185, 205) if environment_variant == 0 else Rect2(-432,-282,218,216), "tint": Color("#a6a18b") if environment_variant == 0 else Color("#899589" if environment_variant == 1 else "#8995a6")},
 		{"bounds": Rect2(-408, 49, 246, 180), "tint": Color("#88958a")},
 		{"bounds": Rect2(177, 119, 211, 91), "tint": Color("#a28e80")}
 	]
@@ -240,7 +242,7 @@ func _draw_connected_rooms() -> void:
 		var tiled: bool = spec["material"] == "tile"
 		EnvironmentVisual.draw_surface(self, bounds, EnvironmentVisual.TILE if tiled else EnvironmentVisual.WOOD, Color("#d2d0c8") if tiled else Color("#b3b9bb"), 160.0 if tiled else 136.0)
 		EnvironmentVisual.draw_room_light(self, bounds, Color(0.86, 0.94, 1.0, 0.09) if tiled else Color(1.0, 0.9, 0.75, 0.085))
-	EnvironmentVisual.draw_rug(self, Rect2(-428, -281, 185, 205), Color("#807c69"))
+	EnvironmentVisual.draw_rug(self, Rect2(-428, -281, 185, 205) if environment_variant == 0 else Rect2(-432,-282,218,216), Color("#807c69") if environment_variant == 0 else Color("#78887b" if environment_variant == 1 else "#78849a"))
 	EnvironmentVisual.draw_rug(self, Rect2(-408, 49, 246, 180), Color("#596960"))
 	EnvironmentVisual.draw_rug(self, Rect2(177, 119, 211, 91), Color("#77635b"))
 	for spec in InteriorLayout.OPENINGS:
