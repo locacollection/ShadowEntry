@@ -16,6 +16,7 @@ const FLOOR_WOOD: Texture2D = preload("res://assets/environment/licensed/wood_fl
 const FLOOR_TILE: Texture2D = preload("res://assets/environment/licensed/floor_tiles_06.jpg")
 const FLOOR_CONCRETE: Texture2D = preload("res://assets/environment/licensed/concrete_floor.jpg")
 const FLOOR_CARPET: Texture2D = preload("res://assets/environment/licensed/dirty_carpet_diff_1k.jpg")
+const WALL_SECTION_SHADER = preload("res://scripts/rendering/wall_section.gdshader")
 const NEAR := 0.1
 const MAX_TARGET := Vector2(1920, 1200)
 const SUPERSAMPLE := 1.25
@@ -206,22 +207,18 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 	var mount := Node3D.new()
 	mount.name = "SharedWalls"
 	parent.add_child(mount)
-	var plaster := _material(Color("#d6cabb"), 0.94)
+	var plaster := _material(Color("#ded8cd"), 0.91)
 	plaster.albedo_texture = mipmapped(PLASTER)
 	plaster.uv1_triplanar = true
-	plaster.uv1_scale = Vector3.ONE * 0.44
+	plaster.uv1_scale = Vector3.ONE * 0.5
 	plaster.uv1_world_triplanar = true
 	plaster.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	# Use actual scanned mineral surfaces instead of diagram-like hatching.
-	# Keep the darker cutaway top distinct from the finished vertical plaster.
-	var cap_material := _material(Color("#77716a"), 0.96)
-	cap_material.albedo_texture = mipmapped(FLOOR_CONCRETE)
-	cap_material.uv1_triplanar = true
-	cap_material.uv1_world_triplanar = true
-	cap_material.uv1_scale = Vector3.ONE * 0.85
-	cap_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	var trim := _material(Color("#ad9981"), 0.88, true)
-	trim.uv1_world_triplanar = true
+	_apply_surface_maps(plaster, "interior_plaster", 0.30)
+	# The cut section is a readable original architectural notation, not a
+	# painted concrete surface. Its world-space pattern stays aligned at joins.
+	var cap_material := ShaderMaterial.new()
+	cap_material.shader = WALL_SECTION_SHADER
+	var trim := _material(Color("#bcb6a9"), 0.88)
 	var height := height_units / Scale.UNITS_PER_METER
 	# Visual cut surface only; full wall height and ground footprint are unchanged.
 	var cap_thickness := minf(0.025, height * 0.1)
@@ -231,6 +228,7 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 		var size := bounds.size / Scale.UNITS_PER_METER
 		_wall_piece(mount, Vector3(center.x, (height - cap_thickness) * 0.5, center.y), Vector3(size.x, height - cap_thickness, size.y), plaster)
 		_wall_piece(mount, Vector3(center.x, height - cap_thickness * 0.5, center.y), Vector3(size.x, cap_thickness, size.y), cap_material)
+	_build_cutaway_rim(mount, base["edges"], height)
 	for edge in base["edges"]:
 		var a: Vector2 = edge[0]
 		var b: Vector2 = edge[1]
@@ -242,6 +240,36 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 		_wall_piece(mount, Vector3(center.x, 0.06, center.y), size, trim)
 	walls_in_scene = not base["strips"].is_empty()
 	return mount
+
+# One batched, thin perimeter highlight inside the existing wall union.
+# A tiny render-only separation prevents depth fighting with the cut plane.
+func _build_cutaway_rim(parent: Node3D, edges: Array, height: float) -> void:
+	if edges.is_empty():
+		return
+	var vertices := PackedVector3Array()
+	for edge in edges:
+		var a: Vector2 = edge[0] / Scale.UNITS_PER_METER
+		var b: Vector2 = edge[1] / Scale.UNITS_PER_METER
+		var inward: Vector2 = -Vector2(edge[2]) * 0.018
+		var c := b + inward
+		var d := a + inward
+		for point in [a, b, c, a, c, d]:
+			vertices.append(Vector3(point.x, height + 0.0005, point.y))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var rim := MeshInstance3D.new()
+	rim.name = "CutawayRim"
+	rim.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = Color("#d8cdb7")
+	rim.material_override = material
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(rim)
 
 # Openings share the same camera, depth buffer, shadows and wall geometry.
 # Each item retains its existing independent 2D gameplay collision.
@@ -259,10 +287,10 @@ func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2
 	var start: float = geometry["start"]
 	var end: float = geometry["end"]
 	if opening_materials.is_empty():
-		opening_materials["frame"] = _material(Color("#b4a68f"), 0.85, true)
-		opening_materials["leaf"] = _material(Color("#b59a79"), 0.83, true)
+		opening_materials["frame"] = _material(Color("#d0c7b4"), 0.84)
+		opening_materials["leaf"] = _material(Color("#8f7760"), 0.83, true)
 		opening_materials["metal"] = _material(Color("#aeb2b1"), 0.48)
-		opening_materials["glass"] = _material(Color("#8eacb9"), 0.30)
+		opening_materials["glass"] = _material(Color("#9eb6bd"), 0.24)
 		opening_materials["sill"] = _material(Color("#a7a397"), 0.94)
 		opening_materials["lock"] = _material(Color("#e9b76c"), 0.75)
 	for y in [-half_span - inset, half_span - jamb]:
@@ -341,6 +369,21 @@ func _terrain_texture(kind: String, channel: String) -> Texture2D:
 		return load(path) as Texture2D
 	return null
 
+# All three maps are selected from the same licensed scan. A local editor
+# without downloaded files retains the existing diffuse-only material.
+func _apply_surface_maps(material: StandardMaterial3D, kind: String, strength: float) -> void:
+	var diffuse := _terrain_texture(kind, "diff")
+	var normal := _terrain_texture(kind, "nor_gl")
+	var rough := _terrain_texture(kind, "rough")
+	if diffuse == null or normal == null or rough == null:
+		return
+	material.albedo_texture = mipmapped(diffuse)
+	material.normal_enabled = true
+	material.normal_texture = mipmapped(normal, true)
+	material.normal_scale = strength
+	material.roughness_texture = mipmapped(rough)
+	material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+
 func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 	var mount := Node3D.new()
 	mount.name = "SharedGround"
@@ -364,18 +407,11 @@ func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 				material.uv1_scale = Vector3.ONE / maxf(repeat_metres, 0.01)
 				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			if kind in ["asphalt", "grass"]:
-				var diffuse := _terrain_texture(kind, "diff")
-				var normal := _terrain_texture(kind, "nor_gl")
-				var rough := _terrain_texture(kind, "rough")
-				if diffuse != null:
-					material.albedo_texture = mipmapped(diffuse)
-				if normal != null:
-					material.normal_enabled = true
-					material.normal_texture = mipmapped(normal, true)
-					material.normal_scale = 0.35
-				if rough != null:
-					material.roughness_texture = mipmapped(rough)
-					material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+				_apply_surface_maps(material, kind, 0.35)
+			elif kind == "wood":
+				_apply_surface_maps(material, "interior_wood", 0.32)
+			elif kind == "tile":
+				_apply_surface_maps(material, "interior_tile", 0.40)
 			ground_materials[key] = material
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		var plane := PlaneMesh.new()
