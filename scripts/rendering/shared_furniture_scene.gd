@@ -174,6 +174,23 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		parent.add_child(mount)
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
 		mount.position = Vector3(center.x, 0.0, center.y)
+		if spec.has("blender_palette"):
+			var blender_api = preload("res://scripts/assets/blender_runtime.gd")
+			var authored: Node3D = blender_api.attach(mount, String(spec["kind"]), String(spec["blender_palette"]), bounds.size / Scale.UNITS_PER_METER)
+			if authored != null:
+				var authored_parts: Array[AABB] = []
+				for child in authored.find_children("*", "MeshInstance3D", true, false):
+					var mesh_part := child as MeshInstance3D
+					_apply_zone(mesh_part, LightingProfile.layer_at(bounds.get_center(), lighting_zones))
+					var mesh_bounds: AABB = mesh_part.global_transform * mesh_part.get_aabb()
+					if mesh_bounds.has_volume():
+						depth_boxes.append(mesh_bounds)
+						authored_parts.append(mesh_bounds)
+						tallest_scene_point = maxf(tallest_scene_point, mesh_bounds.end.y)
+				var authored_shadow := GroundShadow.mesh_parts(authored_parts, Scale.UNITS_PER_METER)
+				if authored_shadow.size() >= 3:
+					ground_shadows.append(authored_shadow)
+				continue
 		if bool(spec.get("room_trial", false)):
 			var library = preload("res://scripts/assets/realistic_visuals.gd")
 			var candidate: Node3D = library.attach_room_trial(mount, String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
@@ -211,7 +228,7 @@ func build_geometry(parent: Node3D, specs: Array) -> void:
 		var realistic = preload("res://scripts/assets/realistic_visuals.gd")
 		var imported: Node3D = null
 		# Single-image generated assets failed visual review; keep them out of gameplay.
-		if imported == null and realistic.approved_for_scene(String(spec["kind"]), String(spec["id"])):
+		if imported == null and not spec.has("blender_palette") and realistic.approved_for_scene(String(spec["kind"]), String(spec["id"])):
 			imported = realistic.attach(mount, String(spec["kind"]), String(spec["id"]), bounds.size / Scale.UNITS_PER_METER)
 		if imported != null:
 			for proxy in proxy_parts:
