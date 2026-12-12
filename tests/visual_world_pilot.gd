@@ -91,12 +91,22 @@ func _run() -> void:
 	if ResourceLoader.exists("res://assets/characters/licensed/soldier.glb"):
 		_check(preview.rigs.size() == game.operator_roster.size(), "licensed rigs attached for visible operators")
 	preview._set_skeletal(false)
-	_check(preview.bodies[member.name][0].visible, "proxy fallback visible")
+	_check(preview.articulated_mounts[member.name].visible, "articulated fallback visible")
 	if preview.rigs.has(member.name):
 		_check(not preview.rigs[member.name].visible, "skeletal test disabled")
 	preview._set_skeletal(true)
 	if preview.rigs.has(member.name):
-		_check(preview.rigs[member.name].visible and not preview.bodies[member.name][0].visible, "skeletal test enabled")
+		_check(preview.rigs[member.name].visible and not preview.articulated_mounts[member.name].visible, "skeletal test enabled")
+	preview._set_skeletal(false)
+	preview.set_full_screen(true)
+	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
+	var view_size: Vector2 = game.get_viewport().get_visible_rect().size
+	var pixel := view_size * Vector2(0.6, 0.4)
+	var target_pixel := pixel * Vector2(preview.target.size) / view_size
+	var ray_hit: Variant = Pilot.ground_intersection(preview.camera.project_ray_origin(target_pixel), preview.camera.project_ray_normal(target_pixel))
+	_check(ray_hit != null and (Vector2(ray_hit) + origin).distance_to(game._screen_to_world(pixel)) < 2.0, "full view ground projection matches gameplay input")
+	preview.set_full_screen(false)
+	_check(not preview.full_overlay.visible and preview.inset_image.visible, "inset restored")
 	game._toggle_live_3d()
 	_check(not preview.visible and not preview.is_processing() and preview.target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "closed preview stops rendering and syncing")
 	game.queue_free()
