@@ -13,6 +13,8 @@ const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
 const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
 const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
 const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_details.gd")
+const ContactShadow = preload("res://scripts/rendering/operator_contact_shadow.gd")
+var actor_shadows: Dictionary = {}
 const PLAYABLE_FOV := 28.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
@@ -226,6 +228,7 @@ func _rebuild(floor_key: StringName) -> void:
 		target.remove_child(pilot)
 		pilot.queue_free()
 	actors.clear()
+	actor_shadows.clear()
 	rigs.clear()
 	skin_reports.clear()
 	rig_skeletons.clear()
@@ -302,19 +305,7 @@ func _actor_proxy(id: StringName) -> Node3D:
 		skin_reports[id] = report
 		SkinCompatibility.set_opaque(rig, opaque_diagnostic)
 		print("SKELETAL_DIAGNOSTIC ", id, " ", report)
-	# A low ground disc remains available even if the device has a skinning issue.
-	var disc := MeshInstance3D.new()
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = 0.24
-	cylinder.bottom_radius = 0.24
-	cylinder.height = 0.018
-	cylinder.radial_segments = 24
-	disc.mesh = cylinder
-	var disc_material := StandardMaterial3D.new()
-	disc_material.albedo_color = Color("#458d7e")
-	disc.material_override = disc_material
-	disc.position.y = 0.018
-	proxy.add_child(disc)
+	actor_shadows[id] = ContactShadow.attach(proxy)
 	return proxy
 
 func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: float = 0.0) -> void:
@@ -403,6 +394,8 @@ func _sync(delta: float = 0.0) -> void:
 			actors[id] = _actor_proxy(id)
 		var proxy: Node3D = actors[id]
 		proxy.position = Pilot.to_world(member.global_position - origin)
+		var shadow: MeshInstance3D = actor_shadows[id]
+		shadow.position.y = ContactShadow.receiver_height(member.global_position - origin, pilot.ground_override)
 		var body_heading: Vector2 = member.facing_direction
 		proxy.rotation.y = -body_heading.angle()
 		var use_snapshot: bool = snapshot_enabled and bool(snapshots.get(id, {}).get("usable", false))
