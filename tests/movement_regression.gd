@@ -30,6 +30,14 @@ func _legacy_game():
 	game.legacy_test_map = true
 	return game
 
+func _batch_probe(shape: Shape2D, center: Vector2) -> PhysicsShapeQueryParameters2D:
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = shape
+	query.collision_mask = 1
+	query.transform = Transform2D(0.0, center)
+	return query
+
+
 func _run() -> void:
 	var game = _legacy_game()
 	root.add_child(game)
@@ -1477,7 +1485,46 @@ func _run() -> void:
 		if not passer.route_executing:
 			break
 	_check(not passer.route_executing and passer.position.y < 11.0, "P2 static wall remains impassable")
+	# P2 batch A: after a stop against a wall, the real body fits but
+	# the planner's extra two-unit cushion may already touch the wall.
+	var batch_validator = load("res://scripts/tactical/route_validator.gd").new(20.0)
+	var batch_space: PhysicsDirectSpaceState2D = passer.get_world_2d().direct_space_state
+	var margin_start := Vector2(150, 9.5)
+	var parallel_goal := margin_start + Vector2(50, 0)
+	var escape_goal := margin_start + Vector2(0, -9.5)
+	_check(not batch_space.intersect_shape(_batch_probe(batch_validator.shape, margin_start), 1).is_empty() and batch_space.intersect_shape(_batch_probe(batch_validator.physical_shape, margin_start), 1).is_empty(), "P2A fixture is inside only the planning cushion")
+	_check(batch_validator.reachable_endpoint(batch_space, margin_start, parallel_goal).distance_to(parallel_goal) < 0.1, "P2A margin recovery permits parallel movement")
+	_check(batch_validator.reachable_endpoint(batch_space, margin_start, escape_goal).distance_to(escape_goal) < 0.1, "P2A margin recovery permits moving away")
+	var into_wall: Vector2 = batch_validator.reachable_endpoint(batch_space, margin_start, margin_start + Vector2(0, 100))
+	_check(into_wall.y <= 10.0, "P2A recovery never crosses physical hull boundary")
+	var embedded := Vector2(150, 15)
+	_check(batch_validator.reachable_endpoint(batch_space, embedded, escape_goal) == embedded, "P2A true overlap is not bypassed")
 	overlap_fixture.free()
+	# P2A speed envelope: sample density and authored commands remain independent.
+	var batch_profile = load("res://scripts/tactical/motion_profile.gd")
+	var batch_straight: Array[Vector2] = [Vector2.ZERO, Vector2(8, 0), Vector2(16, 0), Vector2(100, 0)]
+	var batch_corner: Array[Vector2] = [Vector2.ZERO, Vector2(8, 0), Vector2(16, 0), Vector2(16, 100)]
+	var batch_fast: float = batch_profile.approach_limit(Vector2(14, 0), batch_straight, 2, {}, 100.0, 100.0)
+	var batch_slow: float = batch_profile.approach_limit(Vector2(14, 0), batch_corner, 2, {}, 100.0, 100.0)
+	_check(is_equal_approx(batch_fast, 100.0) and batch_slow < 90.0 and batch_slow > 40.0, "P2A straight samples preserve speed and a sharp turn slows approach")
+	var batch_wait: float = batch_profile.approach_limit(Vector2(6, 0), batch_straight, 1, {2: {"mode": "wait_code", "value": Vector2.ZERO}}, 100.0, 100.0)
+	_check(is_equal_approx(batch_wait, sqrt(2000.0)), "P2A braking anticipates explicit wait across multiple samples")
+	_check(batch_profile.requires_stop({"mode": "look_direction", "duration": 1.0}) and not batch_profile.requires_stop({"mode": "fixed_direction"}) and not batch_profile.requires_stop({"mode": "look_direction", "duration": 0.0}), "P2A only stationary actions request braking to zero")
+	# Thin diagonal furniture can fall between discrete directional rays.
+	var batch_prop := StaticBody2D.new()
+	batch_prop.position = Vector2.from_angle(PI / 8.0) * 33.0
+	var batch_prop_shape := RectangleShape2D.new()
+	batch_prop_shape.size = Vector2(2, 2)
+	var batch_prop_collision := CollisionShape2D.new()
+	batch_prop_collision.shape = batch_prop_shape
+	batch_prop.add_child(batch_prop_collision)
+	root.add_child(batch_prop)
+	await physics_frame
+	await physics_frame
+	var batch_pose = load("res://scripts/rendering/compact_pose.gd")
+	var batch_near: float = batch_pose.obstacle_distance(root.world_2d.direct_space_state, Vector2.ZERO)
+	_check(batch_near > 30.0 and batch_near < 34.0, "P2A radial compact probe detects diagonal thin furniture")
+	batch_prop.free()
 	# S3: active finite actions have explicit preserve/cancel semantics.
 	game = _legacy_game()
 	root.add_child(game)
