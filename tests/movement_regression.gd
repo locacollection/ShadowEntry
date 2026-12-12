@@ -1394,6 +1394,40 @@ func _run() -> void:
 	_check(stall_gap >= TacticalOperative.GROUP_BODY_SPACING - 0.1 and actor.active_route == stall_a and stalled_peer.active_route == stall_b, "Deadlock recovery preserves body gap and authored geometry")
 	_check(actor.spacing_stall_seconds == 0.0 and stalled_peer.spacing_blocker == &"", "Pause clears transient stall observations")
 	game.free()
+	# P2.1: use independent spacing in the unobstructed legacy fixture.
+	game = _legacy_game()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var yield_peer: TacticalOperative = game.operator_roster[1]
+	actor.enforce_independent_spacing = true
+	yield_peer.enforce_independent_spacing = true
+	var yield_start: Vector2 = actor.global_position
+	yield_peer.global_position = yield_start + Vector2(70, 0)
+	var yield_destination := yield_start + Vector2(120, 0)
+	var yield_path: Array[Vector2] = [yield_start, yield_destination]
+	actor.assign_route(yield_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
+	var yield_gap := INF
+	for tick in range(180):
+		await physics_frame
+		yield_gap = minf(yield_gap, actor.global_position.distance_to(yield_peer.global_position))
+		if actor.spacing_stall_seconds > 1.6:
+			break
+	_check(not game.is_paused and actor.route_executing and actor.spacing_blocker == yield_peer.name, "P2.1 stationary peer yields without global pause")
+	_check(actor.active_route == yield_path and actor.active_facing_commands.has(1) and yield_gap >= actor.group_body_spacing - 0.1, "P2.1 yield preserves route commands and body clearance")
+	_check(game.status_label.text.contains("WAITING FOR"), "P2.1 sustained wait has explicit feedback")
+	var yield_position: Vector2 = actor.global_position
+	var peer_exit: Array[Vector2] = [yield_peer.global_position, yield_peer.global_position + Vector2(0, 100)]
+	yield_peer.assign_route(peer_exit)
+	for tick in range(180):
+		await physics_frame
+		yield_gap = minf(yield_gap, actor.global_position.distance_to(yield_peer.global_position))
+		if not actor.route_executing:
+			break
+	_check(not game.is_paused and not actor.route_executing and actor.global_position.distance_to(yield_destination) < 0.1 and actor.global_position.distance_to(yield_position) > 1.0, "P2.1 automatically resumes exact route when blocker moves")
+	_check(yield_gap >= actor.group_body_spacing - 0.1 and actor.facing_mode == "fixed_direction" and actor.spacing_blocker == &"", "P2.1 resumed movement preserves clearance, endpoint command and clears wait")
+	game.free()
 	# S3: active finite actions have explicit preserve/cancel semantics.
 	game = _legacy_game()
 	root.add_child(game)

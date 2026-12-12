@@ -468,12 +468,10 @@ func _follow_route(delta: float) -> void:
 			travel_speed = 0.0
 			velocity = Vector2.ZERO
 			var peer: TacticalOperative = spacing["peer"]
-			# Independent plans must not silently consume another actor's endpoint.
-			if enforce_independent_spacing and not _has_spacing_link(peer) and not peer.route_executing:
-				_clear_spacing_stall()
-				route_executing = false
-				route_progress.emit(_remaining_points(), true)
-				return
+			# Independent actors yield even when their blocker is stationary.
+			# A stationary peer is not a wall: keep route index and commands
+			# intact, retry the same swept segment on the next physics tick.
+			# Only linked group endpoints can use spaced-arrival semantics.
 			if not _try_spaced_arrival(peer):
 				stalled_on = peer
 			break
@@ -642,6 +640,7 @@ func _remaining_points() -> Array[Vector2]:
 
 
 func _complete_route() -> void:
+	_clear_spacing_stall()
 	route_executing = false
 	travel_speed = 0.0
 	velocity = Vector2.ZERO
