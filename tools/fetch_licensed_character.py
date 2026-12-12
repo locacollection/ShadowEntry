@@ -5,6 +5,7 @@ import json
 import pathlib
 import struct
 import urllib.request
+from normalize_soldier_rig import normalize
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets/characters/licensed"
@@ -21,7 +22,7 @@ https://zenodo.org/records/8127870
 Retargeted and processed asset via 3d-fps, source revision:
 """ + SOURCE + """
 License: https://creativecommons.org/licenses/by/4.0/
-Shadow Entry adapts scale, orientation, shading and playback.
+Shadow Entry normalizes the mixed-unit armature, inverse bind matrices and animation tracks, and adapts scale, orientation, shading and playback.
 """
 
 def main():
@@ -42,7 +43,7 @@ def main():
     names = [a.get("name", "") for a in gltf.get("animations", [])]
     if not gltf.get("skins") or not all(any(n.startswith(prefix) for n in names) for prefix in ("ready_idle", "mocap_walk_F", "mocap_walk_B", "mocap_walk_L", "mocap_walk_R")):
         raise ValueError("Character is missing skeletal locomotion")
-    (OUT / name).write_bytes(data)
+    (OUT / name).write_bytes(normalize(data))
     (OUT / "CREDITS.txt").write_text(CREDITS, encoding="utf-8")
     print(f"Validated licensed rig: {len(data)} bytes, {len(names)} clips")
 
