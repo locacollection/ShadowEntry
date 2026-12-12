@@ -21,9 +21,10 @@ var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
 # Rendered cutaway height in the same units as the floor (80 units/metre).
 # A high overhead camera with a low optical center reveals room-facing sides.
-const WALL_RENDER_HEIGHT := 112.0
+const WALL_RENDER_HEIGHT := WorldScale.WALL_CUTAWAY_METERS * WorldScale.UNITS_PER_METER
 const WALL_VISUAL_INSET := 6.0
-const MAX_WALL_HEIGHT_RATIO := 0.28
+# Preserve the existing minimum virtual camera height of 5 metres.
+const MAX_WALL_HEIGHT_RATIO := WorldScale.WALL_CUTAWAY_METERS / 5.0
 const VERTICAL_FOV := 36.0
 const PERSPECTIVE_SCREEN_BIAS := 0.20
 var wall_camera_center := Vector2.ZERO
