@@ -287,6 +287,8 @@ func _actor_proxy(id: StringName) -> Node3D:
 	if rig != null:
 		rigs[id] = rig
 		LicensedCharacter.apply_matte_materials(rig)
+		var police_surfaces := LicensedCharacter.apply_police_materials(rig)
+		rig.set_meta("police_surfaces", police_surfaces)
 		rig_skeletons[id] = LicensedCharacter.skeleton(rig)
 		var skeleton: Skeleton3D = rig_skeletons[id]
 		if is_instance_valid(skeleton):
