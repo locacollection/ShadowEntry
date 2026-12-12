@@ -1394,161 +1394,66 @@ func _run() -> void:
 	_check(stall_gap >= TacticalOperative.GROUP_BODY_SPACING - 0.1 and actor.active_route == stall_a and stalled_peer.active_route == stall_b, "Deadlock recovery preserves body gap and authored geometry")
 	_check(actor.spacing_stall_seconds == 0.0 and stalled_peer.spacing_blocker == &"", "Pause clears transient stall observations")
 	game.free()
-	# P2.1: use independent spacing in the unobstructed legacy fixture.
-	game = _legacy_game()
-	root.add_child(game)
-	await process_frame
-	await physics_frame
-	actor = game.operative
-	var yield_peer: TacticalOperative = game.operator_roster[1]
-	actor.enforce_independent_spacing = true
-	yield_peer.enforce_independent_spacing = true
-	var yield_start: Vector2 = actor.global_position
-	yield_peer.global_position = yield_start + Vector2(70, 0)
-	var yield_destination := yield_start + Vector2(120, 0)
-	var yield_path: Array[Vector2] = [yield_start, yield_destination]
-	actor.assign_route(yield_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
-	var yield_gap := INF
-	for tick in range(180):
-		await physics_frame
-		yield_gap = minf(yield_gap, actor.global_position.distance_to(yield_peer.global_position))
-		if actor.spacing_stall_seconds > 1.6:
-			break
-	_check(not game.is_paused and actor.route_executing and actor.spacing_blocker == yield_peer.name, "P2.1 stationary peer yields without global pause")
-	_check(actor.active_route == yield_path and actor.active_facing_commands.has(1) and yield_gap >= actor.group_body_spacing - 0.1, "P2.1 yield preserves route commands and body clearance")
-	_check(game.status_label.text.contains("WAITING FOR"), "P2.1 sustained wait has explicit feedback")
-	var yield_position: Vector2 = actor.global_position
-	var peer_exit: Array[Vector2] = [yield_peer.global_position, yield_peer.global_position + Vector2(0, 100)]
-	yield_peer.assign_route(peer_exit)
-	for tick in range(180):
-		await physics_frame
-		yield_gap = minf(yield_gap, actor.global_position.distance_to(yield_peer.global_position))
-		if not actor.route_executing:
-			break
-	_check(not game.is_paused and not actor.route_executing and actor.global_position.distance_to(yield_destination) < 0.1 and actor.global_position.distance_to(yield_position) > 1.0, "P2.1 automatically resumes exact route when blocker moves")
-	_check(yield_gap >= actor.group_body_spacing - 0.1 and actor.facing_mode == "fixed_direction" and actor.spacing_blocker == &"", "P2.1 resumed movement preserves clearance, endpoint command and clears wait")
-	game.free()
-	# P2.1b: isolated scaled operators with real static-body collision.
-	var passing_fixture := Node2D.new()
-	root.add_child(passing_fixture)
-	var passing_scene := load("res://scenes/actors/operative.tscn") as PackedScene
-	var passer := passing_scene.instantiate() as TacticalOperative
-	var giver := passing_scene.instantiate() as TacticalOperative
+	# P2 production overlap policy: actual scaled bodies, no peer obstruction.
+	var overlap_fixture := Node2D.new()
+	root.add_child(overlap_fixture)
+	var overlap_scene := load("res://scenes/actors/operative.tscn") as PackedScene
+	var passer := overlap_scene.instantiate() as TacticalOperative
+	var blocker := overlap_scene.instantiate() as TacticalOperative
 	passer.name = "Passer"
-	giver.name = "Giver"
-	passing_fixture.add_child(passer)
-	passing_fixture.add_child(giver)
+	blocker.name = "Blocker"
+	overlap_fixture.add_child(passer)
+	overlap_fixture.add_child(blocker)
 	passer.configure_world_clearance(true)
-	giver.configure_world_clearance(true)
-	passer.global_position = Vector2(0, 0)
-	giver.global_position = Vector2(100, 0)
+	blocker.configure_world_clearance(true)
+	passer.position = Vector2.ZERO
+	blocker.position = Vector2(100, 0)
 	await physics_frame
-	var passing_path: Array[Vector2] = [Vector2.ZERO, Vector2(220, 0)]
-	passer.assign_route(passing_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
-	var passing_gap := INF
-	var saw_sidestep := false
-	var max_passing_offset := 0.0
-	var max_passing_yaw := 0.0
-	var route_intact := true
-	for tick in range(360):
-		await physics_frame
-		passing_gap = minf(passing_gap, passer.global_position.distance_to(giver.global_position))
-		saw_sidestep = saw_sidestep or absf(giver.position.y) > 10.0
-		max_passing_offset = maxf(max_passing_offset, maxf(absf(passer.position.y), absf(giver.position.y)))
-		max_passing_yaw = maxf(max_passing_yaw, maxf(absf(passer.pass_body_yaw), absf(giver.pass_body_yaw)))
-		if passer.route_executing:
-			route_intact = route_intact and passer.active_route == passing_path and passer.active_facing_commands.has(1)
-		if not passer.route_executing and giver.yield_phase == 0:
-			break
-	_check(saw_sidestep and route_intact and passing_gap >= passer.group_body_spacing - 0.1, "P2.1b open-space sidestep preserves route and body clearance")
-	_check(max_passing_offset <= TacticalOperative.MAX_PASS_STEP + 0.1 and max_passing_offset > 10.0, "P2.1c each operator takes only a bounded small step")
-	_check(max_passing_yaw > 0.1 and max_passing_yaw <= TacticalOperative.PASS_TURN + 0.001, "P2.1c temporary smooth body rotation")
-	_check(giver.facing_direction.is_equal_approx(Vector2.RIGHT), "P2.1c temporary body turn preserves stationary operator aim")
-	_check(not passer.route_executing and passer.position.distance_to(Vector2(220, 0)) < 0.1 and giver.position.distance_to(Vector2(100, 0)) < 0.1 and giver.yield_phase == 0, "P2.1b stationary peer automatically gives way and returns")
-	# Opposing routes: both endpoints are beyond the encounter.
-	passer.global_position = Vector2(0, 0)
-	giver.global_position = Vector2(140, 0)
-	var opposing_a: Array[Vector2] = [Vector2.ZERO, Vector2(220, 0)]
-	var opposing_b: Array[Vector2] = [Vector2(140, 0), Vector2(-80, 0)]
-	passer.assign_route(opposing_a)
-	giver.assign_route(opposing_b)
-	passing_gap = INF
-	saw_sidestep = false
-	for tick in range(420):
-		await physics_frame
-		passing_gap = minf(passing_gap, passer.position.distance_to(giver.position))
-		saw_sidestep = saw_sidestep or absf(passer.position.y) > 10.0 or absf(giver.position.y) > 10.0
-		if not passer.route_executing and not giver.route_executing:
-			break
-	_check(saw_sidestep and passing_gap >= passer.group_body_spacing - 0.1 and passer.position.distance_to(opposing_a.back()) < 0.1 and giver.position.distance_to(opposing_b.back()) < 0.1, "P2.1b opposing independent routes pass without overlap")
-	# P2.1d: real touch-style routes contain many short, plain samples.
-	passer.global_position = Vector2.ZERO
-	giver.global_position = Vector2(100, 0)
-	giver.assign_route([])
+	_check(passer.allow_peer_overlap and blocker.allow_peer_overlap and passer.collision_mask == 1 and passer.collision_layer == 2, "P2 overlap enabled with static collision mask intact")
 	var dense_path: Array[Vector2] = []
 	for x in range(0, 225, 8):
 		dense_path.append(Vector2(x, 0))
 	passer.assign_route(dense_path, {dense_path.size() - 1: {"mode": "fixed_direction", "value": Vector2.UP}})
-	passing_gap = INF
-	max_passing_offset = 0.0
-	var crossed_samples := false
-	for tick in range(420):
+	var closest := INF
+	var straight := true
+	for tick in range(240):
 		await physics_frame
-		passing_gap = minf(passing_gap, passer.position.distance_to(giver.position))
-		max_passing_offset = maxf(max_passing_offset, maxf(absf(passer.position.y), absf(giver.position.y)))
-		crossed_samples = crossed_samples or (passer.yield_phase == 4 and passer.pass_resume_index > passer.route_index)
-		if not passer.route_executing and giver.yield_phase == 0:
+		closest = minf(closest, passer.position.distance_to(blocker.position))
+		straight = straight and absf(passer.position.y) < 0.1
+		if not passer.route_executing:
 			break
-	_check(crossed_samples and not passer.route_executing and passer.position.distance_to(dense_path.back()) < 0.1 and giver.position.distance_to(Vector2(100, 0)) < 0.1, "P2.1d dense touch samples permit automatic passing and return")
-	_check(passing_gap >= passer.group_body_spacing - 0.1 and max_passing_offset <= TacticalOperative.MAX_PASS_STEP + 0.1 and passer.facing_mode == "fixed_direction", "P2.1d dense path preserves clearance, small steps and final action")
-	# Explicit commands are never silently consumed by lookahead.
-	passer.global_position = Vector2(52, 0)
-	giver.global_position = Vector2(100, 0)
-	var command_path: Array[Vector2] = [Vector2(52, 0), Vector2(80, 0), Vector2(160, 0), Vector2(220, 0)]
-	passer.assign_route(command_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
-	_check(passer._passing_lookahead(giver.position, Vector2.RIGHT, passer.group_body_spacing).is_empty() and passer.active_facing_commands.has(1), "P2.1d lookahead cannot bypass an authored command")
-	# Cancellation of one participant must release the other instead of
-	# leaving it indefinitely in the private local-movement state.
-	passer.assign_route(passing_path)
-	passer.global_position = Vector2(52, 0)
-	var accepted := giver._request_peer_yield(passer, Vector2.RIGHT)
-	_check(accepted, "P2.1d interruption fixture starts paired passing")
-	if accepted:
-		passer.assign_route([])
-		for tick in range(180):
-			await physics_frame
-			if giver.yield_phase == 0:
-				break
-		_check(giver.yield_phase == 0 and passer.yield_phase == 0, "P2.1d cancelled partner releases local passing state")
-	# A participant that cannot finish its sidestep must not hold the
-	# other in the private passing state forever.
-	passer.global_position = Vector2(52, 0)
-	giver.global_position = Vector2(100, 0)
-	passer.assign_route(passing_path)
-	giver.assign_route([])
-	var timeout_accepted := giver._request_peer_yield(passer, Vector2.RIGHT)
-	_check(timeout_accepted, "P2.1d stalled sidestep fixture starts paired passing")
-	if timeout_accepted:
-		giver.set_physics_process(false)
-		passer.cooperative_passing = false
-		for tick in range(240):
-			await physics_frame
-			if passer.yield_phase == 0:
-				break
-		_check(passer.yield_phase == 0 and passer.route_executing and passer.active_route == passing_path, "P2.1d timed-out maneuver releases requester without deleting route")
-		passer.assign_route([])
-		giver.set_physics_process(true)
-		for tick in range(180):
-			await physics_frame
-			if giver.yield_phase == 0:
-				break
-		_check(giver.yield_phase == 0, "P2.1d timed-out partner can return to ordinary simulation")
-	passer.cooperative_passing = true
-	# A 60-unit corridor fits one 40-unit body, but cannot fit two.
-	passer.global_position = Vector2(0, 0)
-	giver.global_position = Vector2(100, 0)
-	passer.assign_route(passing_path)
-	giver.assign_route([])
+	_check(closest < 5.0 and straight and not passer.route_executing and passer.position.distance_to(dense_path.back()) < 0.1, "P2 dense route passes directly through stationary peer")
+	_check(blocker.position == Vector2(100, 0) and passer.facing_mode == "fixed_direction" and passer.spacing_blocker == &"", "P2 stationary peer stays in place and final waypoint command executes")
+	# Both directions and linked group IDs must not introduce peer blocking.
+	passer.position = Vector2.ZERO
+	blocker.position = Vector2(140, 0)
+	var opposing_a: Array[Vector2] = [Vector2.ZERO, Vector2(220, 0)]
+	var opposing_b: Array[Vector2] = [Vector2(140, 0), Vector2(-80, 0)]
+	passer.assign_route(opposing_a)
+	blocker.assign_route(opposing_b)
+	passer.group_route_ids.append(99)
+	blocker.group_route_ids.append(99)
+	closest = INF
+	for tick in range(240):
+		await physics_frame
+		closest = minf(closest, passer.position.distance_to(blocker.position))
+		if not passer.route_executing and not blocker.route_executing:
+			break
+	_check(closest < 5.0 and not passer.route_executing and not blocker.route_executing and passer.position.distance_to(opposing_a.back()) < 0.1 and blocker.position.distance_to(opposing_b.back()) < 0.1, "P2 opposing linked routes cross without peer blocking")
+	# Same exact destination is permitted, not prematurely completed.
+	passer.position = Vector2.ZERO
+	blocker.position = Vector2(100, 0)
+	var same_endpoint: Array[Vector2] = [Vector2.ZERO, blocker.position]
+	passer.assign_route(same_endpoint)
+	blocker.assign_route([])
+	for tick in range(180):
+		await physics_frame
+		if not passer.route_executing:
+			break
+	_check(not passer.route_executing and passer.position.distance_to(blocker.position) < 0.1, "P2 shared endpoint can overlap")
+	# Narrow corridor: overlapping actors still cannot move through walls.
+	passer.position = Vector2.ZERO
+	blocker.position = Vector2(100, 0)
 	for wall_y in [-40.0, 40.0]:
 		var wall := StaticBody2D.new()
 		wall.position = Vector2(100, wall_y)
@@ -1557,13 +1462,22 @@ func _run() -> void:
 		var collision := CollisionShape2D.new()
 		collision.shape = shape
 		wall.add_child(collision)
-		passing_fixture.add_child(wall)
-	for tick in range(180):
+		overlap_fixture.add_child(wall)
+	await physics_frame
+	passer.assign_route(opposing_a)
+	for tick in range(240):
 		await physics_frame
-		if passer.spacing_stall_seconds > 1.6:
+		if not passer.route_executing:
 			break
-	_check(passer.route_executing and passer.spacing_blocker == giver.name and giver.yield_phase == 0 and giver.position.distance_to(Vector2(100, 0)) < 0.1 and passer.position.distance_to(giver.position) >= passer.group_body_spacing - 0.1, "P2.1b narrow passage remains blocked without forced sidestep")
-	passing_fixture.free()
+	_check(not passer.route_executing and passer.position.distance_to(opposing_a.back()) < 0.1 and blocker.position == Vector2(100, 0), "P2 narrow corridor permits peer overlap")
+	var wall_path: Array[Vector2] = [passer.position, passer.position + Vector2(0, 100)]
+	passer.assign_route(wall_path)
+	for tick in range(120):
+		await physics_frame
+		if not passer.route_executing:
+			break
+	_check(not passer.route_executing and passer.position.y < 11.0, "P2 static wall remains impassable")
+	overlap_fixture.free()
 	# S3: active finite actions have explicit preserve/cancel semantics.
 	game = _legacy_game()
 	root.add_child(game)
@@ -2026,7 +1940,7 @@ func _run() -> void:
 	_check(is_equal_approx(game.route_validator.shape.radius, world_scale.OPERATOR_BODY_RADIUS + 2.0), "Default route sweep uses scaled operator clearance")
 	for member in game.operator_roster:
 		var shape_node := member.get_node("CollisionShape2D") as CollisionShape2D
-		_check(is_equal_approx((shape_node.shape as CircleShape2D).radius, world_scale.OPERATOR_BODY_RADIUS) and member.group_body_spacing >= world_scale.OPERATOR_BODY_RADIUS * 2.0, "Default physical body and actor spacing share visual scale")
+		_check(is_equal_approx((shape_node.shape as CircleShape2D).radius, world_scale.OPERATOR_BODY_RADIUS) and member.allow_peer_overlap and member.scaled_world_clearance, "Default world keeps scaled physical body and permits peer overlap")
 	var layout_api = load("res://scripts/world/interior_layout.gd")
 	var clearance: float = game.route_validator.shape.radius
 	var spawn_positions: Array = []
