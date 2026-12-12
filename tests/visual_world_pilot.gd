@@ -226,6 +226,7 @@ func _run() -> void:
 	_check(preview.pilot.has_node("ArtBuilder"), "existing detailed furniture builder used")
 	var joined := preview.pilot.get_node("JoinedWalls") as MeshInstance3D
 	_check(joined.get_surface_override_material(1) is ShaderMaterial, "cutaway cap uses architectural section material")
+	_check(is_equal_approx(Pilot.WALL_HEIGHT, TacticalFloor.WALL_RENDER_HEIGHT / Scale.UNITS_PER_METER) and is_equal_approx(joined.get_aabb().end.y, Scale.WALL_CUTAWAY_METERS), "Classic and playable 3D use identical architectural section height")
 	var sun := preview.pilot.get_node("SceneSun") as DirectionalLight3D
 	_check(sun.shadow_opacity < 0.7 and sun.light_energy < 0.6, "softened sunlight and shadows")
 	_check(preview.pilot.has_node("RoomLights"), "room lights restored")

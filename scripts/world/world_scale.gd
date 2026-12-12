@@ -7,6 +7,8 @@ const DOOR_METERS := Vector2(0.20, 0.80)
 const CABINET_METERS := Vector2(1.40, 0.50)
 const SOFA_METERS := Vector2(0.80, 1.60)
 const WALL_METERS := 0.35
+# Rendered architectural section, not the full building ceiling height.
+const WALL_CUTAWAY_METERS := 2.0
 const OPERATOR_ORTHO_METERS := 1.85
 const OPERATOR_ART_METERS := 1.0
 const OPERATOR_MARKER_METERS := 0.44

@@ -1904,7 +1904,7 @@ func _run() -> void:
 	# contaminate the independent furniture-only occlusion volumes.
 	var prop_depth_count: int = shared_furniture.depth_boxes.size()
 	var joined_wall_fixture := {"strips": [Rect2(-160, -8, 120, 16), Rect2(40, -8, 120, 16)], "edges": []}
-	var shared_walls: Node3D = shared_furniture.build_wall_geometry(model_root, joined_wall_fixture, 112.0)
+	var shared_walls: Node3D = shared_furniture.build_wall_geometry(model_root, joined_wall_fixture, TacticalFloor.WALL_RENDER_HEIGHT)
 	_check(shared_furniture.walls_in_scene and shared_walls.get_child_count() == 4, "G5.9 wall body and cap geometry share the furniture scene")
 	var opening_clear := true
 	var full_height := 0.0
@@ -1913,12 +1913,17 @@ func _run() -> void:
 		var wall_bounds: AABB = wall_part.global_transform * wall_part.get_aabb()
 		opening_clear = opening_clear and not wall_bounds.has_point(Vector3(0, 0.7, 0))
 		full_height = maxf(full_height, wall_bounds.end.y)
-	_check(opening_clear and is_equal_approx(full_height, 112.0 / world_scale.UNITS_PER_METER), "G5.9 walls preserve openings and exact cutaway height")
+	_check(opening_clear and is_equal_approx(full_height, world_scale.WALL_CUTAWAY_METERS), "G5.9 walls preserve openings and exact cutaway height")
+	_check(is_equal_approx(TacticalFloor.WALL_RENDER_HEIGHT / world_scale.UNITS_PER_METER, world_scale.WALL_CUTAWAY_METERS) and world_scale.WALL_CUTAWAY_METERS > world_scale.OPERATOR_ORTHO_METERS, "shared wall section exceeds standing operator height")
+	for zoom_value in [0.65, 1.1, 2.0, 3.8]:
+		var prior_ratio: float = 0.28 * (1.0 - exp(-(112.0 * float(zoom_value) / (270.0 / tan(deg_to_rad(36.0 * 0.5)))) / 0.28))
+		var revised_ratio: float = TacticalFloor.perspective_height_ratio(float(zoom_value), 540.0)
+		_check(is_equal_approx(1.4 / prior_ratio, world_scale.WALL_CUTAWAY_METERS / revised_ratio), "wall section height change preserves conceptual camera distance")
 	_check(shared_furniture.depth_boxes.size() == prop_depth_count, "G5.9 wall volumes are not duplicated into furniture occlusion")
 	var cap_part := shared_walls.get_child(1) as MeshInstance3D
 	_check(cap_part.material_override is ShaderMaterial and (cap_part.material_override as ShaderMaterial).shader != null, "A1.11 architectural cut section uses shared world-space markings")
 	var rim_fixture := [{"strips": [Rect2(-80,-8,160,16)], "edges": [[Vector2(-80,-8), Vector2(80,-8), Vector2.UP]]}]
-	var rim_wall: Node3D = shared_furniture.build_wall_geometry(model_root, rim_fixture[0], 112.0)
+	var rim_wall: Node3D = shared_furniture.build_wall_geometry(model_root, rim_fixture[0], TacticalFloor.WALL_RENDER_HEIGHT)
 	var rim := rim_wall.get_node_or_null("CutawayRim") as MeshInstance3D
 	_check(rim != null and rim.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and rim.mesh.get_surface_count() == 1, "A1.11 perimeter marking uses one non-shadow-casting mesh")
 	# G6.0: real ground receivers use the gameplay plane without new collisions.

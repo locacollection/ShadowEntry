@@ -2,7 +2,7 @@ extends Node3D
 ## Standalone visual-only fixture. No gameplay collision or input ownership.
 const Scale = preload("res://scripts/world/world_scale.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
-const WALL_HEIGHT := 2.0
+const WALL_HEIGHT := Scale.WALL_CUTAWAY_METERS
 var live_mode := false
 var furniture_override: Array = []
 var detailed_art := false
