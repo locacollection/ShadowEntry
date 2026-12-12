@@ -23,10 +23,17 @@ static func prepare(root: Node3D) -> Dictionary:
 		if part.mesh == null:
 			continue
 		report["meshes"] += 1
-		var skin := part.skin
+		var skin: Skin = part.skin
 		if skin == null:
 			# Some imports register an implicit skin. Never assign a guessed
 			# rest skin to a mesh with unknown joint-index ordering.
+			if part.mesh is ArrayMesh:
+				var array_mesh := part.mesh as ArrayMesh
+				for surface in range(array_mesh.get_surface_count()):
+					if array_mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_BONES:
+						report["skinned"] += 1
+						report["invalid"] += 1
+						break
 			continue
 		report["skinned"] += 1
 		var skeleton: Skeleton3D
@@ -53,7 +60,7 @@ static func prepare(root: Node3D) -> Dictionary:
 			original_materials.append(part.get_surface_override_material(surface))
 			report["surfaces"] += 1
 		part.set_meta("diagnostic_original_materials", original_materials)
-		part.set_meta("diagnostic_original_override", part.material_override)
+		part.set_meta("diagnostic_original_override", [part.material_override])
 		part.set_meta("diagnostic_valid_skin", true)
 	report["usable"] = report["valid"] > 0 and report["invalid"] == 0
 	return report
@@ -64,7 +71,7 @@ static func set_opaque(root: Node3D, enabled: bool) -> void:
 		if not part.has_meta("diagnostic_valid_skin"):
 			continue
 		var originals: Array = part.get_meta("diagnostic_original_materials")
-		var original_override: Material = part.get_meta("diagnostic_original_override")
+		var original_override: Material = part.get_meta("diagnostic_original_override")[0]
 		if not enabled:
 			part.material_override = original_override
 			for surface in range(originals.size()):
@@ -75,7 +82,7 @@ static func set_opaque(root: Node3D, enabled: bool) -> void:
 			var source: Material = original_override if original_override != null else originals[surface]
 			if source == null:
 				source = part.mesh.surface_get_material(surface)
-			var material := source.duplicate() as StandardMaterial3D if source is StandardMaterial3D else StandardMaterial3D.new()
+			var material: StandardMaterial3D = source.duplicate() as StandardMaterial3D if source is StandardMaterial3D else StandardMaterial3D.new()
 			material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 			material.cull_mode = BaseMaterial3D.CULL_DISABLED
 			var color := material.albedo_color
