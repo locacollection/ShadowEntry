@@ -200,6 +200,8 @@ func _ready() -> void:
 		map_camera.zoom = Vector2.ONE * 1.7
 		map_camera.force_update_scroll()
 		_refresh_route_visual_scale()
+	if not legacy_test_map and DisplayServer.get_name() != "headless" and control_preferences.primary_3d:
+		_apply_primary_graphics(true)
 
 
 func _spawn_initial_operative() -> void:
@@ -821,6 +823,12 @@ func _build_controls_panel(root: Control) -> void:
 	detail_toggle.button_pressed = control_preferences.detailed_characters
 	detail_toggle.toggled.connect(_set_detailed_characters)
 	column.add_child(detail_toggle)
+	if not legacy_test_map:
+		var primary_toggle := CheckButton.new()
+		primary_toggle.text = "Unified 3D gameplay"
+		primary_toggle.button_pressed = control_preferences.primary_3d
+		primary_toggle.toggled.connect(_set_primary_graphics)
+		column.add_child(primary_toggle)
 	var performance_toggle := CheckButton.new()
 	performance_toggle.text = "Performance monitor"
 	performance_toggle.toggled.connect(performance_monitor.set_enabled)
@@ -1197,13 +1205,36 @@ func _panel_style(fill_color: Color, border_color: Color, corner: int) -> StyleB
 	return style
 
 
-func _toggle_live_3d() -> void:
+func _ensure_live_3d() -> bool:
 	if not is_instance_valid(live_3d_root):
-		return
+		return false
 	if not is_instance_valid(live_3d_preview):
 		live_3d_preview = Live3DPreview.new()
 		live_3d_root.add_child(live_3d_preview)
 		live_3d_preview.setup(self)
+	return true
+
+
+func _apply_primary_graphics(enabled: bool) -> void:
+	if not enabled and not is_instance_valid(live_3d_preview):
+		return
+	if not _ensure_live_3d():
+		return
+	live_3d_preview.set_primary_gameplay(enabled)
+	live_3d_button.set_pressed_no_signal(live_3d_preview.visible)
+
+
+func _set_primary_graphics(enabled: bool) -> void:
+	_cancel_route_gesture()
+	control_preferences.primary_3d = enabled
+	_apply_primary_graphics(enabled)
+	_save_control_preferences()
+	_update_status("UNIFIED 3D GAMEPLAY" if enabled else "CLASSIC FALLBACK")
+
+
+func _toggle_live_3d() -> void:
+	if not _ensure_live_3d():
+		return
 	var enabled := not live_3d_preview.visible
 	live_3d_preview.set_open(enabled)
 	live_3d_button.set_pressed_no_signal(enabled)
