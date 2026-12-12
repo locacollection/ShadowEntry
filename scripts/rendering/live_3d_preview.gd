@@ -7,6 +7,11 @@ const PREVIEW_SIZE := Vector2i(640, 400)
 const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
 const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
 var skin_reports: Dictionary = {}
+var rig_skeletons: Dictionary = {}
+var pose_transitions: Dictionary = {}
+const POSE_BLEND_SECONDS := 0.16
+const PLAYABLE_FOV := 28.0
+const INSET_FOV := 48.0
 var opaque_diagnostic := false
 var skin_status: Label
 var snapshot_enabled := false
@@ -193,8 +198,8 @@ func _set_skeletal(enabled: bool) -> void:
 	else:
 		_sync()
 
-func _process(_delta: float) -> void:
-	_sync()
+func _process(delta: float) -> void:
+	_sync(delta)
 
 func _rebuild(floor_key: StringName) -> void:
 	if is_instance_valid(pilot):
@@ -203,6 +208,8 @@ func _rebuild(floor_key: StringName) -> void:
 	actors.clear()
 	rigs.clear()
 	skin_reports.clear()
+	rig_skeletons.clear()
+	pose_transitions.clear()
 	snapshots.clear()
 	snapshot_enabled = false
 	snapshot_toggle.set_pressed_no_signal(false)
@@ -260,6 +267,8 @@ func _actor_proxy(id: StringName) -> Node3D:
 	var rig := LicensedCharacter.attach(proxy)
 	if rig != null:
 		rigs[id] = rig
+		LicensedCharacter.apply_matte_materials(rig)
+		rig_skeletons[id] = LicensedCharacter.skeleton(rig)
 		var report := SkinCompatibility.prepare(rig)
 		skin_reports[id] = report
 		SkinCompatibility.set_opaque(rig, opaque_diagnostic)
@@ -279,7 +288,30 @@ func _actor_proxy(id: StringName) -> Node3D:
 	proxy.add_child(disc)
 	return proxy
 
-func _sync() -> void:
+func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
+	var skeleton: Skeleton3D = rig_skeletons.get(id)
+	var mode: String = gait.mode
+	var fraction: float = gait.idle_phase / TAU if mode == "idle" else gait.phase / TAU
+	if not is_instance_valid(skeleton):
+		LicensedCharacter.sample(rig, mode, fraction)
+		return
+	var state: Dictionary = pose_transitions.get(id, {})
+	if state.is_empty():
+		state = {"mode": mode, "time": POSE_BLEND_SECONDS}
+	elif state["mode"] != mode:
+		state = {"mode": mode, "time": 0.0, "from": LicensedCharacter.capture_pose(skeleton)}
+	LicensedCharacter.sample(rig, mode, fraction)
+	var elapsed: float = minf(POSE_BLEND_SECONDS, float(state["time"]) + maxf(0.0, delta))
+	state["time"] = elapsed
+	if elapsed < POSE_BLEND_SECONDS and state.has("from"):
+		var previous: Array[Transform3D] = state["from"]
+		LicensedCharacter.blend_pose(skeleton, previous, smoothstep(0.0, POSE_BLEND_SECONDS, elapsed))
+	else:
+		state.erase("from")
+	pose_transitions[id] = state
+
+
+func _sync(delta: float = 0.0) -> void:
 	if not is_instance_valid(host):
 		return
 	var floor_key: StringName = host.viewed_floor
@@ -311,9 +343,9 @@ func _sync() -> void:
 			var rig: Node3D = rigs[id]
 			rig.visible = use_rig
 			if use_rig:
-				var gait = member.character_gait
-				var fraction: float = gait.idle_phase / TAU if gait.mode == "idle" else gait.phase / TAU
-				LicensedCharacter.sample(rig, gait.mode, fraction)
+				_sample_operator(id, rig, member.character_gait, 0.0 if host.is_paused else delta)
+			else:
+				pose_transitions.erase(id)
 	for id in actors:
 		var proxy: Node3D = actors[id]
 		proxy.visible = active.has(id)
@@ -351,6 +383,7 @@ func _sync() -> void:
 		skin_status.text = "Skin: %d/%d bound%s" % [valid_count, active_count, " • opaque" if opaque_diagnostic else ""]
 	var zoom: float = clampf(host.map_camera.zoom.x, 0.65, 3.8)
 	if full_screen:
+		camera.fov = PLAYABLE_FOV
 		# A vertical perspective camera projects the ground plane exactly like
 		# the existing Camera2D. Elevated objects still have true perspective.
 		var view_size: Vector2 = host.get_viewport().get_visible_rect().size
@@ -371,6 +404,7 @@ func _sync() -> void:
 		full_overlay.render_viewport = target
 		caption.text = "PLAYABLE 3D • %s" % String(floor_key).to_upper()
 	else:
+		camera.fov = INSET_FOV
 		var center: Vector2 = host.map_camera.global_position - origin
 		var focus := Pilot.to_world(center)
 		camera.position = focus + Vector3(0, 13.5, 9.5) * (1.1 / zoom)

@@ -75,3 +75,42 @@ static func sample(model: Node3D, mode: String, fraction: float) -> void:
 		player.play(clip)
 	var animation := player.get_animation(clip)
 	player.seek(fposmod(fraction,1.0) * animation.length,true)
+
+# Preserve the licensed texture maps, but reduce the polished-plastic
+# appearance in the shared scene. Never mutate the imported resource.
+static func apply_matte_materials(model: Node3D) -> void:
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		if part.mesh == null:
+			continue
+		for surface in range(part.mesh.get_surface_count()):
+			var source := part.get_active_material(surface) as StandardMaterial3D
+			if source == null:
+				continue
+			var material := source.duplicate() as StandardMaterial3D
+			material.metallic = minf(material.metallic, 0.12)
+			material.metallic_specular = minf(material.metallic_specular, 0.25)
+			material.roughness = maxf(material.roughness, 0.82)
+			# Embedded roughness/metal maps would multiply the scalar values.
+			# Keep albedo and normals; prefer predictable matte response here.
+			material.metallic_texture = null
+			material.roughness_texture = null
+			part.set_surface_override_material(surface, material)
+
+static func skeleton(model: Node3D) -> Skeleton3D:
+	for node in model.find_children("*", "Skeleton3D", true, false):
+		return node as Skeleton3D
+	return null
+
+static func capture_pose(rig: Skeleton3D) -> Array[Transform3D]:
+	var result: Array[Transform3D] = []
+	for index in range(rig.get_bone_count()):
+		result.append(rig.get_bone_pose(index))
+	return result
+
+static func blend_pose(rig: Skeleton3D, previous: Array[Transform3D], amount: float) -> void:
+	if previous.size() != rig.get_bone_count():
+		return
+	for index in range(rig.get_bone_count()):
+		var destination := rig.get_bone_pose(index)
+		rig.set_bone_pose(index, previous[index].interpolate_with(destination, clampf(amount, 0.0, 1.0)))
