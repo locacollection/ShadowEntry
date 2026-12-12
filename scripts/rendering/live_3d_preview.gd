@@ -241,7 +241,7 @@ func _rebuild(floor_key: StringName) -> void:
 	actor_shadows.clear()
 	actor_lights.clear()
 	actor_light_layers.clear()
-	actor_light_zones.clear()
+	actor_light_zones = []
 	rigs.clear()
 	skin_reports.clear()
 	rig_skeletons.clear()
@@ -266,7 +266,7 @@ func _rebuild(floor_key: StringName) -> void:
 	camera = pilot.get_node("PilotCamera") as Camera3D
 	var builder: Node = pilot.get_node_or_null("ArtBuilder")
 	if builder != null:
-		actor_light_zones = builder.lighting_zones
+		actor_light_zones = builder.get("lighting_zones")
 
 func _mesh_box(parent: Node3D, size: Vector3, color: Color) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
