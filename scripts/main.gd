@@ -1716,6 +1716,11 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		_append_route_point(_screen_to_world(screen_position), true)
 		if group_route_gesture:
 			if draft_route.size() > gesture_prefix_size and is_paused:
+				var group_candidate: Array[Vector2] = edit_preview["points"]
+				if not _route_commit_clear(group_candidate, gesture_prefix_size):
+					_update_status("EDIT BLOCKED • ORIGINAL ROUTE KEPT")
+					_cancel_route_gesture()
+					return
 				var joined := not group_join.is_empty()
 				if joined:
 					_commit_group_join()
@@ -1741,6 +1746,10 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 			if not edit_join.is_empty():
 				var join_point: Vector2 = edit_join["point"]
 				current_join = RouteEditor.nearest_join(planned_route, prefix.back(), current_keep, join_point, 0.1, 0.0)
+				if current_join.is_empty():
+					_update_status("REJOIN CHANGED • ORIGINAL ROUTE KEPT")
+					_cancel_route_gesture()
+					return
 			var composed := RouteEditor.compose(planned_route, waypoint_facing, rebased, current_keep, prefix.size(), current_join)
 			var candidate: Array[Vector2] = composed["points"]
 			if _route_commit_clear(candidate, prefix.size()):
