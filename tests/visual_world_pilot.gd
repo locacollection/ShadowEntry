@@ -618,6 +618,26 @@ func _run() -> void:
 	_check(preview.renderer_active() and preview.full_overlay.visible and preview.is_processing() and preview.target.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "primary gameplay renders without diagnostic panel")
 	_check(member.legacy_render_suspended and floor_node.legacy_render_suspended and member.is_physics_processing(), "primary gameplay suspends only legacy presentation")
 	_check(monitor.current_mode().begins_with("Playable 3D / Skeletal"), "primary gameplay profiler identifies hidden-panel renderer")
+	# Compare both ground and elevated projections with the actual Classic
+	# optical origin and height, including off-centre wall faces.
+	var primary_view: Vector2 = game.get_viewport().get_visible_rect().size
+	var primary_origin: Vector2 = game.floor_registry.origin(game.viewed_floor)
+	var classic_optical: Vector2 = TacticalFloor.perspective_camera_origin(game.map_camera, primary_view)
+	var classic_height_ratio: float = TacticalFloor.perspective_height_ratio(game.map_camera.zoom.y, primary_view.y)
+	_check(preview.camera.projection == Camera3D.PROJECTION_FRUSTUM, "primary renderer restores Classic off-axis frustum")
+	_check(is_equal_approx(preview.camera.position.y, Scale.WALL_CUTAWAY_METERS / classic_height_ratio), "primary camera matches Classic virtual height")
+	for fraction in [Vector2(0.25, 0.25), Vector2(0.5, 0.5), Vector2(0.75, 0.75)]:
+		var screen_point: Vector2 = primary_view * fraction
+		var world_point: Vector2 = game._screen_to_world(screen_point)
+		var expected_cap: Vector2 = game.get_viewport().get_canvas_transform() * TacticalFloor.project_wall_top(world_point, classic_optical, 1.0 / (1.0 - classic_height_ratio))
+		var projected_ground: Vector2 = preview.camera.unproject_position(Pilot.to_world(world_point - primary_origin)) * primary_view / Vector2(preview.target.size)
+		var projected_cap: Vector2 = preview.camera.unproject_position(Pilot.to_world(world_point - primary_origin) + Vector3.UP * Scale.WALL_CUTAWAY_METERS) * primary_view / Vector2(preview.target.size)
+		_check(projected_ground.distance_to(screen_point) < 2.0, "primary Classic lens retains ground registration")
+		_check(projected_cap.distance_to(expected_cap) < 2.0, "primary wall top matches Classic perspective")
+	preview._set_depth_camera(true)
+	_check(preview.camera.projection == Camera3D.PROJECTION_PERSPECTIVE, "optional centred depth camera remains available")
+	preview._set_depth_camera(false)
+	_check(preview.camera.projection == Camera3D.PROJECTION_FRUSTUM, "return to Classic lens without restarting")
 	game._toggle_live_3d()
 	_check(preview.visible and preview.full_overlay.visible and preview.full_toggle.disabled, "diagnostics open without switching out of primary gameplay")
 	game._toggle_live_3d()

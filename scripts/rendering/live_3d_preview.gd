@@ -2,6 +2,7 @@ extends PanelContainer
 ## Optional perspective renderer. The existing 2D scene owns input, collision and time.
 const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
 const Scale = preload("res://scripts/world/world_scale.gd")
+const LightingProfile = preload("res://scripts/rendering/map_lighting_profile.gd")
 const Prop = preload("res://scripts/world/interactive_map_object.gd")
 const PREVIEW_SIZE := Vector2i(640, 400)
 const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
@@ -566,26 +567,35 @@ func _sync(delta: float = 0.0) -> void:
 		var ground_scale := maxf(canvas.get_scale().y, 0.01)
 		var lens := playable_lens(view_size.y, ground_scale, depth_camera, zoom)
 		var height := lens.x
-		camera.fov = lens.y
 		var ratio := minf(1.0, 960.0 / maxf(view_size.x, 1.0))
 		var render_size := Vector2i(maxi(64, roundi(view_size.x * ratio)), maxi(64, roundi(view_size.y * ratio)))
 		if target.size != render_size:
 			target.size = render_size
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
-		camera.position = focus + Vector3.UP * height
-		camera.look_at(focus, Vector3.FORWARD)
-		camera.near = maxf(0.1, height - PLAYABLE_DEPTH_MARGIN)
-		camera.far = maxf(60.0, height + 25.0)
+		if primary_gameplay and not depth_camera:
+			# Match the Classic wall, furniture and character projection exactly.
+			# Off-axis frustum keeps the ground plane registered to Camera2D.
+			var optical_map: Vector2 = TacticalFloor.perspective_camera_origin(host.map_camera, view_size) - origin
+			var optical: Vector3 = Pilot.to_world(optical_map)
+			var classic_ratio: float = TacticalFloor.perspective_height_ratio(zoom, view_size.y)
+			height = Scale.WALL_CUTAWAY_METERS / maxf(classic_ratio, 0.001)
+			var clip: Vector2 = LightingProfile.camera_depth(height, 2.5)
+			camera.position = optical + Vector3.UP * height
+			camera.look_at(camera.position + Vector3.DOWN, Vector3.FORWARD)
+			var offset := Vector2(focus.x - optical.x, optical.z - focus.z) * clip.x / height
+			camera.set_frustum(view_size.y / (ground_scale * Scale.UNITS_PER_METER) * clip.x / height, offset, clip.x, clip.y)
+		else:
+			camera.position = focus + Vector3.UP * height
+			camera.look_at(focus, Vector3.FORWARD)
+			camera.set_perspective(lens.y, maxf(0.1, height - PLAYABLE_DEPTH_MARGIN), maxf(60.0, height + 25.0))
 		var sun := pilot.get_node_or_null("SceneSun") as DirectionalLight3D
 		if sun != null:
 			sun.directional_shadow_max_distance = height + 5.0
 		full_overlay.view_camera = camera
 		full_overlay.render_viewport = target
-		caption.text = "PLAYABLE 3D • %s • %s" % [String(floor_key).to_upper(), "DEPTH" if depth_camera else "ALIGNED"]
+		caption.text = "PLAYABLE 3D • %s • %s" % [String(floor_key).to_upper(), "DEPTH" if depth_camera else ("CLASSIC LENS" if primary_gameplay else "ALIGNED")]
 	else:
-		camera.fov = INSET_FOV
-		camera.near = 0.1
-		camera.far = 60.0
+		camera.set_perspective(INSET_FOV, 0.1, 60.0)
 		var sun := pilot.get_node_or_null("SceneSun") as DirectionalLight3D
 		if sun != null:
 			sun.directional_shadow_max_distance = 35.0
