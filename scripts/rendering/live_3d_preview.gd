@@ -9,7 +9,7 @@ const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibilit
 var skin_reports: Dictionary = {}
 var rig_skeletons: Dictionary = {}
 var pose_transitions: Dictionary = {}
-const POSE_BLEND_SECONDS := 0.16
+const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
 const PLAYABLE_FOV := 28.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
@@ -307,22 +307,32 @@ func _actor_proxy(id: StringName) -> Node3D:
 
 func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 	var skeleton: Skeleton3D = rig_skeletons.get(id)
-	var mode: String = gait.mode
-	var fraction: float = gait.idle_phase / TAU if mode == "idle" else gait.phase / TAU
+	var state: Dictionary = pose_transitions.get(id, {})
+	# Freeze the exact displayed pose, including an in-progress crossfade.
+	if host.is_paused and not state.is_empty():
+		return
+	var previous_mode := str(state.get("mode", ""))
+	var mode: String = Locomotion.select_mode(gait.mode, gait.travel_heading, gait.last_facing, previous_mode)
+	var fraction: float = Locomotion.sample_fraction(mode, gait.phase, gait.idle_phase)
 	if not is_instance_valid(skeleton):
 		LicensedCharacter.sample(rig, mode, fraction)
 		return
-	var state: Dictionary = pose_transitions.get(id, {})
 	if state.is_empty():
-		state = {"mode": mode, "time": POSE_BLEND_SECONDS}
-	elif state["mode"] != mode:
-		state = {"mode": mode, "time": 0.0, "from": LicensedCharacter.capture_pose(skeleton)}
+		state = {"mode": mode, "time": 0.0, "duration": 0.0}
+	elif previous_mode != mode:
+		state = {"mode": mode, "time": 0.0, "duration": Locomotion.transition_seconds(previous_mode, mode), "from": LicensedCharacter.capture_pose(skeleton)}
+	var duration: float = state["duration"]
+	var elapsed: float = minf(duration, float(state["time"]) + maxf(0.0, delta))
+	# Do not evaluate the imported animation again for identical completed
+	# samples. This also avoids redundant work on UI-only synchronization.
+	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction):
+		return
 	LicensedCharacter.sample(rig, mode, fraction)
-	var elapsed: float = minf(POSE_BLEND_SECONDS, float(state["time"]) + maxf(0.0, delta))
 	state["time"] = elapsed
-	if elapsed < POSE_BLEND_SECONDS and state.has("from"):
+	state["fraction"] = fraction
+	if elapsed < duration and state.has("from"):
 		var previous: Array[Transform3D] = state["from"]
-		LicensedCharacter.blend_pose(skeleton, previous, smoothstep(0.0, POSE_BLEND_SECONDS, elapsed))
+		LicensedCharacter.blend_pose(skeleton, previous, smoothstep(0.0, duration, elapsed))
 	else:
 		state.erase("from")
 	pose_transitions[id] = state
