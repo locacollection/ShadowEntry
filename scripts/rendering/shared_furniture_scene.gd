@@ -47,7 +47,7 @@ var opening_materials: Dictionary = {}
 const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 const ContactAmbient = preload("res://scripts/rendering/contact_ambient.gd")
 
-func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = 112.0, ground_specs: Array = [], zones: Array = [], outdoor_specs: Array = []) -> void:
+func build(specs: Array, wall_base: Dictionary = {}, wall_height: float = Scale.WALL_CUTAWAY_METERS * Scale.UNITS_PER_METER, ground_specs: Array = [], zones: Array = [], outdoor_specs: Array = []) -> void:
 	if is_instance_valid(viewport) or DisplayServer.get_name() == "headless":
 		return
 	viewport = SubViewport.new()
