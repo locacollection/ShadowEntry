@@ -20,6 +20,8 @@ var visual_open_fraction := 0.0
 var legacy_render_suspended := false
 var shared_opening_registered := false
 var shared_opening_visible := false
+var leaf_body: StaticBody2D
+var leaf_collision: CollisionShape2D
 const DOOR_LEAF_HALF_THICKNESS := 2.1
 const DOOR_JAMB_WIDTH := 2.5
 const DOOR_SEAT_OVERLAP := 0.85
@@ -44,6 +46,15 @@ func configure(id: StringName, floor_key: StringName, label_text: String, prop_k
 	rect.size = body_size()
 	shape_node.shape = rect
 	add_child(shape_node)
+	if integrated and kind == "door":
+		leaf_body = StaticBody2D.new()
+		leaf_body.name = "DoorLeafBody"
+		leaf_body.collision_mask = 0
+		leaf_collision = CollisionShape2D.new()
+		leaf_collision.name = "LeafFootprint"
+		leaf_collision.shape = RectangleShape2D.new()
+		leaf_body.add_child(leaf_collision)
+		add_child(leaf_body)
 	visual_open_fraction = _visual_target()
 	_apply_state()
 
@@ -70,7 +81,48 @@ func state_text() -> String:
 
 func _apply_state() -> void:
 	collision_layer = 1 if blocks_at(state) else 0
+	_sync_leaf_collision()
 	queue_redraw()
+
+# The aperture stays conservatively solid until fully open. In the open
+# state the actual rotated leaf footprint is still a physical obstacle.
+# Collision uses the requested stable pose; the render transition is cosmetic.
+func _sync_leaf_collision() -> void:
+	if not is_instance_valid(leaf_body):
+		return
+	var geometry := integrated_door_geometry(_visual_target())
+	var leaf: Rect2 = geometry["leaf"]
+	var hinge: Vector2 = geometry["hinge"]
+	var angle: float = geometry["angle"]
+	var footprint := leaf_collision.shape as RectangleShape2D
+	footprint.size = leaf.size
+	leaf_collision.position = hinge + (leaf.get_center() - hinge).rotated(angle)
+	leaf_collision.rotation = angle
+	leaf_body.collision_layer = 1
+
+
+# Occupancy of the swept visual leaf, using conservative sample padding.
+# Coordinates are local game units. No changes to actor dimensions.
+func swing_intersects_circle(world_center: Vector2, radius: float, next: int) -> bool:
+	if not integrated or kind != "door":
+		return false
+	var local := to_local(world_center)
+	var first := integrated_door_geometry(visual_open_fraction)
+	var last := integrated_door_geometry(float(next) * 0.5)
+	var leaf: Rect2 = first["leaf"]
+	var hinge: Vector2 = first["hinge"]
+	var start_angle: float = first["angle"]
+	var end_angle: float = last["angle"]
+	var steps := maxi(1, ceili(absf(end_angle - start_angle) / deg_to_rad(5.0)))
+	var padding := body_size().y * absf(end_angle - start_angle) / float(steps) * 0.5
+	for i in range(steps + 1):
+		var angle := lerpf(start_angle, end_angle, float(i) / float(steps))
+		var point := hinge + (local - hinge).rotated(-angle)
+		var closest := point.clamp(leaf.position, leaf.end)
+		if point.distance_to(closest) <= radius + padding:
+			return true
+	return false
+
 
 func _visual_target() -> float:
 	return float(state) * 0.5
