@@ -5,6 +5,10 @@ const Scale = preload("res://scripts/world/world_scale.gd")
 const Prop = preload("res://scripts/world/interactive_map_object.gd")
 const PREVIEW_SIZE := Vector2i(640, 400)
 const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
+const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
+var skin_reports: Dictionary = {}
+var opaque_diagnostic := false
+var skin_status: Label
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 const FullOverlay = preload("res://scripts/rendering/full_3d_overlay.gd")
 var skeletal_enabled := false
@@ -48,6 +52,15 @@ func setup(game) -> void:
 	rig_toggle.button_pressed = false
 	rig_toggle.toggled.connect(_set_skeletal)
 	column.add_child(rig_toggle)
+	var opaque_toggle := CheckButton.new()
+	opaque_toggle.text = "Opaque skin test"
+	opaque_toggle.toggled.connect(_set_opaque_diagnostic)
+	column.add_child(opaque_toggle)
+	skin_status = Label.new()
+	skin_status.add_theme_font_size_override("font_size", 12)
+	skin_status.clip_text = true
+	skin_status.text = "Skin: not tested"
+	column.add_child(skin_status)
 	full_toggle = CheckButton.new()
 	full_toggle.text = "Playable 3D view"
 	full_toggle.toggled.connect(set_full_screen)
@@ -136,6 +149,11 @@ func _set_legacy_suspended(suspended: bool) -> void:
 		member.set_legacy_render_suspended(suspended)
 
 
+func _set_opaque_diagnostic(enabled: bool) -> void:
+	opaque_diagnostic = enabled
+	for rig in rigs.values():
+		SkinCompatibility.set_opaque(rig, enabled)
+
 func _set_skeletal(enabled: bool) -> void:
 	skeletal_enabled = enabled
 	_sync()
@@ -149,6 +167,7 @@ func _rebuild(floor_key: StringName) -> void:
 		pilot.queue_free()
 	actors.clear()
 	rigs.clear()
+	skin_reports.clear()
 	bodies.clear()
 	articulated.clear()
 	articulated_mounts.clear()
@@ -203,6 +222,10 @@ func _actor_proxy(id: StringName) -> Node3D:
 	var rig := LicensedCharacter.attach(proxy)
 	if rig != null:
 		rigs[id] = rig
+		var report := SkinCompatibility.prepare(rig)
+		skin_reports[id] = report
+		SkinCompatibility.set_opaque(rig, opaque_diagnostic)
+		print("SKELETAL_DIAGNOSTIC ", id, " ", report)
 	# A low ground disc remains available even if the device has a skinning issue.
 	var disc := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()
@@ -236,7 +259,7 @@ func _sync() -> void:
 		var proxy: Node3D = actors[id]
 		proxy.position = Pilot.to_world(member.global_position - origin)
 		proxy.rotation.y = -member.facing_direction.angle()
-		var use_rig := skeletal_enabled and rigs.has(id)
+		var use_rig: bool = skeletal_enabled and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
 		var mount: Node3D = articulated_mounts[id]
 		mount.visible = not use_rig
 		mount.rotation.y = member.facing_direction.angle()
@@ -266,6 +289,12 @@ func _sync() -> void:
 		var opening: Node3D = openings[id]
 		builder.update_opening_model(opening, prop.kind, geometry)
 
+	var valid_count := 0
+	var active_count := active.size()
+	for id in active:
+		if bool(skin_reports.get(id, {}).get("usable", false)):
+			valid_count += 1
+	skin_status.text = "Skin: %d/%d bound%s" % [valid_count, active_count, " • opaque" if opaque_diagnostic else ""]
 	var zoom: float = clampf(host.map_camera.zoom.x, 0.65, 3.8)
 	if full_screen:
 		# A vertical perspective camera projects the ground plane exactly like
