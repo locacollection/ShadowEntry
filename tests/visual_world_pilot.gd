@@ -60,5 +60,31 @@ func _run() -> void:
 	_check(actor_count == Layout.START_POINTS.size(), "all actors represented")
 	scene.queue_free()
 	await process_frame
+	# Exercise the optional HUD mirror against the real gameplay scene.
+	var game = preload("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	_check(not is_instance_valid(game.live_3d_preview), "preview is lazy and off by default")
+	game._toggle_live_3d()
+	var preview = game.live_3d_preview
+	_check(preview.visible and preview.target.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "preview opens and renders")
+	var member = game.operator_roster[0]
+	var origin: Vector2 = game.floor_registry.origin(game.viewed_floor)
+	var proxy: Node3D = preview.actors.get(member.name)
+	_check(proxy != null and proxy.position.is_equal_approx(Pilot.to_world(member.global_position - origin)), "actor mirror matches authoritative position")
+	var initial: Vector2 = member.global_position
+	var initial_facing: Vector2 = member.facing_direction
+	member.global_position += Vector2(8, 4)
+	member.facing_direction = Vector2.DOWN
+	preview._sync()
+	_check(proxy != null and proxy.position.is_equal_approx(Pilot.to_world(member.global_position - origin)), "actor mirror follows movement")
+	_check(proxy != null and is_equal_approx(proxy.rotation.y, -PI * 0.5), "actor mirror follows facing")
+	member.global_position = initial
+	member.facing_direction = initial_facing
+	_check(preview.openings.size() == Layout.OPENINGS.size(), "all map openings mirrored")
+	game._toggle_live_3d()
+	_check(not preview.visible and not preview.is_processing() and preview.target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "closed preview stops rendering and syncing")
+	game.queue_free()
+	await process_frame
 	print("P1 visual world fixture: ", failures, " failure(s)")
 	quit(0 if failures == 0 else 1)

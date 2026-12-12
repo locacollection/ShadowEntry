@@ -3,6 +3,8 @@ extends Node3D
 const Scale = preload("res://scripts/world/world_scale.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
 const WALL_HEIGHT := 2.0
+var live_mode := false
+var furniture_override: Array = []
 
 static func to_world(point: Vector2, height: float = 0.0) -> Vector3:
 	return Vector3(point.x / Scale.UNITS_PER_METER, height, point.y / Scale.UNITS_PER_METER)
@@ -144,9 +146,11 @@ func _ready() -> void:
 	add_child(walls)
 	# Original primitives for the depth/scale test, not production artwork.
 	var heights := {"bed": 0.55, "nightstand": 0.55, "cabinet": 1.55, "counter": 0.9, "sofa": 0.8, "table": 0.75, "chair": 0.9}
-	for spec in Layout.furniture_specs(false):
+	for spec in (furniture_override if live_mode else Layout.furniture_specs(false)):
 		var height: float = heights.get(spec["kind"], 0.75)
 		_box(spec["id"], spec["bounds"], height, 0.0, Color("#6d695b"))
+	if live_mode:
+		return
 	var reserved: Array = []
 	for preferred in Layout.START_POINTS:
 		var point := Layout.find_clear_spawn(preferred, false, Scale.OPERATOR_BODY_RADIUS, reserved)
