@@ -279,8 +279,9 @@ jobs:
       - name: Test OTA benchmark validation
         run: python3 tools/ota_delta_benchmark.py --self-test
       - name: Benchmark incremental OTA against verified releases
-        # Diagnostic only. A missing base or network failure must not block
-        # the ordinary verified full update. No patch is published yet.
+        # A missing base or network failure must not block the full update.
+        # Only a successfully completed benchmark can supply optional deltas.
+        id: delta_benchmark
         if: github.event_name != 'pull_request' || steps.pack_policy.outputs.required == 'true'
         continue-on-error: true
         shell: bash
@@ -289,8 +290,10 @@ jobs:
         run: |
           set -euo pipefail
           ota="$RUNNER_TEMP/shadow-entry-ota"
-          timeout 420s python3 tools/ota_delta_benchmark.py --target "$ota/update.pck" --manifest "$ota/manifest.json" --full-zip "$RUNNER_TEMP/ShadowEntry-OTA-v1.zip" --output ci-logs/ota-delta-benchmark.json --count 2 | tee ci-logs/ota-delta-benchmark.txt
-          printf '### Incremental OTA benchmark (diagnostic only)\n' >> "$GITHUB_STEP_SUMMARY"
+          delta_dir="$RUNNER_TEMP/shadow-entry-deltas"
+          rm -rf "$delta_dir"
+          timeout 420s python3 tools/ota_delta_benchmark.py --target "$ota/update.pck" --manifest "$ota/manifest.json" --full-zip "$RUNNER_TEMP/ShadowEntry-OTA-v1.zip" --output ci-logs/ota-delta-benchmark.json --count 2 --delta-dir "$delta_dir" | tee ci-logs/ota-delta-benchmark.txt
+          printf '### Incremental OTA benchmark\n' >> "$GITHUB_STEP_SUMMARY"
           cat ci-logs/ota-delta-benchmark.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Publish verified private development release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -298,12 +301,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_APK: ${{ steps.mode.outputs.build_apk }}
+          DELTA_RESULT: ${{ steps.delta_benchmark.outcome }}
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
           bundle="$RUNNER_TEMP/ShadowEntry-OTA-v1.zip"
           test -s "$bundle"
           files=("$bundle")
+          if [ "$DELTA_RESULT" = success ]; then
+            shopt -s nullglob
+            for patch in "$RUNNER_TEMP/shadow-entry-deltas"/ShadowEntry-delta-v1-a1-e4.7.2-*.bin; do
+              files+=("$patch")
+            done
+          fi
           if [ "$BUILD_APK" = true ]; then
             build="$RUNNER_TEMP/shadow-entry-build"
             files+=("$build/ShadowEntry-${GITHUB_SHA:0:7}.apk" "$build/SHA256SUMS.txt" "$build/build-info.txt")
