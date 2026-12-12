@@ -291,8 +291,9 @@ func set_detailed_characters(enabled: bool) -> void:
 
 func _physics_process(delta: float) -> void:
 	var previous_position := global_position
+	var previous_facing := facing_direction
 	_step_simulation(delta)
-	character_gait.advance(global_position - previous_position, facing_direction, delta, execution_paused)
+	character_gait.advance(global_position - previous_position, facing_direction, delta, execution_paused, previous_facing)
 	if scaled_world_clearance and is_visible_in_tree() and not execution_paused:
 		compact_pose.advance(CompactPose.obstacle_distance(get_world_2d().direct_space_state, global_position), delta, false)
 	if legacy_render_suspended:
