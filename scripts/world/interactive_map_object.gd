@@ -20,6 +20,7 @@ var visual_open_fraction := 0.0
 var legacy_render_suspended := false
 var shared_opening_registered := false
 var shared_opening_visible := false
+var shared_opening_fraction := -1.0
 var leaf_body: StaticBody2D
 var leaf_collision: CollisionShape2D
 const DOOR_LEAF_HALF_THICKNESS := 2.1
@@ -154,6 +155,8 @@ func _sync_shared_opening() -> void:
 	if floor_node == null or not is_instance_valid(floor_node.furniture_scene):
 		return
 	shared_opening_registered = floor_node.furniture_scene.sync_opening(String(object_id), position, rotation, kind, integrated_door_geometry(visual_open_fraction), TacticalFloor.WALL_RENDER_HEIGHT)
+	if shared_opening_registered:
+		shared_opening_fraction = visual_open_fraction
 
 func _uses_shared_opening() -> bool:
 	var floor_node := get_parent() as TacticalFloor
@@ -174,7 +177,7 @@ func _process(delta: float) -> void:
 			queue_redraw()
 	if legacy_render_suspended:
 		return
-	if not shared_opening_registered or kind == "door" and door_in_transition():
+	if not shared_opening_registered or not is_equal_approx(shared_opening_fraction, visual_open_fraction):
 		_sync_shared_opening()
 	var uses_shared := _uses_shared_opening()
 	if uses_shared != shared_opening_visible:
