@@ -13,7 +13,38 @@ concurrency:
   group: phase0-android-fixture-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      needed: ${{ steps.changed.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check fixture input changes
+        id: changed
+        working-directory: .
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [[ "$EVENT" != workflow_dispatch && -n "$BASE_SHA" ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            # Compare the actual checked-out merge tree for pull requests.
+            # Unknown history or diff errors deliberately run the full fixture.
+            if git diff --quiet "$BASE_SHA" HEAD -- dev/phase0 .github/workflows/phase0-android-fixture.yml ; then
+              needed=false
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "Phase 0 fixture required: $needed" >> "$GITHUB_STEP_SUMMARY"
   export-fixture:
+    needs: scope
+    if: needs.scope.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
