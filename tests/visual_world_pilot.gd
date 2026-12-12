@@ -2,6 +2,7 @@ extends SceneTree
 const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
 const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
 const CPUSkin = preload("res://scripts/rendering/cpu_skin_diagnostic.gd")
+const Licensed = preload("res://scripts/assets/licensed_character.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
 const Scale = preload("res://scripts/world/world_scale.gd")
 const Fixture = preload("res://scenes/world/visual_world_pilot.tscn")
@@ -40,6 +41,10 @@ func _run() -> void:
 	_check(SkinCompatibility.validate_skin(skeleton, indexed), "indexed skin resolves")
 	skin.add_named_bind("missing", Transform3D.IDENTITY)
 	_check(not SkinCompatibility.validate_skin(skeleton, skin), "invalid bind rejected")
+	var start_pose := Licensed.capture_pose(skeleton)
+	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
+	Licensed.blend_pose(skeleton, start_pose, 0.5)
+	_check(skeleton.get_bone_pose_position(0).is_equal_approx(Vector3(1, 0, 0)), "bone pose transition interpolates without changing gameplay")
 	skeleton.free()
 	for p in [Vector2.ZERO, Vector2(80, -160), Vector2(-446, 296), Vector2(0.3, -0.7)]:
 		_check(Pilot.to_game(Pilot.to_world(p, 2.0)).is_equal_approx(p), "meter round-trip")
@@ -136,6 +141,12 @@ func _run() -> void:
 		var usable: bool = report["usable"]
 		# Test the actual imported geometry, not just the existence of bindings.
 		var imported: Node3D = preview.rigs[member.name]
+		for node in imported.find_children("*", "MeshInstance3D", true, false):
+			var part := node as MeshInstance3D
+			for surface in range(part.mesh.get_surface_count()):
+				var matte := part.get_active_material(surface) as StandardMaterial3D
+				if matte != null:
+					_check(matte.roughness >= 0.82 and matte.metallic <= 0.12, "matte operator surface")
 		var rest_report := SkinCompatibility.pose_snapshot(imported, proxy, true)
 		_check(bool(rest_report["usable"]), "normalized imported rest pose has human-sized bounds: " + str(rest_report["bounds"]))
 		if is_instance_valid(rest_report["mount"]):
@@ -167,6 +178,7 @@ func _run() -> void:
 	preview._set_skeletal(false)
 	preview.set_full_screen(true)
 	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
+	_check(is_equal_approx(preview.camera.fov, 28.0), "playable longer focal length")
 	for floor in game.floor_registry.floors.values():
 		_check(floor.legacy_render_suspended, "legacy floor presentation suspended")
 	for actor in game.operator_roster:
@@ -216,6 +228,7 @@ func _run() -> void:
 	source.set_display(original_points, original_markers, original_preview, original_selection, original_hold, original_nodes)
 	preview.set_full_screen(false)
 	_check(not preview.full_overlay.visible and preview.inset_image.visible, "inset restored")
+	_check(is_equal_approx(preview.camera.fov, 48.0), "inset camera restored")
 	for floor in game.floor_registry.floors.values():
 		_check(not floor.legacy_render_suspended, "legacy floor restored")
 	for actor in game.operator_roster:
