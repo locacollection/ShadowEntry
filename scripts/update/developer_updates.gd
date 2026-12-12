@@ -8,7 +8,7 @@ const ENGINE := "4.7.2"
 const LIMIT := 256 * 1024 * 1024
 # Bounded archive and unpacked PCK, not an unlimited download.
 const API := "https://api.github.com/repos/locacollection/ShadowEntry"
-const ARTIFACT := "ShadowEntry-OTA-v1"
+const RELEASE_ASSET := "ShadowEntry-OTA-v1.zip"
 
 var base_run: int = 0
 var current_run: int = 0
@@ -210,7 +210,7 @@ func _build_ui() -> void:
 	message = Label.new()
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	message.custom_minimum_size.x = 425
-	message.text = "Private development channel. Enter an Actions read-only token."
+	message.text = "Private development channel. Enter a token with Contents and Actions read access."
 	box.add_child(message)
 	var close := Button.new()
 	close.text = "Close"
@@ -318,13 +318,13 @@ func _process(_delta: float) -> void:
 		if total > 0:
 			progress.value = 100.0 * float(download_request.get_downloaded_bytes()) / float(total)
 
-func _request(url: String, authorized: bool, path: String = "") -> Array:
+func _request(url: String, authorized: bool, path: String = "", binary: bool = false) -> Array:
 	var http := HTTPRequest.new()
 	http.max_redirects = 0
 	http.timeout = 600.0 if not path.is_empty() else 25.0
 	http.body_size_limit = LIMIT if not path.is_empty() else 1024 * 1024
 	http.use_threads = true
-	var headers := PackedStringArray(["Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28"]) if authorized else PackedStringArray()
+	var headers := PackedStringArray(["Accept: application/octet-stream" if binary else "Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28"]) if authorized else PackedStringArray()
 	if authorized:
 		if not url.begins_with(API + "/"):
 			http.free()
@@ -361,45 +361,72 @@ func _finish(value: String) -> void:
 func _artifact_size_allowed(size: int) -> bool:
 	return size > 0 and size <= LIMIT
 
+func _release_identity(release: Dictionary) -> Dictionary:
+	if release.get("draft", true) or not release.get("prerelease", false):
+		return {}
+	var tag := str(release.get("tag_name", "")).split("-")
+	if tag.size() != 6 or tag[0] != "dev" or tag[1] != "v1":
+		return {}
+	if not tag[2].is_valid_int() or not tag[3].is_valid_int() or not tag[4].is_valid_int() or not _hex(tag[5], 40):
+		return {}
+	if int(tag[2]) <= 0 or int(tag[3]) <= 0 or int(tag[4]) <= 0 or str(release.get("target_commitish", "")) != tag[5]:
+		return {}
+	return {"run": int(tag[2]), "workflow_id": int(tag[3]), "attempt": int(tag[4]), "commit": tag[5]}
+
+func _release_candidate(release: Dictionary) -> Dictionary:
+	var identity := _release_identity(release)
+	if identity.is_empty():
+		return {}
+	for asset in release.get("assets", []):
+		if not asset is Dictionary or asset.get("name", "") != RELEASE_ASSET or asset.get("state", "") != "uploaded":
+			continue
+		var digest := str(asset.get("digest", ""))
+		var size := int(asset.get("size", 0))
+		var asset_id := int(asset.get("id", 0))
+		if not digest.begins_with("sha256:") or not _hex(digest.substr(7), 64) or size <= 0 or asset_id <= 0:
+			continue
+		identity.merge({"id": asset_id, "digest": digest.substr(7), "size": size})
+		return identity
+	return {}
+
+func _verified_release_run(candidate: Dictionary, run: Dictionary) -> bool:
+	return run.get("name", "") == "Godot CI" and run.get("conclusion", "") == "success" and run.get("head_branch", "") == "main" and str(run.get("head_sha", "")) == str(candidate["commit"]) and int(run.get("run_number", 0)) == int(candidate["run"]) and int(run.get("id", 0)) == int(candidate["workflow_id"]) and int(run.get("run_attempt", 0)) == int(candidate["attempt"])
+
 func _check(install: bool) -> void:
 	if busy or restart_requested or token.is_empty():
 		return
 	busy = true
 	_refresh_restart_button()
-	_show("Checking private GitHub channel...")
-	var listing := _json_response(await _request(API + "/actions/artifacts?name=" + ARTIFACT + "&per_page=20", true))
-	if not listing.has("artifacts"):
-		_finish("Cannot access updates. Check token permissions or network.")
+	_show("Checking private GitHub Releases...")
+	var response := await _request(API + "/releases?per_page=20", true)
+	var listing: Variant = null
+	if response.size() == 4 and response[0] == HTTPRequest.RESULT_SUCCESS and response[1] == 200:
+		listing = JSON.parse_string(response[3].get_string_from_utf8())
+	if not listing is Array:
+		_finish("Cannot access releases. Check Contents and Actions read permissions or network.")
 		return
 	var best: Dictionary = {}
 	var best_run := current_run
 	var oversized_run := 0
 	var oversized_size := 0
-	for candidate in listing["artifacts"]:
-		if not candidate is Dictionary or candidate.get("expired", true) or candidate.get("name", "") != ARTIFACT:
+	for release in listing:
+		if not release is Dictionary:
 			continue
-		var workflow: Dictionary = candidate.get("workflow_run", {})
-		if workflow.get("head_branch", "") != "main":
+		var candidate := _release_candidate(release)
+		if candidate.is_empty() or int(candidate["run"]) <= best_run:
 			continue
-		var run := _json_response(await _request(API + "/actions/runs/" + str(int(workflow.get("id", 0))), true))
-		if run.get("name", "") != "Godot CI" or run.get("conclusion", "") != "success" or run.get("head_branch", "") != "main":
+		var run := _json_response(await _request(API + "/actions/runs/" + str(candidate["workflow_id"]), true))
+		if not _verified_release_run(candidate, run):
 			continue
-		if run.get("head_sha", "") != workflow.get("head_sha", ""):
-			continue
-		var number := int(run.get("run_number", 0))
-		if number <= best_run:
-			continue
-		var digest := str(candidate.get("digest", ""))
-		var size := int(candidate.get("size_in_bytes", 0))
-		if not digest.begins_with("sha256:") or not _hex(digest.substr(7), 64) or size <= 0:
-			continue
+		var number := int(candidate["run"])
+		var size := int(candidate["size"])
 		if not _artifact_size_allowed(size):
 			if number > oversized_run:
 				oversized_run = number
 				oversized_size = size
 			continue
 		best_run = number
-		best = {"id": int(candidate["id"]), "run": number, "commit": str(run["head_sha"]), "digest": digest.substr(7)}
+		best = candidate
 	if oversized_run > best_run:
 		_finish("Update #%d is %.1f MiB, above this APK's %d MiB limit. Install a newer signed APK." % [oversized_run, float(oversized_size) / 1048576.0, LIMIT / 1048576])
 		return
@@ -411,25 +438,28 @@ func _check(install: bool) -> void:
 		_finish("Update #%d available. Open developer updates to download." % best_run)
 		return
 	_show("Downloading build #%d..." % best_run)
-	var redirect := await _request(API + "/actions/artifacts/" + str(best["id"]) + "/zip", true)
-	var url := ""
-	if redirect.size() == 4 and int(redirect[1]) in [301, 302, 303, 307, 308]:
-		for header in redirect[2]:
+	var zip_path := ROOT + "download.zip"
+	_remove("download.zip")
+	# GitHub's asset API can respond with bytes directly or a signed redirect.
+	var result := await _request(API + "/releases/assets/" + str(best["id"]), true, zip_path, true)
+	if result.size() == 4 and int(result[1]) in [301, 302, 303, 307, 308]:
+		var url := ""
+		for header in result[2]:
 			if header.to_lower().begins_with("location:"):
 				url = header.substr(9).strip_edges()
-	if not url.begins_with("https://"):
-		_finish("Download URL unavailable.")
-		return
-	# Never forward the GitHub token to the signed storage URL.
-	var zip_path := ROOT + "download.zip"
-	var result := await _request(url, false, zip_path)
+		_remove("download.zip")
+		if not url.begins_with("https://"):
+			_finish("Download URL unavailable.")
+			return
+		# Never forward the GitHub token to the signed storage URL.
+		result = await _request(url, false, zip_path)
 	if result.size() != 4 or result[0] != HTTPRequest.RESULT_SUCCESS or result[1] != 200:
 		_remove("download.zip")
 		_finish("Download interrupted.")
 		return
 	if FileAccess.get_sha256(zip_path) != str(best["digest"]):
 		_remove("download.zip")
-		_finish("Artifact integrity verification failed.")
+		_finish("Release asset integrity verification failed.")
 		return
 	var zip := ZIPReader.new()
 	if zip.open(zip_path) != OK:

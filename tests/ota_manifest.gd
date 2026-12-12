@@ -16,6 +16,25 @@ func _initialize() -> void:
 	checks.append(not updater._artifact_size_allowed(256 * 1024 * 1024 + 1))
 	checks.append(not updater._artifact_size_allowed(0))
 	checks.append(not updater._artifact_size_allowed(-1))
+	# Release discovery accepts only the private development convention, uploaded
+	# assets with a digest and a matching successful main workflow attempt.
+	var sha := "a".repeat(40)
+	var release := {"draft": false, "prerelease": true, "tag_name": "dev-v1-12-42-1-" + sha, "target_commitish": sha, "assets": [{"name": "ShadowEntry-OTA-v1.zip", "state": "uploaded", "id": 23, "size": 142762515, "digest": "sha256:" + "b".repeat(64)}]}
+	var candidate: Dictionary = updater._release_candidate(release)
+	checks.append(not candidate.is_empty() and candidate.get("run") == 12 and candidate.get("workflow_id") == 42 and candidate.get("id") == 23)
+	var run := {"name": "Godot CI", "conclusion": "success", "head_branch": "main", "head_sha": sha, "run_number": 12, "id": 42, "run_attempt": 1}
+	checks.append(updater._verified_release_run(candidate, run))
+	for bad in [{"conclusion": "failure"}, {"head_branch": "test"}, {"head_sha": "c".repeat(40)}, {"run_attempt": 2}, {"id": 43}, {"run_number": 13}]:
+		var modified := run.duplicate()
+		modified.merge(bad, true)
+		checks.append(not updater._verified_release_run(candidate, modified))
+	for bad in [{"draft": true}, {"prerelease": false}, {"target_commitish": "main"}, {"tag_name": "dev-v1-invalid"}, {"assets": []}]:
+		var modified := release.duplicate()
+		modified.merge(bad, true)
+		checks.append(updater._release_candidate(modified).is_empty())
+	var bad_digest := release.duplicate(true)
+	bad_digest["assets"][0]["digest"] = ""
+	checks.append(updater._release_candidate(bad_digest).is_empty())
 	# Isolated dummy value, never a real GitHub credential.
 	var path := "user://shadow_entry_token_regression_%d.txt" % Time.get_ticks_usec()
 	var dummy := "test-only-token"
