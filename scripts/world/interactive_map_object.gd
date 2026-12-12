@@ -17,6 +17,7 @@ var render_camera_center := Vector2.ZERO
 var render_height_ratio := 0.0
 const DOOR_ANIMATION_SECONDS := 0.24
 var visual_open_fraction := 0.0
+var legacy_render_suspended := false
 var shared_opening_registered := false
 var shared_opening_visible := false
 const DOOR_LEAF_HALF_THICKNESS := 2.1
@@ -89,6 +90,10 @@ func _uses_shared_opening() -> bool:
 	var floor_node := get_parent() as TacticalFloor
 	return shared_opening_registered and floor_node != null and is_instance_valid(floor_node.furniture_scene) and floor_node.furniture_scene.ready_image
 
+func set_legacy_render_suspended(suspended: bool) -> void:
+	legacy_render_suspended = suspended
+	queue_redraw()
+
 func _process(delta: float) -> void:
 	if not integrated or not is_visible_in_tree():
 		return
@@ -96,7 +101,10 @@ func _process(delta: float) -> void:
 	if not is_equal_approx(visual_open_fraction, target):
 		visual_open_fraction = move_toward(visual_open_fraction, target, delta / DOOR_ANIMATION_SECONDS)
 		_sync_shared_opening()
-		queue_redraw()
+		if not legacy_render_suspended:
+			queue_redraw()
+	if legacy_render_suspended:
+		return
 	if not shared_opening_registered:
 		_sync_shared_opening()
 	var uses_shared := _uses_shared_opening()
@@ -216,6 +224,8 @@ func _draw_integrated_prop() -> void:
 
 
 func _draw() -> void:
+	if legacy_render_suspended:
+		return
 	if integrated:
 		if not _uses_shared_opening():
 			_draw_integrated_prop()
