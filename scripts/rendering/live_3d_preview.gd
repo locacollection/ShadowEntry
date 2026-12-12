@@ -317,15 +317,26 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 	if not is_instance_valid(skeleton):
 		LicensedCharacter.sample(rig, mode, fraction)
 		return
+	var calibration := LicensedCharacter.calibrate_strides(rig)
+	var distance: float = gait.travel_distance_m
+	var previous_distance: float = state.get("distance_m", distance)
+	var stride_fraction: float = state.get("stride_fraction", Locomotion.sample_fraction("walk", gait.phase, gait.idle_phase))
+	if mode != "idle":
+		var clip_data: Dictionary = calibration.get(mode, {})
+		stride_fraction = Locomotion.advance_fraction(stride_fraction, distance - previous_distance, float(clip_data.get("cycle", Locomotion.DEFAULT_CYCLE_METERS)))
+		fraction = stride_fraction
 	if state.is_empty():
 		state = {"mode": mode, "time": 0.0, "duration": 0.0}
 	elif previous_mode != mode:
 		state = {"mode": mode, "time": 0.0, "duration": Locomotion.transition_seconds(previous_mode, mode), "from": LicensedCharacter.capture_pose(skeleton)}
 	var duration: float = state["duration"]
 	var elapsed: float = minf(duration, float(state["time"]) + maxf(0.0, delta))
+	state["distance_m"] = distance
+	state["stride_fraction"] = stride_fraction
 	# Do not evaluate the imported animation again for identical completed
 	# samples. This also avoids redundant work on UI-only synchronization.
 	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction):
+		pose_transitions[id] = state
 		return
 	LicensedCharacter.sample(rig, mode, fraction)
 	state["time"] = elapsed

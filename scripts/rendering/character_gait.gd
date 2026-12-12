@@ -7,6 +7,7 @@ const WorldScale = preload("res://scripts/world/world_scale.gd")
 const STANCE_HALF_TRAVEL := STRIDE_CYCLE / WorldScale.UNITS_PER_METER * 0.25
 const SWING_HEIGHT := 0.065
 var phase := 0.0
+var travel_distance_m := 0.0
 var blend := 0.0
 var travel_heading := Vector2.RIGHT
 var mode := "idle"
@@ -39,6 +40,7 @@ func advance(displacement: Vector2, facing: Vector2, delta: float, paused: bool,
 	if mode != "idle":
 		travel_heading = displacement.normalized()
 		phase = fposmod(phase + displacement.length() / STRIDE_CYCLE * TAU, TAU)
+		travel_distance_m += displacement.length() / WorldScale.UNITS_PER_METER
 	var pivoting := mode == "idle" and absf(turn) > 0.0001
 	if pivoting:
 		pivot_sign = signf(turn)

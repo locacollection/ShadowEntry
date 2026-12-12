@@ -38,3 +38,19 @@ static func transition_seconds(previous: String, next_mode: String) -> float:
 
 static func sample_fraction(mode: String, stride_phase: float, idle_phase: float) -> float:
 	return fposmod((idle_phase if mode == "idle" else stride_phase) / TAU, 1.0)
+
+
+# Approximate full-cycle distance from two foot excursions. For a
+# symmetric walking loop each foot supports the body for about half
+# the cycle. This is calibration, not a planted-foot constraint.
+const DEFAULT_CYCLE_METERS := 0.625
+
+static func estimate_cycle(left_span: float, right_span: float) -> float:
+	if not is_finite(left_span) or not is_finite(right_span) or minf(left_span, right_span) < 0.08:
+		return DEFAULT_CYCLE_METERS
+	return clampf(left_span + right_span, 0.40, 1.80)
+
+static func advance_fraction(previous: float, distance: float, cycle: float) -> float:
+	if not is_finite(distance) or not is_finite(cycle) or cycle <= 0.0:
+		return fposmod(previous, 1.0)
+	return fposmod(previous + maxf(distance, 0.0) / cycle, 1.0)

@@ -5,6 +5,9 @@ const HEIGHT := 1.80
 const CREDIT := "FREE [Military Soldier] RIGGED by BAMEN (CC BY 4.0); animations Quaternius (CC0) and 100STYLE: Ian Mason, Sebastian Starke, Taku Komura (CC BY 4.0); adapted via cktang88/3d-fps."
 const SOURCE := "https://github.com/cktang88/3d-fps/blob/130ac2a5c856401ec36e7d35afcfefe40c5801f4/README.md"
 const CLIPS := {"idle":"ready_idle","walk":"mocap_walk_F","walk_b":"mocap_walk_B","strafe_l":"mocap_walk_L","strafe_r":"mocap_walk_R"}
+const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
+const CALIBRATION_SAMPLES := 16
+static var stride_cache: Dictionary = {}
 
 static func animation_player(model: Node3D) -> AnimationPlayer:
 	for node in model.find_children("*","AnimationPlayer",true,false):
@@ -120,3 +123,52 @@ static func blend_pose(rig: Skeleton3D, previous: Array[Transform3D], amount: fl
 		var destination := rig.get_bone_pose(index)
 		rig.set_bone_pose(index, previous[index].interpolate_with(destination, clampf(amount, 0.0, 1.0)))
 	rig.force_update_all_bone_transforms()
+
+
+static func foot_bone(rig: Skeleton3D, side: String) -> int:
+	for i in range(rig.get_bone_count()):
+		var normalized := String(rig.get_bone_name(i)).to_lower().replace(":", "").replace("_", "").replace(" ", "")
+		if normalized.ends_with(side + "foot"):
+			return i
+	return -1
+
+
+# Sample the imported motion once per application, in model-local metres.
+# The wrapper's fixed height normalization is included, and map rotation
+# is cancelled. No vertex baking or continuous CPU skinning is involved.
+static func calibrate_strides(model: Node3D) -> Dictionary:
+	if not stride_cache.is_empty():
+		return stride_cache
+	var rig := skeleton(model)
+	if rig == null:
+		return {}
+	var left := foot_bone(rig, "left")
+	var right := foot_bone(rig, "right")
+	if left < 0 or right < 0:
+		return {}
+	var to_model := model.global_transform.affine_inverse() * rig.global_transform
+	# The wrapper's uniform normalization is not part of its local frame.
+	var scale_factor := model.scale.x
+	for mode in ["walk", "walk_b", "strafe_l", "strafe_r"]:
+		var axis_2d: Vector2 = Locomotion.DIRECTIONS[mode]
+		var axis := Vector3(axis_2d.x, 0.0, axis_2d.y)
+		var lateral := Vector3(-axis.z, 0.0, axis.x)
+		var min_l := INF
+		var max_l := -INF
+		var min_r := INF
+		var max_r := -INF
+		var width := 0.0
+		for i in range(CALIBRATION_SAMPLES):
+			sample(model, mode, float(i) / float(CALIBRATION_SAMPLES))
+			var l := (to_model * rig.get_bone_global_pose(left).origin) * scale_factor
+			var r := (to_model * rig.get_bone_global_pose(right).origin) * scale_factor
+			min_l = minf(min_l, l.dot(axis))
+			max_l = maxf(max_l, l.dot(axis))
+			min_r = minf(min_r, r.dot(axis))
+			max_r = maxf(max_r, r.dot(axis))
+			width = maxf(width, absf((l - r).dot(lateral)))
+		var cycle := Locomotion.estimate_cycle(max_l - min_l, max_r - min_r)
+		stride_cache[mode] = {"cycle": cycle, "max_lateral_span": width, "left_span": max_l - min_l, "right_span": max_r - min_r}
+	sample(model, "idle", 0.0)
+	print("F3_STRIDE_CALIBRATION ", stride_cache)
+	return stride_cache
