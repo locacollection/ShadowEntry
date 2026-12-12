@@ -35,6 +35,21 @@ func _initialize() -> void:
 	var bad_digest := release.duplicate(true)
 	bad_digest["assets"][0]["digest"] = ""
 	checks.append(updater._release_candidate(bad_digest).is_empty())
+	# Delta assets are tied to a precise base run, base hash and target
+	# digest. A release's full ZIP remains mandatory and authoritative.
+	var delta_name := "ShadowEntry-delta-v1-a1-e4.7.2-10-" + "b".repeat(64) + "-" + "c".repeat(64) + ".bin"
+	var delta_asset := {"name": delta_name, "state": "uploaded", "size": 100, "id": 24, "digest": "sha256:" + "d".repeat(64)}
+	var delta: Dictionary = updater._parse_delta_asset(delta_asset, 12, 1000)
+	checks.append(not delta.is_empty() and delta.get("base_run") == 10 and delta.get("base_sha256") == "b".repeat(64) and delta.get("sha256") == "c".repeat(64))
+	for bad in [{"name": delta_name.replace("-a1-", "-a2-")}, {"name": delta_name.replace("e4.7.2", "e4.7.3")}, {"name": delta_name.replace("-10-", "-12-")}, {"name": delta_name.replace("b".repeat(64), "xyz")}, {"size": 1000}, {"size": 0}, {"id": 0}, {"digest": ""}, {"state": "new"}]:
+		var modified := delta_asset.duplicate()
+		modified.merge(bad, true)
+		checks.append(updater._parse_delta_asset(modified, 12, 1000).is_empty())
+	var release_with_delta := release.duplicate(true)
+	release_with_delta["assets"].append(delta_asset)
+	var delta_candidate: Dictionary = updater._release_candidate(release_with_delta)
+	checks.append(delta_candidate.get("assets", []).size() == 2 and delta_candidate.get("id") == 23)
+	checks.append(updater._choose_delta({"run": 12, "size": 1000, "assets": []}).is_empty())
 	# Isolated dummy value, never a real GitHub credential.
 	var path := "user://shadow_entry_token_regression_%d.txt" % Time.get_ticks_usec()
 	var dummy := "test-only-token"

@@ -9,6 +9,7 @@ const LIMIT := 256 * 1024 * 1024
 # Bounded archive and unpacked PCK, not an unlimited download.
 const API := "https://api.github.com/repos/locacollection/ShadowEntry"
 const RELEASE_ASSET := "ShadowEntry-OTA-v1.zip"
+const DeltaCodec = preload("res://scripts/update/ota_delta.gd")
 
 var base_run: int = 0
 var current_run: int = 0
@@ -385,12 +386,118 @@ func _release_candidate(release: Dictionary) -> Dictionary:
 		var asset_id := int(asset.get("id", 0))
 		if not digest.begins_with("sha256:") or not _hex(digest.substr(7), 64) or size <= 0 or asset_id <= 0:
 			continue
-		identity.merge({"id": asset_id, "digest": digest.substr(7), "size": size})
+		identity.merge({"id": asset_id, "digest": digest.substr(7), "size": size, "assets": release.get("assets", [])})
 		return identity
 	return {}
 
 func _verified_release_run(candidate: Dictionary, run: Dictionary) -> bool:
 	return run.get("name", "") == "Godot CI" and run.get("conclusion", "") == "success" and run.get("head_branch", "") == "main" and str(run.get("head_sha", "")) == str(candidate["commit"]) and int(run.get("run_number", 0)) == int(candidate["run"]) and int(run.get("id", 0)) == int(candidate["workflow_id"]) and int(run.get("run_attempt", 0)) == int(candidate["attempt"])
+
+# Delta names bind the exact source and target pack digests, ABI and engine.
+# Asset identity and the associated successful workflow were verified before
+# any candidate reaches installation.
+func _parse_delta_asset(asset: Dictionary, target_run: int, full_size: int) -> Dictionary:
+	if asset.get("state", "") != "uploaded":
+		return {}
+	var name_value := str(asset.get("name", ""))
+	if not name_value.ends_with(".bin"):
+		return {}
+	var parts := name_value.trim_suffix(".bin").split("-")
+	if parts.size() != 8 or parts[0] != "ShadowEntry" or parts[1] != "delta" or parts[2] != "v1":
+		return {}
+	if parts[3] != "a%d" % ABI or parts[4] != "e" + ENGINE:
+		return {}
+	if not parts[5].is_valid_int() or not _hex(parts[6], 64) or not _hex(parts[7], 64):
+		return {}
+	var from_run := int(parts[5])
+	var size := int(asset.get("size", 0))
+	var asset_id := int(asset.get("id", 0))
+	var digest := str(asset.get("digest", ""))
+	if from_run <= 0 or from_run >= target_run or not _artifact_size_allowed(size) or size >= full_size or asset_id <= 0:
+		return {}
+	if not digest.begins_with("sha256:") or not _hex(digest.substr(7), 64):
+		return {}
+	return {"base_run": from_run, "base_sha256": parts[6], "sha256": parts[7], "size": size, "id": asset_id, "digest": digest.substr(7)}
+
+
+func _choose_delta(candidate: Dictionary) -> Dictionary:
+	var best: Dictionary = {}
+	for asset in candidate.get("assets", []):
+		if not asset is Dictionary:
+			continue
+		var patch := _parse_delta_asset(asset, int(candidate["run"]), int(candidate["size"]))
+		if patch.is_empty() or (not best.is_empty() and int(patch["size"]) >= int(best["size"])):
+			continue
+		var path := _pack_path(int(patch["base_run"]))
+		if not FileAccess.file_exists(path):
+			continue
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var length := file.get_length()
+		file.close()
+		if not _artifact_size_allowed(length) or FileAccess.get_sha256(path) != str(patch["base_sha256"]):
+			continue
+		best = patch
+	return best
+
+
+func _download_release_asset(asset: Dictionary, filename: String) -> bool:
+	var path := ROOT + filename
+	_remove(filename)
+	var result := await _request(API + "/releases/assets/" + str(asset["id"]), true, path, true)
+	if result.size() == 4 and int(result[1]) in [301, 302, 303, 307, 308]:
+		var url := ""
+		for header in result[2]:
+			if header.to_lower().begins_with("location:"):
+				url = header.substr(9).strip_edges()
+		_remove(filename)
+		if not url.begins_with("https://"):
+			return false
+		# Never forward authorization to signed storage.
+		result = await _request(url, false, path)
+	if result.size() != 4 or result[0] != HTTPRequest.RESULT_SUCCESS or result[1] != 200:
+		_remove(filename)
+		return false
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_remove(filename)
+		return false
+	var length := file.get_length()
+	file.close()
+	if length != int(asset["size"]) or FileAccess.get_sha256(path) != str(asset["digest"]):
+		_remove(filename)
+		return false
+	return true
+
+
+func _try_delta(candidate: Dictionary, patch: Dictionary) -> bool:
+	var run := int(candidate["run"])
+	var meta := {"abi": ABI, "engine": ENGINE, "run": run, "commit": str(candidate["commit"]), "sha256": str(patch["sha256"])}
+	if not _valid_meta(meta, current_run):
+		return false
+	if _valid_pack(meta, current_run):
+		return _write_json_atomic("pending.json", meta)
+	_show("Downloading incremental #%d (%.2f MiB)..." % [run, float(patch["size"]) / 1048576.0])
+	if not await _download_release_asset(patch, "download.delta"):
+		return false
+	var path := _pack_path(run)
+	# The target is newer than the current running pack. Never modify the
+	# source pack or the current active pack; use a fresh reconstruction.
+	_show("Reconstructing and verifying update...")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if FileAccess.file_exists(path + ".delta.tmp"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".delta.tmp"))
+	var success := DeltaCodec.reconstruct(_pack_path(int(patch["base_run"])), ROOT + "download.delta", path, str(meta["sha256"]))
+	_remove("download.delta")
+	if not success or not _valid_pack(meta, current_run):
+		return false
+	if not _write_json_atomic("pending.json", meta):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		return false
+	return true
+
 
 func _check(install: bool) -> void:
 	if busy or restart_requested or token.is_empty():
@@ -437,29 +544,17 @@ func _check(install: bool) -> void:
 	if not install:
 		_finish("Update #%d available. Open developer updates to download." % best_run)
 		return
-	_show("Downloading build #%d..." % best_run)
-	var zip_path := ROOT + "download.zip"
-	_remove("download.zip")
-	# GitHub's asset API can respond with bytes directly or a signed redirect.
-	var result := await _request(API + "/releases/assets/" + str(best["id"]), true, zip_path, true)
-	if result.size() == 4 and int(result[1]) in [301, 302, 303, 307, 308]:
-		var url := ""
-		for header in result[2]:
-			if header.to_lower().begins_with("location:"):
-				url = header.substr(9).strip_edges()
-		_remove("download.zip")
-		if not url.begins_with("https://"):
-			_finish("Download URL unavailable.")
+	var patch := _choose_delta(best)
+	if not patch.is_empty():
+		if await _try_delta(best, patch):
+			_finish("Incremental update #%d verified. Tap Force Restart to activate." % best_run)
 			return
-		# Never forward the GitHub token to the signed storage URL.
-		result = await _request(url, false, zip_path)
-	if result.size() != 4 or result[0] != HTTPRequest.RESULT_SUCCESS or result[1] != 200:
-		_remove("download.zip")
-		_finish("Download interrupted.")
-		return
-	if FileAccess.get_sha256(zip_path) != str(best["digest"]):
-		_remove("download.zip")
-		_finish("Release asset integrity verification failed.")
+		_show("Incremental update unavailable. Falling back to full download...")
+	else:
+		_show("Downloading full build #%d (%.2f MiB)..." % [best_run, float(best["size"]) / 1048576.0])
+	var zip_path := ROOT + "download.zip"
+	if not await _download_release_asset(best, "download.zip"):
+		_finish("Full update download or integrity verification failed.")
 		return
 	var zip := ZIPReader.new()
 	if zip.open(zip_path) != OK:
