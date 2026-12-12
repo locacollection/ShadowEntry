@@ -927,6 +927,10 @@ func _object_action_reason(prop: MapProp, next: int) -> String:
 		return "STATE UNAVAILABLE"
 	if prop.blocks_at(next) and not prop.blocks_at(prop.state) and map_objects.occupied(prop, operator_roster):
 		return "OBJECT AREA OCCUPIED"
+	if prop.integrated and prop.kind == "door":
+		for member in operator_roster:
+			if member.floor_id == prop.floor_id and prop.swing_intersects_circle(member.global_position, member.body_clearance_radius + 2.0, next):
+				return "DOOR SWING OCCUPIED"
 	return ""
 
 
@@ -1671,6 +1675,20 @@ func _append_route_point(world_position: Vector2, force_point: bool = false) -> 
 		_update_status("REJOIN ROUTE • RELEASE TO SAVE" if not edit_join.is_empty() else ("EDGE FOLLOW • KEEP DRAGGING" if blocked and changed else ("OBSTACLE • MOVE ALONG EDGE" if blocked else "DRAWING ROUTE")))
 
 
+# Revalidate the changed geometry and retained suffix. Existing prefix
+# segments are deliberately retained; they were not edited by this gesture.
+func _route_commit_clear(points: Array[Vector2], prefix_size: int) -> bool:
+	if prefix_size < 1 or prefix_size > points.size():
+		return false
+	var space := get_world_2d().direct_space_state
+	for i in range(prefix_size, points.size()):
+		if points[i - 1].distance_to(points[i]) <= 0.1:
+			continue
+		if route_validator.reachable_endpoint(space, points[i - 1], points[i]).distance_to(points[i]) > 0.1:
+			return false
+	return true
+
+
 func _finish_route_gesture(screen_position: Vector2) -> void:
 	if not gesture_candidate:
 		return
@@ -1698,6 +1716,11 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		_append_route_point(_screen_to_world(screen_position), true)
 		if group_route_gesture:
 			if draft_route.size() > gesture_prefix_size and is_paused:
+				var group_candidate: Array[Vector2] = edit_preview["points"]
+				if not _route_commit_clear(group_candidate, gesture_prefix_size):
+					_update_status("EDIT BLOCKED • ORIGINAL ROUTE KEPT")
+					_cancel_route_gesture()
+					return
 				var joined := not group_join.is_empty()
 				if joined:
 					_commit_group_join()
@@ -1714,10 +1737,23 @@ func _finish_route_gesture(screen_position: Vector2) -> void:
 		if not anchor.is_empty() and draft_route.size() > gesture_prefix_size:
 			var prefix := _prefix_at(anchor)
 			var suffix: Array[Vector2] = draft_route.slice(gesture_prefix_size)
-			var reachable: Vector2 = route_validator.reachable_endpoint(get_world_2d().direct_space_state, prefix.back(), suffix[0])
-			if reachable.distance_to(suffix[0]) <= 0.1:
-				var composed := RouteEditor.compose(planned_route, waypoint_facing, draft_route, edit_keep, gesture_prefix_size, edit_join)
-				planned_route = composed["points"]
+			# The live actor and remaining route can advance while the finger
+			# is down. Rebase the captured draft onto the current anchor.
+			var rebased: Array[Vector2] = prefix.duplicate()
+			rebased.append_array(suffix)
+			var current_keep := int(anchor["index"]) if anchor["insert"] else int(anchor["index"]) + 1
+			var current_join: Dictionary = {}
+			if not edit_join.is_empty():
+				var join_point: Vector2 = edit_join["point"]
+				current_join = RouteEditor.nearest_join(planned_route, prefix.back(), current_keep, join_point, 0.1, 0.0)
+				if current_join.is_empty():
+					_update_status("REJOIN CHANGED • ORIGINAL ROUTE KEPT")
+					_cancel_route_gesture()
+					return
+			var composed := RouteEditor.compose(planned_route, waypoint_facing, rebased, current_keep, prefix.size(), current_join)
+			var candidate: Array[Vector2] = composed["points"]
+			if _route_commit_clear(candidate, prefix.size()):
+				planned_route = candidate
 				waypoint_facing = composed["commands"]
 				_commit_current_route()
 				_update_status("ROUTE PLANNED" if is_paused else "LIVE • ROUTE UPDATED")
