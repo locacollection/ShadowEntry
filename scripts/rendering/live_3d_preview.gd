@@ -83,11 +83,13 @@ func set_open(enabled: bool) -> void:
 		_schedule_fit()
 		full_overlay.visible = full_screen
 		_sync()
+		_set_legacy_suspended(full_screen)
 		target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		set_process(true)
 	else:
 		hide()
 		full_overlay.hide()
+		_set_legacy_suspended(false)
 		target.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		set_process(false)
 
@@ -96,6 +98,7 @@ func set_full_screen(enabled: bool) -> void:
 	full_toggle.set_pressed_no_signal(enabled)
 	inset_image.visible = not enabled
 	full_overlay.visible = enabled and visible
+	_set_legacy_suspended(enabled and visible)
 	if not enabled:
 		target.size = PREVIEW_SIZE
 	_schedule_fit()
@@ -121,6 +124,17 @@ func _fit_panel() -> void:
 	offset_right = -12.0
 	offset_top = 100.0
 	offset_bottom = offset_top + minimum.y
+
+func _set_legacy_suspended(suspended: bool) -> void:
+	if not is_instance_valid(host):
+		return
+	# Do not hide gameplay nodes: visibility is also used for viewed-region
+	# membership and compact pose. Only presentation work is suspended.
+	for floor_node in host.floor_registry.floors.values():
+		floor_node.set_legacy_render_suspended(suspended)
+	for member in host.operator_roster:
+		member.set_legacy_render_suspended(suspended)
+
 
 func _set_skeletal(enabled: bool) -> void:
 	skeletal_enabled = enabled
