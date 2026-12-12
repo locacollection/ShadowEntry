@@ -155,6 +155,13 @@ jobs:
           set -euo pipefail
           timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/ota_manifest.gd 2>&1 | tee ci-logs/ota-tests.txt
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/ota-tests.txt; then exit 1; fi
+      - name: Incremental OTA codec cross-language tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/ota_delta.py test --fixture-dir "$RUNNER_TEMP/ota-delta-fixture" | tee ci-logs/ota-delta-python.txt
+          timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/ota_delta.gd -- "$RUNNER_TEMP/ota-delta-fixture" 2>&1 | tee ci-logs/ota-delta-godot.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/ota-delta-godot.txt; then exit 1; fi
       - name: Movement regression tests
         shell: bash
         run: |
