@@ -22,6 +22,10 @@ var actor_shadows: Dictionary = {}
 const PLAYABLE_FOV := 28.0
 # Limit elevated-body parallax at high zoom while preserving perspective.
 const MIN_PLAYABLE_HEIGHT := 32.0
+const CLOSEUP_HEIGHT := 12.0
+const DEPTH_START_ZOOM := 1.1
+const DEPTH_FULL_ZOOM := 3.8
+var depth_camera := false
 const PLAYABLE_DEPTH_MARGIN := 16.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
@@ -100,6 +104,10 @@ func setup(game) -> void:
 	full_toggle.text = "Playable 3D view"
 	full_toggle.toggled.connect(set_full_screen)
 	column.add_child(full_toggle)
+	var depth_toggle := CheckButton.new()
+	depth_toggle.text = "Close-up depth camera"
+	depth_toggle.toggled.connect(_set_depth_camera)
+	column.add_child(depth_toggle)
 	target = SubViewport.new()
 	target.name = "PreviewViewport"
 	target.size = PREVIEW_SIZE
@@ -151,6 +159,12 @@ func set_full_screen(enabled: bool) -> void:
 		target.size = PREVIEW_SIZE
 	_schedule_fit()
 	_sync()
+
+func _set_depth_camera(enabled: bool) -> void:
+	depth_camera = enabled
+	if full_screen and visible:
+		_sync()
+
 
 func _schedule_fit() -> void:
 	call_deferred("_fit_panel")
@@ -396,10 +410,13 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 
 # Ground scale must remain identical to the existing Camera2D transform.
 # Change the lens as height rises instead of moving the touch coordinates.
-static func playable_lens(view_height: float, ground_scale: float) -> Vector2:
+static func playable_lens(view_height: float, ground_scale: float, depth_enabled: bool = false, zoom: float = 1.0) -> Vector2:
 	var half_span := maxf(view_height, 1.0) / (2.0 * Scale.UNITS_PER_METER * maxf(ground_scale, 0.01))
 	var original_height := half_span / tan(deg_to_rad(PLAYABLE_FOV * 0.5))
-	var height := maxf(MIN_PLAYABLE_HEIGHT, original_height)
+	var minimum := MIN_PLAYABLE_HEIGHT
+	if depth_enabled:
+		minimum = lerpf(MIN_PLAYABLE_HEIGHT, CLOSEUP_HEIGHT, smoothstep(DEPTH_START_ZOOM, DEPTH_FULL_ZOOM, zoom))
+	var height := maxf(minimum, original_height)
 	var fov := rad_to_deg(2.0 * atan(half_span / height))
 	return Vector2(height, fov)
 
@@ -510,7 +527,7 @@ func _sync(delta: float = 0.0) -> void:
 		var center: Vector2 = canvas.affine_inverse() * (view_size * 0.5) - origin
 		var focus := Pilot.to_world(center)
 		var ground_scale := maxf(canvas.get_scale().y, 0.01)
-		var lens := playable_lens(view_size.y, ground_scale)
+		var lens := playable_lens(view_size.y, ground_scale, depth_camera, zoom)
 		var height := lens.x
 		camera.fov = lens.y
 		var ratio := minf(1.0, 960.0 / maxf(view_size.x, 1.0))
@@ -527,7 +544,7 @@ func _sync(delta: float = 0.0) -> void:
 			sun.directional_shadow_max_distance = height + 5.0
 		full_overlay.view_camera = camera
 		full_overlay.render_viewport = target
-		caption.text = "PLAYABLE 3D • %s" % String(floor_key).to_upper()
+		caption.text = "PLAYABLE 3D • %s • %s" % [String(floor_key).to_upper(), "DEPTH" if depth_camera else "ALIGNED"]
 	else:
 		camera.fov = INSET_FOV
 		camera.near = 0.1
