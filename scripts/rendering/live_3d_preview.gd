@@ -16,6 +16,9 @@ const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_det
 const ContactShadow = preload("res://scripts/rendering/operator_contact_shadow.gd")
 var actor_shadows: Dictionary = {}
 const PLAYABLE_FOV := 28.0
+# Limit elevated-body parallax at high zoom while preserving perspective.
+const MIN_PLAYABLE_HEIGHT := 32.0
+const PLAYABLE_DEPTH_MARGIN := 16.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
 var skin_status: Label
@@ -374,6 +377,16 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	pose_transitions[id] = state
 
 
+# Ground scale must remain identical to the existing Camera2D transform.
+# Change the lens as height rises instead of moving the touch coordinates.
+static func playable_lens(view_height: float, ground_scale: float) -> Vector2:
+	var half_span := maxf(view_height, 1.0) / (2.0 * Scale.UNITS_PER_METER * maxf(ground_scale, 0.01))
+	var original_height := half_span / tan(deg_to_rad(PLAYABLE_FOV * 0.5))
+	var height := maxf(MIN_PLAYABLE_HEIGHT, original_height)
+	var fov := rad_to_deg(2.0 * atan(half_span / height))
+	return Vector2(height, fov)
+
+
 func _sync(delta: float = 0.0) -> void:
 	if not is_instance_valid(host):
 		return
@@ -466,15 +479,16 @@ func _sync(delta: float = 0.0) -> void:
 		skin_status.text = "Skin: %d/%d bound%s" % [valid_count, active_count, " • opaque" if opaque_diagnostic else ""]
 	var zoom: float = clampf(host.map_camera.zoom.x, 0.65, 3.8)
 	if full_screen:
-		camera.fov = PLAYABLE_FOV
 		# A vertical perspective camera projects the ground plane exactly like
-		# the existing Camera2D. Elevated objects still have true perspective.
+		# the existing Camera2D. A distant lens limits elevated-object drift.
 		var view_size: Vector2 = host.get_viewport().get_visible_rect().size
 		var canvas: Transform2D = host.get_viewport().get_canvas_transform()
 		var center: Vector2 = canvas.affine_inverse() * (view_size * 0.5) - origin
 		var focus := Pilot.to_world(center)
 		var ground_scale := maxf(canvas.get_scale().y, 0.01)
-		var height := view_size.y / (2.0 * Scale.UNITS_PER_METER * ground_scale * tan(deg_to_rad(camera.fov * 0.5)))
+		var lens := playable_lens(view_size.y, ground_scale)
+		var height := lens.x
+		camera.fov = lens.y
 		var ratio := minf(1.0, 960.0 / maxf(view_size.x, 1.0))
 		var render_size := Vector2i(maxi(64, roundi(view_size.x * ratio)), maxi(64, roundi(view_size.y * ratio)))
 		if target.size != render_size:
@@ -482,12 +496,21 @@ func _sync(delta: float = 0.0) -> void:
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
 		camera.position = focus + Vector3.UP * height
 		camera.look_at(focus, Vector3.FORWARD)
+		camera.near = maxf(0.1, height - PLAYABLE_DEPTH_MARGIN)
 		camera.far = maxf(60.0, height + 25.0)
+		var sun := pilot.get_node_or_null("SceneSun") as DirectionalLight3D
+		if sun != null:
+			sun.directional_shadow_max_distance = height + 5.0
 		full_overlay.view_camera = camera
 		full_overlay.render_viewport = target
 		caption.text = "PLAYABLE 3D • %s" % String(floor_key).to_upper()
 	else:
 		camera.fov = INSET_FOV
+		camera.near = 0.1
+		camera.far = 60.0
+		var sun := pilot.get_node_or_null("SceneSun") as DirectionalLight3D
+		if sun != null:
+			sun.directional_shadow_max_distance = 35.0
 		var center: Vector2 = host.map_camera.global_position - origin
 		var focus := Pilot.to_world(center)
 		camera.position = focus + Vector3(0, 13.5, 9.5) * (1.1 / zoom)
