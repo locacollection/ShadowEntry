@@ -16,6 +16,7 @@ const GroundShadow = preload("res://scripts/rendering/ground_shadow.gd")
 var directional_wall_shadows: Array[PackedVector2Array] = []
 var directional_prop_shadows: Array[PackedVector2Array] = []
 var furniture_scene: SharedFurnitureScene
+var legacy_render_suspended := false
 var wall_visual_cache: Dictionary = {}
 # Overhead perspective: floor coordinates remain the gameplay plane (height 0).
 # Rendered cutaway height in the same units as the floor (80 units/metre).
@@ -140,8 +141,22 @@ func ground_surface_specs() -> Array:
 		specs.append({"id": "Threshold_" + String(opening["id"]), "bounds": Rect2(center - size * 0.5, size), "material": "wood", "tint": Color("#b6a58e"), "repeat": 120.0, "height": 0.002, "light_layer": LightingProfile.ARCHITECTURE_LAYER})
 	return specs
 
+func set_legacy_render_suspended(suspended: bool) -> void:
+	if legacy_render_suspended == suspended:
+		return
+	legacy_render_suspended = suspended
+	if is_instance_valid(furniture_scene):
+		furniture_scene.set_legacy_render_suspended(suspended)
+	queue_redraw()
+	if is_instance_valid(wall_cap_layer):
+		wall_cap_layer.queue_redraw()
+	for child in get_children():
+		if child.has_method("set_legacy_render_suspended"):
+			child.set_legacy_render_suspended(suspended)
+
+
 func _process(_delta: float) -> void:
-	if is_visible_in_tree():
+	if not legacy_render_suspended and is_visible_in_tree():
 		_update_wall_camera()
 		_update_furniture_camera()
 
@@ -213,6 +228,8 @@ func _add_solid(parent: Node, spec: Dictionary) -> void:
 
 
 func _draw() -> void:
+	if legacy_render_suspended:
+		return
 	var room := Rect2(-ROOM_SIZE * 0.5, ROOM_SIZE)
 	draw_rect(room.grow(44), Color("#263338"))
 	draw_rect(room.grow(12), Color("#252d2e"))
@@ -489,6 +506,8 @@ func _draw_joined_walls() -> void:
 
 
 func _draw_wall_caps() -> void:
+	if legacy_render_suspended:
+		return
 	if not is_instance_valid(wall_cap_layer) or wall_visual_cache.is_empty() or _shared_walls_ready():
 		return
 	var base: Dictionary = wall_visual_cache["base"]
