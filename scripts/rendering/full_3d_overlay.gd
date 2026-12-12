@@ -56,6 +56,26 @@ func _draw_route(line: Line2D, color: Color, width: float) -> void:
 	if points.size() > 1:
 		draw_polyline(points, color, width, true)
 
+func _draw_focus(member: TacticalOperative, canvas: Transform2D, center: Vector2) -> void:
+	var focus := member.get_active_focus_indicator()
+	if not focus.is_empty():
+		var target: Vector2 = canvas * focus["target"]
+		var mode: String = focus["mode"]
+		var color := Color("#d4bdfc") if mode == "look_at_point" else (Color("#78e6cc") if mode == "fixed_direction" else Color("#fcd473"))
+		draw_dashed_line(center, target, color, 2.0, 8.0, true)
+		if mode == "look_at_point":
+			draw_arc(target, 7.0, 0.0, TAU, 24, color, 2.0, true)
+			draw_line(target - Vector2(10, 0), target + Vector2(10, 0), color, 1.0, true)
+			draw_line(target - Vector2(0, 10), target + Vector2(0, 10), color, 1.0, true)
+		if member.selected:
+			var label_text := "PIE" if mode == "look_at_point" else ("FIXED" if mode == "fixed_direction" else "LOOK")
+			if float(focus["hold_remaining"]) > 0.0:
+				label_text += " %.1fs" % float(focus["hold_remaining"])
+			draw_string(ThemeDB.fallback_font, center + Vector2(-20, -24), label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+	if member.waiting_code >= 0:
+		draw_string(ThemeDB.fallback_font, center + Vector2(-18, 36), "WAIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#a6d4ff"))
+
+
 func _draw() -> void:
 	if texture_source == null or not is_instance_valid(host):
 		return
@@ -84,6 +104,7 @@ func _draw() -> void:
 			draw_polyline(fan, Color(0.90, 0.79, 0.46, 0.50), 1.0, true)
 			draw_line(fan[-1], center, Color(0.90, 0.79, 0.46, 0.50), 1.0, true)
 		draw_line(center, center + member.facing_direction * (radius + 9.0), color, 2.0, true)
+		_draw_focus(member, canvas, center)
 		# Ground ring stays at the authoritative touch position. The elevated
 		# silhouette can legitimately shift under perspective, so connect it
 		# with a small projected torso indicator instead of moving the hit point.
