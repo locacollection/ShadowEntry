@@ -28,14 +28,19 @@ var body_clearance_radius := 12.0
 var group_body_spacing := GROUP_BODY_SPACING
 var enforce_independent_spacing := false
 var cooperative_passing := false
-const YIELD_SPEED_FACTOR := 0.45
+const YIELD_SPEED_FACTOR := 0.55
+const MAX_PASS_STEP := 0.35 * WorldScale.UNITS_PER_METER
+const PASS_TURN := PI / 7.0
+var pass_body_yaw := 0.0
+var pass_turn_target := 0.0
+var pass_points: Array[Vector2] = []
 const YIELD_RETRY_SECONDS := 0.20
 var yield_retry := 0.0
 var yield_peer: TacticalOperative
 var yield_origin := Vector2.ZERO
 var yield_target := Vector2.ZERO
 var yield_direction := Vector2.ZERO
-# 0: none, 1: step aside, 2: hold clear, 3: return.
+# 0: none, 1: step aside, 2: hold clear, 3: return, 4: passing partner.
 var yield_phase := 0
 
 
@@ -183,7 +188,7 @@ func set_legacy_render_suspended(suspended: bool) -> void:
 		else:
 			character_rig.last_pose.clear()
 			character_rig.last_view = Vector3(INF, INF, INF)
-			character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree(), compact_pose.amount)
+			character_rig.update_pose(body_facing(), character_gait, is_visible_in_tree(), compact_pose.amount)
 	queue_redraw()
 	if is_instance_valid(body_visual):
 		body_visual.queue_redraw()
@@ -299,13 +304,15 @@ func set_detailed_characters(enabled: bool) -> void:
 func _physics_process(delta: float) -> void:
 	var previous_position := global_position
 	_step_simulation(delta)
-	character_gait.advance(global_position - previous_position, facing_direction, delta, execution_paused)
+	if not execution_paused:
+		pass_body_yaw = move_toward(pass_body_yaw, pass_turn_target if yield_phase != 0 else 0.0, delta * 3.5)
+	character_gait.advance(global_position - previous_position, body_facing(), delta, execution_paused)
 	if enforce_independent_spacing and is_visible_in_tree() and not execution_paused:
 		compact_pose.advance(CompactPose.obstacle_distance(get_world_2d().direct_space_state, global_position), delta, false)
 	if legacy_render_suspended:
 		return
 	if is_instance_valid(character_rig):
-		character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree(), compact_pose.amount)
+		character_rig.update_pose(body_facing(), character_gait, is_visible_in_tree(), compact_pose.amount)
 	if is_visible_in_tree():
 		queue_redraw()
 		if is_instance_valid(body_visual):
@@ -402,21 +409,32 @@ func _spacing_limit(direction: Vector2, distance: float) -> Dictionary:
 
 # A local sidestep is a presentation-independent physical movement. The
 # authored route, route index and commands are never edited by this maneuver.
+func body_facing() -> Vector2:
+	# Presentation-only shoulder/body turn. Authored aim stays unchanged.
+	return facing_direction.rotated(pass_body_yaw)
+
+
 func _local_motion_clear(motion: Vector2) -> bool:
+	return _local_motion_clear_from(global_position, motion)
+
+
+func _local_motion_clear_from(start: Vector2, motion: Vector2, ignored_peer: TacticalOperative = null) -> bool:
 	var length := motion.length()
 	if length <= ARRIVAL_EPSILON:
 		return true
-	if test_move(global_transform, motion):
+	var probe := global_transform
+	probe.origin = start
+	if test_move(probe, motion):
 		return false
 	var direction := motion / length
 	for node in get_parent().get_children():
-		if node == self or not node is TacticalOperative:
+		if node == self or node == ignored_peer or not node is TacticalOperative:
 			continue
 		var other := node as TacticalOperative
 		if other.floor_id != floor_id:
 			continue
 		var gap := maxf(group_body_spacing, other.group_body_spacing)
-		if GroupSpacing.allowed_distance(other.global_position - global_position, direction, length, gap) < length - ARRIVAL_EPSILON:
+		if GroupSpacing.allowed_distance(other.global_position - start, direction, length, gap) < length - ARRIVAL_EPSILON:
 			return false
 	return true
 
@@ -426,29 +444,54 @@ func _request_peer_yield(requester: TacticalOperative, direction: Vector2) -> bo
 		return false
 	if _has_spacing_link(requester) or requester._has_spacing_link(self):
 		return false
-	# Ordinary following does not interrupt a leader. Crossing or opposing
-	# independent routes and idle blockers can give way.
 	if route_executing and route_index < active_route.size():
 		var own_direction := (active_route[route_index] - global_position).normalized()
 		if own_direction.dot(direction) > 0.5:
 			return false
+	if requester.route_index >= requester.active_route.size():
+		return false
 	var gap := maxf(group_body_spacing, requester.group_body_spacing)
 	var normal := direction.orthogonal().normalized()
 	var lateral := (global_position - requester.global_position).dot(normal)
 	if lateral < 0.0:
 		normal = -normal
-	for side in [normal, -normal]:
-		var amount := gap + 2.0 - (global_position - requester.global_position).dot(side)
-		if amount <= ARRIVAL_EPSILON or amount > gap * 1.75:
+	var start := requester.global_position
+	var forward := (global_position - start).dot(direction) + gap + 2.0
+	var rejoin := start + direction * forward
+	# Never skip a waypoint or consume a command inside the passing maneuver.
+	if forward <= 0.0 or forward > start.distance_to(requester.active_route[requester.route_index]) - ARRIVAL_EPSILON:
+		return false
+	for side_value in [normal, -normal]:
+		var side: Vector2 = side_value
+		var amount := (gap + 2.0 - (global_position - start).dot(side)) * 0.5
+		if amount <= ARRIVAL_EPSILON or amount > MAX_PASS_STEP:
 			continue
-		var motion: Vector2 = side * amount
-		if not _local_motion_clear(motion):
+		var motion := side * amount
+		var partner_motion := -motion
+		var partner_start := start + partner_motion
+		var partner_end := rejoin + partner_motion
+		var giver_end := global_position + motion
+		if not _local_motion_clear(motion) or not requester._local_motion_clear(partner_motion):
+			continue
+		if not requester._local_motion_clear_from(partner_start, direction * forward, self) or not requester._local_motion_clear_from(partner_end, motion, self):
+			continue
+		# Check the predicted shifted blocker against the entire crossing.
+		if GroupSpacing.allowed_distance(giver_end - partner_start, direction, forward, gap) < forward - ARRIVAL_EPSILON:
+			continue
+		if GroupSpacing.allowed_distance(giver_end - partner_end, side, amount, gap) < amount - ARRIVAL_EPSILON:
 			continue
 		yield_origin = global_position
-		yield_target = global_position + motion
+		yield_target = giver_end
 		yield_direction = direction
 		yield_peer = requester
 		yield_phase = 1
+		pass_turn_target = PASS_TURN * signf(facing_direction.cross(motion))
+		requester.yield_peer = self
+		requester.yield_origin = start
+		requester.yield_phase = 4
+		requester.pass_points.assign([partner_start, partner_end, rejoin])
+		requester.pass_turn_target = PASS_TURN * signf(requester.facing_direction.cross(partner_motion))
+		requester._clear_spacing_stall()
 		_clear_spacing_stall()
 		travel_speed = 0.0
 		velocity = Vector2.ZERO
@@ -460,6 +503,8 @@ func _clear_peer_yield() -> void:
 	yield_phase = 0
 	yield_peer = null
 	yield_retry = 0.0
+	pass_points.clear()
+	pass_turn_target = 0.0
 
 
 func _step_peer_yield(delta: float) -> void:
@@ -467,37 +512,49 @@ func _step_peer_yield(delta: float) -> void:
 	velocity = Vector2.ZERO
 	travel_speed = 0.0
 	var requester_valid := is_instance_valid(yield_peer) and yield_peer.floor_id == floor_id
-	# Once the passing actor has cleared the original position, return via
-	# the same short swept segment. Never return into an occupied position.
+	if yield_phase == 4:
+		if pass_points.is_empty():
+			_clear_peer_yield()
+			return
+		# Both actors first take a small step. Crossing starts only after
+		# the partner has finished its sidestep.
+		if pass_points.size() == 2 and requester_valid and yield_peer.yield_phase == 1:
+			return
+		if _move_pass_step(pass_points[0], delta, 1.0 if pass_points.size() == 2 else YIELD_SPEED_FACTOR):
+			pass_points.pop_front()
+			if pass_points.is_empty():
+				_clear_peer_yield()
+		return
 	var passed := not requester_valid
 	if requester_valid:
 		var gap := maxf(group_body_spacing, yield_peer.group_body_spacing)
-		passed = (yield_peer.global_position - yield_origin).dot(yield_direction) >= gap + 2.0 or not yield_peer.route_executing
+		passed = (yield_peer.global_position - yield_origin).dot(yield_direction) >= gap + 2.0 or yield_peer.yield_phase != 4
 	if yield_phase == 2:
 		if not passed or not _local_motion_clear(yield_origin - global_position):
 			_update_facing(Vector2.ZERO, delta)
 			return
 		yield_phase = 3
 	var goal := yield_target if yield_phase == 1 else yield_origin
-	var offset := goal - global_position
-	var distance := offset.length()
-	if distance <= ARRIVAL_EPSILON:
+	if _move_pass_step(goal, delta, YIELD_SPEED_FACTOR):
 		if yield_phase == 1:
 			yield_phase = 2
 		else:
 			_clear_peer_yield()
-		return
-	var motion := offset.normalized() * minf(distance, move_speed * YIELD_SPEED_FACTOR * delta)
+
+
+func _move_pass_step(goal: Vector2, delta: float, speed_factor: float) -> bool:
+	var offset := goal - global_position
+	var distance := offset.length()
+	if distance <= ARRIVAL_EPSILON:
+		return true
+	var motion := offset.normalized() * minf(distance, move_speed * speed_factor * delta)
 	if not _local_motion_clear(motion):
-		# Dynamic obstruction: hold at the actual safe position and retry.
-		# A new authored route can always cancel this local maneuver.
-		return
+		return false
 	var before := global_position
 	move_and_collide(motion)
 	velocity = (global_position - before) / maxf(delta, 0.00001)
-	# Maintain the existing facing while sidestepping; the gait system
-	# receives actual displacement and selects the appropriate strafe clip.
 	_update_facing(Vector2.ZERO, delta)
+	return global_position.distance_to(goal) <= ARRIVAL_EPSILON
 
 
 func _has_spacing_link(peer: TacticalOperative) -> bool:
@@ -972,4 +1029,4 @@ func draw_style_body() -> void:
 				CharacterVisual.draw_shadow(canvas)
 			canvas.draw_texture_rect(texture, character_rig.composite_bounds(), false)
 			return
-	CharacterVisual.draw_body(canvas, facing_direction, facing_direction, character_gait, compact_pose.amount)
+	CharacterVisual.draw_body(canvas, body_facing(), body_facing(), character_gait, compact_pose.amount)
