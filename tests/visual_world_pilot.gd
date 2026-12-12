@@ -75,6 +75,12 @@ func _run() -> void:
 	_check(locomotion.transition_seconds("walk", "idle") > locomotion.transition_seconds("idle", "walk"), "F3.1 stopping eases longer than starting")
 	_check(is_equal_approx(locomotion.sample_fraction("strafe_r", TAU * 0.75, 0.0), 0.75) and is_equal_approx(locomotion.sample_fraction("walk", TAU * 1.25, 0.0), 0.25), "F3.1 locomotion uses continuous distance phase across clips")
 	_check(is_equal_approx(locomotion.sample_fraction("idle", TAU * 0.75, TAU * 0.2), 0.2), "F3.1 idle uses independent phase")
+	_check(is_equal_approx(locomotion.estimate_cycle(0.35, 0.45), 0.8), "F3.2 full cycle estimates actual foot excursions")
+	_check(is_equal_approx(locomotion.estimate_cycle(0.01, 0.02), locomotion.DEFAULT_CYCLE_METERS), "F3.2 unusable stride sample falls back safely")
+	_check(is_equal_approx(locomotion.estimate_cycle(2.0, 2.0), 1.8), "F3.2 stride calibration is bounded")
+	_check(is_equal_approx(locomotion.advance_fraction(0.9, 0.2, 0.8), 0.15), "F3.2 calibrated phase wraps continuously")
+	_check(is_equal_approx(locomotion.advance_fraction(0.2, 0.0, 1.2), 0.2), "F3.2 change of stride rate alone does not jump phase")
+	_check(is_equal_approx(locomotion.advance_fraction(0.2, -0.5, 1.2), 0.2), "F3.2 distance reset does not reverse phase")
 	var start_pose := Licensed.capture_pose(skeleton)
 	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
 	Licensed.blend_pose(skeleton, start_pose, 0.5)
@@ -208,6 +214,12 @@ func _run() -> void:
 					var lit_material := baked_part.get_surface_override_material(surface) as StandardMaterial3D
 					_check(lit_material != null and lit_material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED, "F2 lit preview uses actual surface lighting")
 			lit_mount.free()
+		var stride_report := Licensed.calibrate_strides(imported)
+		_check(stride_report.size() == 4, "F3.2 all four imported locomotion clips have measurable foot bones")
+		for clip_mode in stride_report:
+			var stride_entry: Dictionary = stride_report[clip_mode]
+			var cycle: float = stride_entry["cycle"]
+			_check(is_finite(cycle) and cycle >= 0.4 and cycle <= 1.8 and is_finite(float(stride_entry["max_lateral_span"])), "F3.2 measured clip calibration is finite and bounded")
 		var licensed = preload("res://scripts/assets/licensed_character.gd")
 		for mode in ["idle", "walk", "walk_b", "strafe_l", "strafe_r"]:
 			licensed.sample(imported, mode, 0.35)
