@@ -17,7 +17,30 @@ const DISCARDED := Color(0.96, 0.30, 0.25, 0.88)
 var inactive_style := false
 var discarded_style := false
 var visual_scale := 1.0
+var screen_space := false
+var screen_transform := Transform2D.IDENTITY
 
+
+# The same renderer serves the world-space overlay and the full-screen
+# perspective HUD. Commands remain expressed in authoritative world units.
+func _display_point(point: Vector2) -> Vector2:
+	return screen_transform * point if screen_space else to_local(point)
+
+func mirror_screen(source: Node2D, transform: Transform2D) -> void:
+	screen_space = true
+	screen_transform = transform
+	visual_scale = 1.0
+	visible = source.visible
+	inactive_style = source.inactive_style
+	discarded_style = source.discarded_style
+	# Read-only references to snapshots produced by set_display. No mutation.
+	points = source.points
+	markers = source.markers
+	preview = source.preview
+	selection = source.selection
+	hold_feedback = source.hold_feedback
+	node_hud = source.node_hud
+	queue_redraw()
 
 func set_visual_zoom(zoom: float) -> void:
 	visual_scale = 1.0 / maxf(zoom, 0.01)
@@ -56,7 +79,7 @@ func _draw() -> void:
 	label_boxes.clear()
 	# Sampling points remain hit-testable, but do not clutter the route.
 	if points.size() >= 2:
-		var endpoint := to_local(points.back())
+		var endpoint := _display_point(points.back())
 		var radius := (7.0 if inactive_style else 9.0) * visual_scale
 		draw_circle(endpoint, radius + 2.0 * visual_scale, INK, true, -1, true)
 		draw_arc(endpoint, radius, 0.0, TAU, 32, _route_color(), 2.0 * visual_scale, true)
@@ -67,10 +90,10 @@ func _draw() -> void:
 		_draw_marker(preview, true)
 	if not selection.is_empty():
 		var selected_point: Vector2 = selection["point"]
-		draw_arc(to_local(selected_point), 15.0 * visual_scale, 0.0, TAU, 36, LOOK, 2.5 * visual_scale, true)
+		draw_arc(_display_point(selected_point), 15.0 * visual_scale, 0.0, TAU, 36, LOOK, 2.5 * visual_scale, true)
 	if not hold_feedback.is_empty():
 		var point: Vector2 = hold_feedback["point"]
-		var center := to_local(point)
+		var center := _display_point(point)
 		var amount := float(hold_feedback["progress"])
 		draw_arc(center, 18.0 * visual_scale, 0.0, TAU, 40, INK, 5.0 * visual_scale, true)
 		draw_arc(center, 18.0 * visual_scale, 0.0, TAU, 40, Color(0.82, 0.85, 0.80, 0.5), 1.5 * visual_scale, true)
@@ -98,8 +121,8 @@ func compact_glyph(cmd: Dictionary) -> String:
 
 
 func _draw_marker(cmd: Dictionary, ghost: bool) -> void:
-	var origin := to_local(cmd["origin"])
-	var target := to_local(cmd["target"])
+	var origin := _display_point(cmd["origin"])
+	var target := _display_point(cmd["target"])
 	var mode: String = cmd["mode"]
 	var color := ActionSchema.marker_color(mode)
 	if discarded_style:
