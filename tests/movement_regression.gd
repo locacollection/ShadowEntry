@@ -1428,6 +1428,72 @@ func _run() -> void:
 	_check(not game.is_paused and not actor.route_executing and actor.global_position.distance_to(yield_destination) < 0.1 and actor.global_position.distance_to(yield_position) > 1.0, "P2.1 automatically resumes exact route when blocker moves")
 	_check(yield_gap >= actor.group_body_spacing - 0.1 and actor.facing_mode == "fixed_direction" and actor.spacing_blocker == &"", "P2.1 resumed movement preserves clearance, endpoint command and clears wait")
 	game.free()
+	# P2.1b: isolated scaled operators with real static-body collision.
+	var passing_fixture := Node2D.new()
+	root.add_child(passing_fixture)
+	var passing_scene := load("res://scenes/actors/operative.tscn") as PackedScene
+	var passer := passing_scene.instantiate() as TacticalOperative
+	var giver := passing_scene.instantiate() as TacticalOperative
+	passer.name = "Passer"
+	giver.name = "Giver"
+	passing_fixture.add_child(passer)
+	passing_fixture.add_child(giver)
+	passer.configure_world_clearance(true)
+	giver.configure_world_clearance(true)
+	passer.global_position = Vector2(0, 0)
+	giver.global_position = Vector2(100, 0)
+	await physics_frame
+	var passing_path: Array[Vector2] = [Vector2.ZERO, Vector2(220, 0)]
+	passer.assign_route(passing_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
+	var passing_gap := INF
+	var saw_sidestep := false
+	var route_intact := true
+	for tick in range(360):
+		await physics_frame
+		passing_gap = minf(passing_gap, passer.global_position.distance_to(giver.global_position))
+		saw_sidestep = saw_sidestep or absf(giver.position.y) > 10.0
+		if passer.route_executing:
+			route_intact = route_intact and passer.active_route == passing_path and passer.active_facing_commands.has(1)
+		if not passer.route_executing and giver.yield_phase == 0:
+			break
+	_check(saw_sidestep and route_intact and passing_gap >= passer.group_body_spacing - 0.1, "P2.1b open-space sidestep preserves route and body clearance")
+	_check(not passer.route_executing and passer.position.distance_to(Vector2(220, 0)) < 0.1 and giver.position.distance_to(Vector2(100, 0)) < 0.1 and giver.yield_phase == 0, "P2.1b stationary peer automatically gives way and returns")
+	# Opposing routes: both endpoints are beyond the encounter.
+	passer.global_position = Vector2(0, 0)
+	giver.global_position = Vector2(140, 0)
+	var opposing_a: Array[Vector2] = [Vector2.ZERO, Vector2(220, 0)]
+	var opposing_b: Array[Vector2] = [Vector2(140, 0), Vector2(-80, 0)]
+	passer.assign_route(opposing_a)
+	giver.assign_route(opposing_b)
+	passing_gap = INF
+	saw_sidestep = false
+	for tick in range(420):
+		await physics_frame
+		passing_gap = minf(passing_gap, passer.position.distance_to(giver.position))
+		saw_sidestep = saw_sidestep or absf(passer.position.y) > 10.0 or absf(giver.position.y) > 10.0
+		if not passer.route_executing and not giver.route_executing:
+			break
+	_check(saw_sidestep and passing_gap >= passer.group_body_spacing - 0.1 and passer.position.distance_to(opposing_a.back()) < 0.1 and giver.position.distance_to(opposing_b.back()) < 0.1, "P2.1b opposing independent routes pass without overlap")
+	# A 60-unit corridor fits one 40-unit body, but cannot fit two.
+	passer.global_position = Vector2(0, 0)
+	giver.global_position = Vector2(100, 0)
+	passer.assign_route(passing_path)
+	giver.assign_route([])
+	for wall_y in [-40.0, 40.0]:
+		var wall := StaticBody2D.new()
+		wall.position = Vector2(100, wall_y)
+		var shape := RectangleShape2D.new()
+		shape.size = Vector2(600, 20)
+		var collision := CollisionShape2D.new()
+		collision.shape = shape
+		wall.add_child(collision)
+		passing_fixture.add_child(wall)
+	for tick in range(180):
+		await physics_frame
+		if passer.spacing_stall_seconds > 1.6:
+			break
+	_check(passer.route_executing and passer.spacing_blocker == giver.name and giver.yield_phase == 0 and giver.position.distance_to(Vector2(100, 0)) < 0.1 and passer.position.distance_to(giver.position) >= passer.group_body_spacing - 0.1, "P2.1b narrow passage remains blocked without forced sidestep")
+	passing_fixture.free()
 	# S3: active finite actions have explicit preserve/cancel semantics.
 	game = _legacy_game()
 	root.add_child(game)
