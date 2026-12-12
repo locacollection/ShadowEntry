@@ -276,6 +276,22 @@ jobs:
           python3 -c 'import pathlib,sys; raw=pathlib.Path(sys.argv[1]).stat().st_size; packed=pathlib.Path(sys.argv[2]).stat().st_size; print(f"OTA PCK: {raw} bytes; transfer ZIP: {packed} bytes; reduction: {(1-packed/raw)*100:.1f}%")' "$ota/update.pck" "$bundle" | tee ci-logs/ota-transfer-size.txt
           printf '### OTA transfer size\n' >> "$GITHUB_STEP_SUMMARY"
           cat ci-logs/ota-transfer-size.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Test OTA benchmark validation
+        run: python3 tools/ota_delta_benchmark.py --self-test
+      - name: Benchmark incremental OTA against verified releases
+        # Diagnostic only. A missing base or network failure must not block
+        # the ordinary verified full update. No patch is published yet.
+        if: github.event_name != 'pull_request' || steps.pack_policy.outputs.required == 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ota="$RUNNER_TEMP/shadow-entry-ota"
+          timeout 420s python3 tools/ota_delta_benchmark.py --target "$ota/update.pck" --manifest "$ota/manifest.json" --full-zip "$RUNNER_TEMP/ShadowEntry-OTA-v1.zip" --output ci-logs/ota-delta-benchmark.json --count 2 | tee ci-logs/ota-delta-benchmark.txt
+          printf '### Incremental OTA benchmark (diagnostic only)\n' >> "$GITHUB_STEP_SUMMARY"
+          cat ci-logs/ota-delta-benchmark.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Publish verified private development release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash
