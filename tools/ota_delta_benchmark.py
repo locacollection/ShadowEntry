@@ -1,6 +1,6 @@
 """Measure actual OTA delta savings against authenticated previous releases.
 
-Diagnostic only: never publish a delta or change the device updater here.
+Optionally stage verified smaller deltas for the private release workflow.
 """
 import argparse
 import hashlib
@@ -84,13 +84,23 @@ def read_pack(bundle, item):
         return pack
 
 
-def benchmark(repo, target_path, manifest_path, full_zip, output, count):
+def patch_name(base_run, base_digest, target_digest):
+    if base_run <= 0 or not HASH.fullmatch(base_digest) or not HASH.fullmatch(target_digest):
+        raise ValueError("invalid patch identity")
+    return f"ShadowEntry-delta-v1-a1-e4.7.2-{base_run}-{base_digest}-{target_digest}.bin"
+
+
+def benchmark(repo, target_path, manifest_path, full_zip, output, count, delta_dir=None):
     meta = json.loads(manifest_path.read_text())
     target = ota_delta.read_bounded(target_path)
     if (meta.get("abi") != 1 or meta.get("engine") != "4.7.2"
             or meta.get("sha256") != sha(target)):
         raise ValueError("target manifest mismatch")
     full_size = full_zip.stat().st_size
+    if not 0 < full_size <= ota_delta.LIMIT:
+        raise ValueError("invalid full bundle size")
+    if delta_dir is not None:
+        delta_dir.mkdir(parents=True, exist_ok=True)
     report = dict(target_run=meta["run"], target_commit=meta["commit"],
                   target_sha256=sha(target), full_zip_bytes=full_size, comparisons=[], errors=[])
     if not api(f"repos/{repo}").get("private"):
@@ -122,6 +132,15 @@ def benchmark(repo, target_path, manifest_path, full_zip, output, count):
                            full_zip_bytes=full_size, savings_pct=round(100 * (1 - len(patch) / full_size), 2),
                            encode_seconds=round(encode_seconds, 3), decode_seconds=round(decode_seconds, 3),
                            smaller_than_full=len(patch) < full_size, verified=True)
+                # Only stage a patch if it saves at least 10% of transfer.
+                # Raw patch avoids extra decompression memory on Android.
+                if delta_dir is not None and len(patch) * 10 <= full_size * 9:
+                    name = patch_name(item["run"], row["base_sha256"], report["target_sha256"])
+                    dest = delta_dir / name
+                    temp_path = dest.with_suffix(".tmp")
+                    temp_path.write_bytes(patch)
+                    temp_path.replace(dest)
+                    row["staged_asset"] = name
                 report["comparisons"].append(row)
                 print(f"OTA benchmark DEV #{item['run']} -> #{meta['run']}: "
                       f"{len(patch)} delta bytes vs {full_size} full ZIP bytes; "
@@ -167,6 +186,7 @@ def self_test():
             except ValueError:
                 continue
             raise AssertionError("invalid base accepted")
+    assert patch_name(12, "b" * 64, "c" * 64) == "ShadowEntry-delta-v1-a1-e4.7.2-12-" + "b" * 64 + "-" + "c" * 64 + ".bin"
     print("OTA benchmark identity and archive tests passed")
 
 
@@ -177,13 +197,14 @@ def main():
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--full-zip", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--delta-dir", type=Path)
     parser.add_argument("--count", type=int, choices=(1, 2, 3), default=2)
     args = parser.parse_args()
     if args.self_test:
         self_test()
     else:
         benchmark(os.environ["GITHUB_REPOSITORY"], args.target, args.manifest,
-                  args.full_zip, args.output, args.count)
+                  args.full_zip, args.output, args.count, args.delta_dir)
 
 
 if __name__ == "__main__":
