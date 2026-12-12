@@ -140,7 +140,7 @@ static func textile_maps(key: String) -> Dictionary:
 	var profile: Dictionary = FABRIC_MAPS[key]
 	var result: Dictionary = {}
 	for channel in ["diff", "nor_gl", "rough"]:
-		var path := TEXTILE_ROOT + String(profile["prefix"]) + "_" + channel + ".jpg"
+		var path: String = TEXTILE_ROOT + String(profile["prefix"]) + "_" + String(channel) + ".jpg"
 		if not ResourceLoader.exists(path, "Texture2D"):
 			return {}
 		var texture := load(path) as Texture2D
