@@ -36,6 +36,10 @@ func _run() -> void:
 	_check(CPUSkin.deform(vertices, joints, PackedFloat32Array([0, 0, 0, 0]), matrices).is_empty(), "CPU skin rejects zero weight")
 	var eight := CPUSkin.deform(vertices, PackedInt32Array([0, 1, 0, 0, 0, 0, 0, 0]), PackedFloat32Array([0.5, 0.5, 0, 0, 0, 0, 0, 0]), matrices)
 	_check(eight.size() == 1 and eight[0].is_equal_approx(Vector3(1, 1, 0)), "CPU skin supports eight influences")
+	var direction_bases: Array[Basis] = [Basis.IDENTITY, Basis(Vector3.FORWARD, PI * 0.5)]
+	var rotated_normals := CPUSkin.deform_directions(PackedVector3Array([Vector3.RIGHT]), joints, PackedFloat32Array([0, 1, 0, 0]), direction_bases)
+	_check(rotated_normals.size() == 1 and rotated_normals[0].is_equal_approx(Vector3.DOWN), "F2 shading direction follows bone rotation without translation")
+	_check(CPUSkin.deform_directions(PackedVector3Array([Vector3.RIGHT]), joints, PackedFloat32Array([0, 0, 0, 0]), direction_bases).is_empty(), "F2 shading direction rejects zero influence")
 	_check(SkinCompatibility.plausible_pose_bounds(AABB(Vector3(-0.3, 0.0, -0.25), Vector3(0.6, 1.8, 0.5))), "normal frozen pose bounds")
 	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3.ZERO, Vector3(0.01, 0.01, 0.01))), "collapsed frozen pose rejected")
 	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3(100, 0, 0), Vector3(0.6, 1.8, 0.5))), "displaced frozen pose rejected")
@@ -169,6 +173,19 @@ func _run() -> void:
 		_check(bool(rest_report["usable"]), "normalized imported rest pose has human-sized bounds: " + str(rest_report["bounds"]))
 		if is_instance_valid(rest_report["mount"]):
 			rest_report["mount"].free()
+		var lit_report := SkinCompatibility.pose_snapshot(imported, proxy, true, true)
+		_check(bool(lit_report["usable"]), "F2 lit licensed rest pose retains valid human-scale bounds: " + str(lit_report["reason"]))
+		if is_instance_valid(lit_report["mount"]):
+			var lit_mount: Node3D = lit_report["mount"]
+			for child in lit_mount.find_children("*", "MeshInstance3D", true, false):
+				var baked_part := child as MeshInstance3D
+				_check(baked_part.skin == null and baked_part.skeleton.is_empty(), "F2 lit preview does not depend on GPU skin binding")
+				for surface in range(baked_part.mesh.get_surface_count()):
+					var arrays: Array = baked_part.mesh.surface_get_arrays(surface)
+					_check(arrays[Mesh.ARRAY_NORMAL] != null and arrays[Mesh.ARRAY_NORMAL].size() == arrays[Mesh.ARRAY_VERTEX].size(), "F2 lit baked surface has normals")
+					var lit_material := baked_part.get_surface_override_material(surface) as StandardMaterial3D
+					_check(lit_material != null and lit_material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED, "F2 lit preview uses actual surface lighting")
+			lit_mount.free()
 		var licensed = preload("res://scripts/assets/licensed_character.gd")
 		for mode in ["idle", "walk", "walk_b", "strafe_l", "strafe_r"]:
 			licensed.sample(imported, mode, 0.35)

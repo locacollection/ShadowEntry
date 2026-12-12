@@ -16,6 +16,7 @@ var opaque_diagnostic := false
 var skin_status: Label
 var render_status: Label
 var snapshot_enabled := false
+var lit_snapshot := false
 var snapshot_toggle: CheckButton
 var snapshots: Dictionary = {}
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
@@ -69,6 +70,10 @@ func setup(game) -> void:
 	snapshot_toggle.text = "CPU pose test"
 	snapshot_toggle.toggled.connect(_set_snapshot)
 	column.add_child(snapshot_toggle)
+	var lit_toggle := CheckButton.new()
+	lit_toggle.text = "CPU pose: original materials"
+	lit_toggle.toggled.connect(_set_lit_snapshot)
+	column.add_child(lit_toggle)
 	skin_status = Label.new()
 	skin_status.add_theme_font_size_override("font_size", 12)
 	skin_status.clip_text = true
@@ -172,6 +177,12 @@ func _set_opaque_diagnostic(enabled: bool) -> void:
 	for rig in rigs.values():
 		SkinCompatibility.set_opaque(rig, enabled)
 
+func _set_lit_snapshot(enabled: bool) -> void:
+	lit_snapshot = enabled
+	if snapshot_enabled:
+		_set_snapshot(true)
+
+
 func _set_snapshot(enabled: bool) -> void:
 	# Never deform every frame. This is a manual diagnostic only.
 	snapshot_enabled = enabled and DisplayServer.get_name() != "headless"
@@ -188,10 +199,10 @@ func _set_snapshot(enabled: bool) -> void:
 				continue
 			var rig: Node3D = rigs[id]
 			# Capture the currently sampled pose, or idle if it was not enabled.
-			var result := SkinCompatibility.pose_snapshot(rig, actors[id])
+			var result := SkinCompatibility.pose_snapshot(rig, actors[id], false, lit_snapshot)
 			if not bool(result["usable"]):
 				var posed_reason: String = result["reason"]
-				result = SkinCompatibility.pose_snapshot(rig, actors[id], true)
+				result = SkinCompatibility.pose_snapshot(rig, actors[id], true, lit_snapshot)
 				result["rest"] = true
 				result["posed_reason"] = posed_reason
 			snapshots[id] = result
@@ -400,7 +411,7 @@ func _sync(delta: float = 0.0) -> void:
 					detail = "rest"
 			else:
 				detail = str(entry.get("reason", "failed"))
-		skin_status.text = "CPU: %d/%d %.2fm %s" % [usable_count, active_count, height, detail]
+		skin_status.text = "CPU %s: %d/%d %.2fm %s" % ["lit" if lit_snapshot else "flat", usable_count, active_count, height, detail]
 	else:
 		skin_status.text = "Skin: %d/%d bound%s" % [valid_count, active_count, " • opaque" if opaque_diagnostic else ""]
 	var zoom: float = clampf(host.map_camera.zoom.x, 0.65, 3.8)

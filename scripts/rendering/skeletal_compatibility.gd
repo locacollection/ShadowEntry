@@ -90,9 +90,9 @@ static func set_opaque(root: Node3D, enabled: bool) -> void:
 			material.albedo_color = color
 			part.set_surface_override_material(surface, material)
 
-# One-shot diagnostic only. A frozen mesh has no skeleton attachment and
-# uses an unshaded opaque material to isolate deformation from lighting.
-static func pose_snapshot(root: Node3D, parent: Node3D, rest: bool = false) -> Dictionary:
+# One-shot diagnostic only. A frozen mesh has no skeleton attachment.
+# Compare an unshaded silhouette or a lit licensed-material pose.
+static func pose_snapshot(root: Node3D, parent: Node3D, rest: bool = false, lit: bool = false) -> Dictionary:
 	var mount := Node3D.new()
 	mount.name = "FrozenPoseDiagnostic"
 	parent.add_child(mount)
@@ -105,7 +105,7 @@ static func pose_snapshot(root: Node3D, parent: Node3D, rest: bool = false) -> D
 		var part := child as MeshInstance3D
 		if not part.has_meta("diagnostic_valid_skin"):
 			continue
-		var result: Dictionary = load("res://scripts/rendering/cpu_skin_diagnostic.gd").build(part, rest)
+		var result: Dictionary = load("res://scripts/rendering/cpu_skin_diagnostic.gd").build(part, rest, lit)
 		var baked: ArrayMesh = result.get("mesh")
 		if baked == null or baked.get_surface_count() == 0:
 			failures.append(str(result.get("reason", "empty")))
@@ -118,11 +118,23 @@ static func pose_snapshot(root: Node3D, parent: Node3D, rest: bool = false) -> D
 		var copy := MeshInstance3D.new()
 		copy.mesh = baked
 		copy.skeleton = NodePath("")
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.albedo_color = Color("#e8a94c")
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		copy.material_override = material
+		if lit:
+			# Reuse the licensed material palette/maps, not the diagnostic
+			# yellow color. Copy overrides so the source stays untouched.
+			for surface in range(baked.get_surface_count()):
+				var source := part.get_active_material(surface) as StandardMaterial3D
+				var material := source.duplicate() as StandardMaterial3D if source != null else StandardMaterial3D.new()
+				material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+				material.cull_mode = BaseMaterial3D.CULL_DISABLED
+				if not (baked.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TANGENT):
+					material.normal_enabled = false
+				copy.set_surface_override_material(surface, material)
+		else:
+			var material := StandardMaterial3D.new()
+			material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			material.albedo_color = Color("#e8a94c")
+			material.cull_mode = BaseMaterial3D.CULL_DISABLED
+			copy.material_override = material
 		mount.add_child(copy)
 		copy.global_transform = part.global_transform
 		var box: AABB = (parent.global_transform.affine_inverse() * copy.global_transform) * local_bounds
