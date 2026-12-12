@@ -44,7 +44,7 @@ func _draw() -> void:
 		draw_arc(center, radius, 0.0, TAU, 40, color, 2.0, true)
 		if member == host.operative:
 			var half_angle := deg_to_rad(member.facing_fov_degrees * 0.5)
-			var reach := 95.0 * host.map_camera.zoom.x
+			var reach: float = 95.0 * host.map_camera.zoom.x
 			var fan := PackedVector2Array([center])
 			for i in range(25):
 				var angle := lerpf(-half_angle, half_angle, float(i) / 24.0)
