@@ -51,9 +51,34 @@ jobs:
           chmod +x godot-bin/Godot_v4.7.2-stable_linux.x86_64
           ln -s "$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+      - name: Restore exact generated runtime assets
+        id: runtime-assets
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            assets/environment/realistic
+            assets/environment/blender_runtime
+            assets/characters/licensed
+            ci-logs/blender-runtime/*.json
+            ci-logs/.runtime-assets.sha256
+          key: runtime-assets-v1-${{ runner.os }}-${{ hashFiles('tools/fetch_realistic_assets.py', 'tools/fetch_licensed_character.py', 'dev/phase0/tools/runtime_bedroom.py', 'dev/phase0/tools/download-blender.sh', 'dev/phase0/tools/verify_release_checksum.py', 'dev/phase0/tools/validate-glb.cjs', 'assets/environment/licensed/**', 'assets/environment/realistic/**', 'assets/environment/blender_runtime/**', 'assets/characters/licensed/**') }}
+      - name: Verify restored runtime assets
+        if: steps.runtime-assets.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s ci-logs/.runtime-assets.sha256
+          sha256sum --quiet --check ci-logs/.runtime-assets.sha256
+          test "$(find assets/environment/blender_runtime -name '*.glb' | wc -l)" -eq 6
+          test -s assets/environment/realistic/SOURCES.json
+          test -s assets/characters/licensed/soldier.glb
+          touch ci-logs/.gdignore
+          echo "Verified cached generated assets; no source download or Blender rebuild required."
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
+        if: steps.runtime-assets.outputs.cache-hit != 'true'
         run: python3 tools/fetch_realistic_assets.py
       - name: Build Blender-authored runtime bedroom pack
+        if: steps.runtime-assets.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -69,7 +94,26 @@ jobs:
           done
           test "$(find assets/environment/blender_runtime -name '*.glb' | wc -l)" -eq 6
       - name: Fetch pinned licensed skeletal character
+        if: steps.runtime-assets.outputs.cache-hit != 'true'
         run: python3 tools/fetch_licensed_character.py
+      - name: Record verified runtime asset checksums
+        if: steps.runtime-assets.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          find assets/environment/realistic assets/environment/blender_runtime assets/characters/licensed -type f -print0 | sort -z | xargs -0 sha256sum > ci-logs/.runtime-assets.sha256
+          test -s ci-logs/.runtime-assets.sha256
+      - name: Save generated runtime assets before Godot import
+        if: steps.runtime-assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            assets/environment/realistic
+            assets/environment/blender_runtime
+            assets/characters/licensed
+            ci-logs/blender-runtime/*.json
+            ci-logs/.runtime-assets.sha256
+          key: ${{ steps.runtime-assets.outputs.cache-primary-key }}
       - name: Import project and smoke-test startup
         shell: bash
         run: |
