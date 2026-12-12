@@ -65,6 +65,16 @@ func _run() -> void:
 	skin.add_named_bind("missing", Transform3D.IDENTITY)
 	_check(not SkinCompatibility.validate_skin(skeleton, skin), "invalid bind rejected")
 	_check(SkinCompatibility.indexed_skin(skeleton, skin) == null, "F2 invalid skin cannot be normalized")
+	var locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
+	_check(locomotion.select_mode("strafe_r", Vector2.RIGHT.rotated(deg_to_rad(46.0)), Vector2.RIGHT, "walk") == "walk", "F3.1 diagonal hysteresis preserves forward clip")
+	_check(locomotion.select_mode("walk", Vector2.RIGHT.rotated(deg_to_rad(44.0)), Vector2.RIGHT, "strafe_r") == "strafe_r", "F3.1 diagonal hysteresis preserves side clip")
+	_check(locomotion.select_mode("strafe_r", Vector2.RIGHT.rotated(deg_to_rad(60.0)), Vector2.RIGHT, "walk") == "strafe_r", "F3.1 deliberate sideways movement changes clip")
+	_check(locomotion.select_mode("walk_b", Vector2.LEFT, Vector2.RIGHT, "walk") == "walk_b", "F3.1 reversal changes clip immediately")
+	_check(locomotion.select_mode("idle", Vector2.RIGHT, Vector2.RIGHT, "walk") == "idle", "F3.1 stop enters idle")
+	_check(locomotion.select_mode("walk", Vector2.DOWN, Vector2.DOWN, "strafe_l") == "walk", "F3.1 direction follows actor-relative heading")
+	_check(locomotion.transition_seconds("walk", "idle") > locomotion.transition_seconds("idle", "walk"), "F3.1 stopping eases longer than starting")
+	_check(is_equal_approx(locomotion.sample_fraction("strafe_r", TAU * 0.75, 0.0), 0.75) and is_equal_approx(locomotion.sample_fraction("walk", TAU * 1.25, 0.0), 0.25), "F3.1 locomotion uses continuous distance phase across clips")
+	_check(is_equal_approx(locomotion.sample_fraction("idle", TAU * 0.75, TAU * 0.2), 0.2), "F3.1 idle uses independent phase")
 	var start_pose := Licensed.capture_pose(skeleton)
 	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
 	Licensed.blend_pose(skeleton, start_pose, 0.5)
@@ -205,6 +215,15 @@ func _run() -> void:
 			_check(bool(posed_report["usable"]), "normalized imported pose has human-sized bounds: " + mode + " " + str(posed_report["bounds"]))
 			if is_instance_valid(posed_report["mount"]):
 				posed_report["mount"].free()
+		if usable and preview.pose_transitions.has(member.name):
+			var before_pause: Dictionary = preview.pose_transitions[member.name].duplicate(true)
+			var active_skeleton: Skeleton3D = preview.rig_skeletons[member.name]
+			var paused_pose := Licensed.capture_pose(active_skeleton)
+			var was_paused: bool = game.is_paused
+			game.is_paused = true
+			preview._sample_operator(member.name, imported, member.character_gait, 0.2)
+			_check(preview.pose_transitions[member.name] == before_pause and Licensed.capture_pose(active_skeleton) == paused_pose, "F3.1 pause freezes exact sampled pose and transition")
+			game.is_paused = was_paused
 		_check(preview.rigs[member.name].visible == usable and preview.articulated_mounts[member.name].visible != usable, "skeletal test requires valid skin or uses fallback")
 		var actual_skin_count := 0
 		var actual_art_count := 0
