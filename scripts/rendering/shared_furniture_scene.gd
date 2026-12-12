@@ -7,6 +7,7 @@ const Scale = preload("res://scripts/world/world_scale.gd")
 const LightingProfile = preload("res://scripts/rendering/map_lighting_profile.gd")
 const PreviewArt = preload("res://scripts/rendering/preview_art_profile.gd")
 var preview_art := false
+var legacy_render_suspended := false
 const WOOD: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_diff_1k.jpg")
 const WOOD_NORMAL: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_nor_gl_1k.jpg")
 const WOOD_ROUGH: Texture2D = preload("res://assets/environment/licensed/american_walnut_veneer_rough_1k.jpg")
@@ -479,7 +480,8 @@ func sync_opening(id: String, center: Vector2, rotation_2d: float, kind: String,
 		opening_models[id] = build_opening_model(world, id, center, rotation_2d, kind, geometry, wall_height)
 	else:
 		update_opening_model(opening_models[id], kind, geometry)
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not legacy_render_suspended:
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	return true
 
 func _wall_piece(parent: Node3D, center: Vector3, size: Vector3, material: Material) -> MeshInstance3D:
@@ -565,7 +567,23 @@ func build_ground_geometry(parent: Node3D, specs: Array) -> Node3D:
 	ground_in_scene = mount.get_child_count() > 0
 	return mount
 
+func set_legacy_render_suspended(suspended: bool) -> void:
+	if legacy_render_suspended == suspended:
+		return
+	legacy_render_suspended = suspended
+	if not is_instance_valid(viewport):
+		return
+	if suspended:
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	else:
+		# Force a fresh camera projection even if no camera movement occurred.
+		last_height = -1.0
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
 func update_view(origin: Vector2, screen_rect: Rect2, screen_pixels: Vector2, wall_height: float, height_ratio: float) -> bool:
+	if legacy_render_suspended:
+		return false
 	if not is_instance_valid(camera) or screen_rect.size.x <= 0.0 or screen_rect.size.y <= 0.0:
 		return false
 	var height := wall_height / Scale.UNITS_PER_METER / maxf(height_ratio, 0.001)
