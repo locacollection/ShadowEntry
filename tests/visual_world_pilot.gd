@@ -141,12 +141,20 @@ func _run() -> void:
 		var usable: bool = report["usable"]
 		# Test the actual imported geometry, not just the existence of bindings.
 		var imported: Node3D = preview.rigs[member.name]
+		var matte_count := 0
+		const MATERIAL_EPSILON := 0.00001
 		for node in imported.find_children("*", "MeshInstance3D", true, false):
 			var part := node as MeshInstance3D
 			for surface in range(part.mesh.get_surface_count()):
 				var matte := part.get_active_material(surface) as StandardMaterial3D
 				if matte != null:
-					_check(matte.roughness >= 0.82 and matte.metallic <= 0.12, "matte operator surface")
+					matte_count += 1
+					# Rendering material scalars are stored at single precision.
+					# Allow rounding, not substantive material-policy violations.
+					_check(matte.roughness >= 0.82 - MATERIAL_EPSILON and matte.metallic <= 0.12 + MATERIAL_EPSILON and matte.metallic_specular <= 0.25 + MATERIAL_EPSILON, "matte operator surface %d: roughness=%.9f metallic=%.9f specular=%.9f" % [surface, matte.roughness, matte.metallic, matte.metallic_specular])
+					_check(part.get_surface_override_material(surface) == matte and matte.metallic_texture == null and matte.roughness_texture == null, "matte material override and scalar policy applied")
+		_check(matte_count > 0, "matte character material coverage")
+		print("MATTE_SURFACE_VALIDATION count=", matte_count)
 		var rest_report := SkinCompatibility.pose_snapshot(imported, proxy, true)
 		_check(bool(rest_report["usable"]), "normalized imported rest pose has human-sized bounds: " + str(rest_report["bounds"]))
 		if is_instance_valid(rest_report["mount"]):
