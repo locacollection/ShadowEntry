@@ -61,7 +61,7 @@ jobs:
             assets/environment/realistic
             assets/characters/licensed
             ${{ runner.temp }}/source-assets-sha256.json
-          key: se-source-assets-v1-${{ hashFiles('tools/fetch_realistic_assets.py', 'tools/fetch_licensed_character.py', 'tools/ci_asset_cache.py', 'assets/environment/realistic/**', 'assets/characters/licensed/**') }}
+          key: se-source-assets-v2-${{ hashFiles('tools/fetch_realistic_assets.py', 'tools/fetch_licensed_character.py', 'tools/normalize_soldier_rig.py', 'tools/ci_asset_cache.py', 'assets/environment/realistic/**', 'assets/characters/licensed/**') }}
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
         if: steps.source_assets.outputs.cache-hit != 'true'
         run: python3 tools/fetch_realistic_assets.py

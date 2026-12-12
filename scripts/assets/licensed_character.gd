@@ -52,7 +52,8 @@ static func attach(parent: Node3D) -> Node3D:
 		var box: AABB = (wrapper.global_transform.affine_inverse() * part.global_transform) * part.get_aabb()
 		bounds = box if first else bounds.merge(box)
 		first = false
-	if not bounds.has_volume() or bounds.size.y < 0.001:
+	if not bounds.has_volume() or not bounds.size.is_finite() or bounds.size.y < 0.8 or bounds.size.y > 3.0:
+		push_warning("Rejected non-metre character bounds: %s" % str(bounds))
 		wrapper.free()
 		return null
 	pivot.position = Vector3(-bounds.get_center().x,-bounds.position.y,-bounds.get_center().z)

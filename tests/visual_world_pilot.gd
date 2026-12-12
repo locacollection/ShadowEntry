@@ -134,6 +134,19 @@ func _run() -> void:
 	if preview.rigs.has(member.name):
 		var report: Dictionary = preview.skin_reports[member.name]
 		var usable: bool = report["usable"]
+		# Test the actual imported geometry, not just the existence of bindings.
+		var imported: Node3D = preview.rigs[member.name]
+		var rest_report := SkinCompatibility.pose_snapshot(imported, proxy, true)
+		_check(bool(rest_report["usable"]), "normalized imported rest pose has human-sized bounds: " + str(rest_report["bounds"]))
+		if is_instance_valid(rest_report["mount"]):
+			rest_report["mount"].free()
+		var licensed = preload("res://scripts/assets/licensed_character.gd")
+		for mode in ["idle", "walk", "walk_b", "strafe_l", "strafe_r"]:
+			licensed.sample(imported, mode, 0.35)
+			var posed_report := SkinCompatibility.pose_snapshot(imported, proxy)
+			_check(bool(posed_report["usable"]), "normalized imported pose has human-sized bounds: " + mode + " " + str(posed_report["bounds"]))
+			if is_instance_valid(posed_report["mount"]):
+				posed_report["mount"].free()
 		_check(preview.rigs[member.name].visible == usable and preview.articulated_mounts[member.name].visible != usable, "skeletal test requires valid skin or uses fallback")
 		preview._set_opaque_diagnostic(true)
 		for child in preview.rigs[member.name].find_children("*", "MeshInstance3D", true, false):
