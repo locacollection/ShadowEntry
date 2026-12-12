@@ -61,7 +61,7 @@ jobs:
             assets/environment/realistic
             assets/characters/licensed
             ${{ runner.temp }}/source-assets-sha256.json
-          key: se-source-assets-v1-${{ hashFiles('tools/fetch_realistic_assets.py', 'tools/fetch_licensed_character.py', 'tools/ci_asset_cache.py') }}
+          key: se-source-assets-v1-${{ hashFiles('tools/fetch_realistic_assets.py', 'tools/fetch_licensed_character.py', 'tools/ci_asset_cache.py', 'assets/environment/realistic/**', 'assets/characters/licensed/**') }}
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
         if: steps.source_assets.outputs.cache-hit != 'true'
         run: python3 tools/fetch_realistic_assets.py
@@ -94,7 +94,7 @@ jobs:
             assets/environment/blender_runtime
             ci-logs/blender-runtime/runtime-pack.json
             ${{ runner.temp }}/bedroom-assets-sha256.json
-          key: se-bedroom-v1-blender-4.5.3-${{ hashFiles('dev/phase0/tools/runtime_bedroom.py', 'assets/environment/licensed/*.jpg', 'assets/environment/realistic/terrain/*.jpg', 'tools/ci_asset_cache.py') }}
+          key: se-bedroom-v1-blender-4.5.3-${{ hashFiles('dev/phase0/tools/runtime_bedroom.py', 'assets/environment/licensed/*.jpg', 'assets/environment/realistic/terrain/*.jpg', 'tools/ci_asset_cache.py', 'assets/environment/blender_runtime/**') }}
       - name: Cache Blender distribution
         if: steps.bedroom_assets.outputs.cache-hit != 'true'
         uses: actions/cache@v4
