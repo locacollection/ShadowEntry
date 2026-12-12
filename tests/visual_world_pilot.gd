@@ -154,6 +154,36 @@ func _run() -> void:
 	var target_pixel := pixel * Vector2(preview.target.size) / view_size
 	var ray_hit: Variant = Pilot.ground_intersection(preview.camera.project_ray_origin(target_pixel), preview.camera.project_ray_normal(target_pixel))
 	_check(ray_hit != null and (Vector2(ray_hit) + origin).distance_to(game._screen_to_world(pixel)) < 2.0, "full view ground projection matches gameplay input")
+	# Verify the perspective overlay reads the exact command snapshot and
+	# projects its world coordinates using the same transform as touch input.
+	var source = game.waypoint_overlay
+	var original_points: Array[Vector2] = source.points.duplicate()
+	var original_markers: Array[Dictionary] = source.markers.duplicate(true)
+	var original_preview: Dictionary = source.preview.duplicate(true)
+	var original_selection: Dictionary = source.selection.duplicate(true)
+	var original_hold: Dictionary = source.hold_feedback.duplicate(true)
+	var original_nodes: Array[Dictionary] = source.node_hud.duplicate(true)
+	var test_route: Array[Vector2] = [member.global_position, member.global_position + Vector2(30, 20)]
+	var test_markers: Array[Dictionary] = [{"origin": test_route[1], "target": test_route[1] + Vector2(40, 0), "mode": "fixed_direction", "action_count": 1}]
+	var empty_nodes: Array[Dictionary] = []
+	source.set_display(test_route, test_markers, {}, {"point": test_route[1]}, {"point": test_route[0], "progress": 0.5}, empty_nodes)
+	preview.full_overlay._sync_waypoint_mirrors()
+	var mirror = preview.full_overlay.mirrors[source.get_instance_id()]
+	_check(mirror.points == test_route and mirror.markers == test_markers, "command snapshot mirrored without changing world coordinates")
+	_check(mirror.selection == source.selection and mirror.hold_feedback == source.hold_feedback, "selection and hold progress mirrored")
+	_check(mirror.screen_space and is_equal_approx(mirror.visual_scale, 1.0), "command glyphs remain screen-sized")
+	_check(mirror._display_point(test_route[1]).distance_to(game.get_viewport().get_canvas_transform() * test_route[1]) < 0.01, "marker aligns with ground touch transform")
+	# Change camera through the same callbacks used by the touch controller.
+	game._zoom_camera_at(1.2, pixel, pixel)
+	game._camera_pan(Vector2(15, -10))
+	preview._sync()
+	preview.full_overlay._sync_waypoint_mirrors()
+	var shifted_pixel := view_size * Vector2(0.4, 0.6)
+	var shifted_target := shifted_pixel * Vector2(preview.target.size) / view_size
+	var shifted_hit: Variant = Pilot.ground_intersection(preview.camera.project_ray_origin(shifted_target), preview.camera.project_ray_normal(shifted_target))
+	_check(shifted_hit != null and (Vector2(shifted_hit) + origin).distance_to(game._screen_to_world(shifted_pixel)) < 2.0, "camera pan and zoom preserve ground input projection")
+	_check(mirror._display_point(test_route[1]).distance_to(game.get_viewport().get_canvas_transform() * test_route[1]) < 0.01, "marker follows camera pan and zoom")
+	source.set_display(original_points, original_markers, original_preview, original_selection, original_hold, original_nodes)
 	preview.set_full_screen(false)
 	_check(not preview.full_overlay.visible and preview.inset_image.visible, "inset restored")
 	for floor in game.floor_registry.floors.values():
