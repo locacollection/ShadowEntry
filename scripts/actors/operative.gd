@@ -44,6 +44,7 @@ func configure_world_clearance(use_scaled_body: bool) -> void:
 	body_shape.shape = unique_shape
 
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
+const MotionProfile = preload("res://scripts/tactical/motion_profile.gd")
 const CharacterVisual = preload("res://scripts/rendering/character_visual.gd")
 const CharacterGait = preload("res://scripts/rendering/character_gait.gd")
 const CompactPose = preload("res://scripts/rendering/compact_pose.gd")
@@ -433,6 +434,8 @@ func _follow_route(delta: float) -> void:
 		return
 	var remaining := _remaining_distance()
 	var desired_speed := minf(effective_move_speed(), sqrt(2.0 * deceleration * remaining))
+	if scaled_world_clearance:
+		desired_speed = minf(desired_speed, MotionProfile.approach_limit(global_position, active_route, route_index, active_facing_commands, effective_move_speed(), deceleration))
 	travel_speed = move_toward(travel_speed, desired_speed, (acceleration if desired_speed > travel_speed else deceleration) * delta)
 	var budget := travel_speed * delta
 	var direction := Vector2.ZERO
