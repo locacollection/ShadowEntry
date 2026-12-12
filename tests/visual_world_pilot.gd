@@ -253,6 +253,10 @@ func _run() -> void:
 		var imported: Node3D = preview.rigs[member.name]
 		var detail_api = preload("res://scripts/rendering/skeletal_equipment_details.gd")
 		_check(int(imported.get_meta("protective_detail_surfaces", 0)) == 2, "F4.2 both fitted protective detail surfaces attached")
+		_check(detail_api.armor_uv(Vector3(0.06, 1.615, 0.15)).is_equal_approx(Vector2(0.75, 0.5)), "F4.4 front identification UV orientation")
+		_check(detail_api.armor_uv(Vector3(0.06, 1.615, -0.15)).is_equal_approx(Vector2(0.25, 0.5)), "F4.4 rear identification UV orientation")
+		_check(detail_api.armor_uv(Vector3(0.4, 2.0, 0.15)).is_equal_approx(Vector2(1.0, 0.0)), "F4.4 projected UV remains bounded")
+		var identification_count := 0
 		var detail_count := 0
 		var detail_triangles := 0
 		for detail_node in imported.find_children("PoliceProtectiveDetails", "MeshInstance3D", true, false):
@@ -268,8 +272,18 @@ func _run() -> void:
 				detail_triangles += panel_arrays[Mesh.ARRAY_INDEX].size() / 3
 				_check(not panel_vertices.is_empty() and panel_joints.size() == panel_weights.size() and panel_joints.size() in [panel_vertices.size() * 4, panel_vertices.size() * 8], "F4.2 skinned panel has complete original joint influences")
 				_check(panel_arrays[Mesh.ARRAY_NORMAL].size() == panel_vertices.size(), "F4.2 protective panel contains surface normals")
+				var panel_material := detail_mesh.surface_get_material(surface) as StandardMaterial3D
+				if panel_material != null and panel_material.resource_name == "SE_Police_armor":
+					identification_count += 1
+					var patch_uv: PackedVector2Array = panel_arrays[Mesh.ARRAY_TEX_UV]
+					_check(patch_uv.size() == panel_vertices.size(), "F4.4 every fitted armor vertex has identification UV")
+					for uv in patch_uv:
+						_check(uv.x >= 0.0 and uv.x <= 1.0 and uv.y >= 0.0 and uv.y <= 1.0, "F4.4 valid armor identification UV")
+					_check(panel_material.albedo_texture != null and panel_material.albedo_texture.get_width() == 512 and not panel_material.texture_repeat, "F4.4 original vector identification texture bound without repetition")
+					_check(panel_material.albedo_color.is_equal_approx(Color.WHITE), "F4.4 identification lettering not multiplied by dark armor tint")
 			_check(detail_api.make_mesh(detail_part.get_parent().mesh) == detail_mesh, "F4.2 protective mesh shared across operator instances")
 		_check(detail_count == 2 and detail_triangles > 0 and detail_triangles <= detail_api.MAX_TRIANGLES, "F4.2 fitted detail surfaces respect triangle budget")
+		_check(identification_count == 1, "F4.4 exactly one fitted armor identification surface")
 		var police_count := 0
 		_check(int(imported.get_meta("police_surfaces", 0)) == Licensed.POLICE_PALETTE.size(), "F4.1 all six named garment and equipment materials adapted")
 		for mesh_node in imported.find_children("*", "MeshInstance3D", true, false):
