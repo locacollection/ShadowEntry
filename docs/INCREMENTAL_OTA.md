@@ -15,3 +15,12 @@ Remaining integration:
 - Keep all releases private and do not send authentication to storage redirects.
 
 The initial patch format is experimental until device and release integration tests pass. The APK-embedded pack is not currently available as an exact standalone PCK; the incremental path will initially require an already-downloaded full pack as its base.
+
+
+## Stage 4: optional release assets and automatic selection
+
+Real PR #141 / DEV #336 benchmark: 142,636,175-byte full ZIP; 7,596,753-byte delta from DEV #335 (94.67% savings), and 7,409,663 bytes from DEV #333 (94.81%). Both reconstructed exactly. The result is specific to those builds.
+
+Generate at most two patches from verified prior releases, stage only if a patch saves at least 10% versus the full compressed ZIP, and publish only after the benchmark step completes successfully. Full ZIP is always included. Raw delta asset name: `ShadowEntry-delta-v1-a1-e4.7.2-BASE_RUN-BASE_SHA256-TARGET_SHA256.bin`. The authenticated asset metadata provides the expected transfer size/digest; release identity and successful main workflow provenance are checked before installation. The target digest is tied to the exact exported pack by CI.
+
+The new APK updater searches the verified target release for the smallest compatible patch with an exact local base file, validates the downloaded asset, reconstructs into a new PCK and stages the usual pending metadata. Missing or invalid base, failed transfer, wrong digest or failed reconstruction fall back to the verified full ZIP. No patch modifies the running pack. Existing startup trial and rollback remain unchanged. The APK-embedded base is not directly reused; if no matching downloaded PCK exists, the first update will still be full. Previous APKs continue consuming full ZIP assets. Install a new signed APK over the existing app; never uninstall just to update. Android visual, timing, low-storage, interrupted-transfer and rollback acceptance still pending.
