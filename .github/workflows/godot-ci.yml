@@ -51,25 +51,91 @@ jobs:
           chmod +x godot-bin/Godot_v4.7.2-stable_linux.x86_64
           ln -s "$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+      - name: Test asset cache integrity policy
+        run: python3 tools/ci_asset_cache.py test
+      - name: Restore verified licensed assets
+        id: source_assets
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            assets/environment/realistic
+            assets/characters/licensed
+            ${{ runner.temp }}/source-assets-sha256.json
+          key: se-source-assets-v1-${{ hashFiles('tools/fetch_realistic_assets.py', 'tools/fetch_licensed_character.py', 'tools/ci_asset_cache.py', 'assets/environment/realistic/**', 'assets/characters/licensed/**') }}
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
+        if: steps.source_assets.outputs.cache-hit != 'true'
         run: python3 tools/fetch_realistic_assets.py
+      - name: Fetch pinned licensed skeletal character
+        if: steps.source_assets.outputs.cache-hit != 'true'
+        run: python3 tools/fetch_licensed_character.py
+      - name: Seal downloaded assets
+        if: steps.source_assets.outputs.cache-hit != 'true'
+        run: python3 tools/ci_asset_cache.py seal downloads "$RUNNER_TEMP/source-assets-sha256.json"
+      - name: Verify downloaded asset inventory
+        run: python3 tools/ci_asset_cache.py verify downloads "$RUNNER_TEMP/source-assets-sha256.json"
+      - name: Save verified source assets before Godot import
+        if: github.ref == 'refs/heads/main' && steps.source_assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            assets/environment/realistic
+            assets/characters/licensed
+            ${{ runner.temp }}/source-assets-sha256.json
+          key: ${{ steps.source_assets.outputs.cache-primary-key }}
+      - name: Prepare diagnostic folder
+        run: |
+          mkdir -p ci-logs/blender-runtime
+          touch ci-logs/.gdignore
+      - name: Restore verified generated bedroom pack
+        id: bedroom_assets
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            assets/environment/blender_runtime
+            ci-logs/blender-runtime/runtime-pack.json
+            ${{ runner.temp }}/bedroom-assets-sha256.json
+          key: se-bedroom-v1-blender-4.5.3-${{ hashFiles('dev/phase0/tools/runtime_bedroom.py', 'assets/environment/licensed/*.jpg', 'assets/environment/realistic/terrain/*.jpg', 'tools/ci_asset_cache.py', 'assets/environment/blender_runtime/**') }}
+      - name: Cache Blender distribution
+        if: steps.bedroom_assets.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/phase0-blender/blender.tar.xz
+          key: blender-linux-4.5.3-verified-v1
       - name: Build Blender-authored runtime bedroom pack
+        if: steps.bedroom_assets.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/phase0-blender" ci-logs/blender-runtime
-          # Diagnostic Blender sources are artifacts, not Godot runtime inputs.
-          touch ci-logs/.gdignore
+          mkdir -p "$RUNNER_TEMP/phase0-blender"
           (cd dev/phase0 && bash tools/download-blender.sh "$RUNNER_TEMP/phase0-blender/blender.tar.xz")
           tar -xf "$RUNNER_TEMP/phase0-blender/blender.tar.xz" -C "$RUNNER_TEMP/phase0-blender"
           "$RUNNER_TEMP/phase0-blender/blender-4.5.3-linux-x64/blender" --background --python-exit-code 1 --python dev/phase0/tools/runtime_bedroom.py -- "$GITHUB_WORKSPACE" ci-logs/blender-runtime
+      - name: Seal generated bedroom assets
+        if: steps.bedroom_assets.outputs.cache-hit != 'true'
+        run: python3 tools/ci_asset_cache.py seal bedroom "$RUNNER_TEMP/bedroom-assets-sha256.json"
+      - name: Verify generated bedroom assets and GLB structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/ci_asset_cache.py verify bedroom "$RUNNER_TEMP/bedroom-assets-sha256.json"
           npm install --prefix "$RUNNER_TEMP/phase0-validator" --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
-          for model in assets/environment/blender_runtime/*.glb; do
-            NODE_PATH="$RUNNER_TEMP/phase0-validator/node_modules" node dev/phase0/tools/validate-glb.cjs "$model" "ci-logs/blender-runtime/$(basename "$model").validation.json"
+          for palette in sage slate; do
+            for kind in bed cabinet nightstand; do
+              model="assets/environment/blender_runtime/${palette}_${kind}.glb"
+              test -s "$model"
+              NODE_PATH="$RUNNER_TEMP/phase0-validator/node_modules" node dev/phase0/tools/validate-glb.cjs "$model" "ci-logs/blender-runtime/$(basename "$model").validation.json"
+            done
           done
           test "$(find assets/environment/blender_runtime -name '*.glb' | wc -l)" -eq 6
-      - name: Fetch pinned licensed skeletal character
-        run: python3 tools/fetch_licensed_character.py
+      - name: Save verified generated bedroom assets before Godot import
+        if: github.ref == 'refs/heads/main' && steps.bedroom_assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            assets/environment/blender_runtime
+            ci-logs/blender-runtime/runtime-pack.json
+            ${{ runner.temp }}/bedroom-assets-sha256.json
+          key: ${{ steps.bedroom_assets.outputs.cache-primary-key }}
       - name: Import project and smoke-test startup
         shell: bash
         run: |
@@ -164,8 +230,24 @@ jobs:
           path: ${{ runner.temp }}/shadow-entry-build/
           if-no-files-found: error
           retention-days: 14
+      - name: Select PR pack validation
+        id: pack_policy
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only "$BASE_SHA" HEAD > "$RUNNER_TEMP/pack-changes.txt"
+          if grep -Eq '^(assets/|dev/|tools/|scripts/update/|\.github/|project\.godot$|export_presets\.cfg$)' "$RUNNER_TEMP/pack-changes.txt"; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Export compatible development resource pack
-        # Test the pack export on PRs too, with all APK setup skipped.
+        # Main publishes the pack. PRs retain export validation when asset or
+        # export inputs change; ordinary gameplay-only PRs run regression tests.
+        if: github.event_name != 'pull_request' || steps.pack_policy.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail

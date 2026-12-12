@@ -12,6 +12,11 @@ for publisher in https://download.blender.org/release/Blender4.5 https://mirror.
   fi
 done
 test -s "$manifest"
+# Reuse a cached archive only after checking the official publisher manifest.
+if [ -s "$output" ] && python3 tools/verify_release_checksum.py "$output" "$manifest" "$archive" sha256 > "$output.checksum" && xz -t "$output"; then
+  echo "Reusing verified Blender archive"
+  exit 0
+fi
 for base in https://mirror.blender.org/release/Blender4.5 https://download.blender.org/release/Blender4.5 https://mirrors.zju.edu.cn/blender/release/Blender4.5; do
   echo "Trying Blender distribution: $base"
   rm -f "$output.part"
