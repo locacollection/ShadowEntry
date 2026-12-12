@@ -4,6 +4,10 @@ const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
 const Scale = preload("res://scripts/world/world_scale.gd")
 const Prop = preload("res://scripts/world/interactive_map_object.gd")
 const PREVIEW_SIZE := Vector2i(640, 400)
+const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
+var skeletal_enabled := true
+var rigs: Dictionary = {}
+var bodies: Dictionary = {}
 var host
 var target: SubViewport
 var pilot: Pilot
@@ -29,6 +33,11 @@ func setup(game) -> void:
 	caption.text = "3D DEPTH PREVIEW • READ ONLY"
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(caption)
+	var rig_toggle := CheckButton.new()
+	rig_toggle.text = "Skeletal model (test)"
+	rig_toggle.button_pressed = true
+	rig_toggle.toggled.connect(_set_skeletal)
+	column.add_child(rig_toggle)
 	target = SubViewport.new()
 	target.name = "PreviewViewport"
 	target.size = PREVIEW_SIZE
@@ -57,6 +66,10 @@ func set_open(enabled: bool) -> void:
 		target.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		set_process(false)
 
+func _set_skeletal(enabled: bool) -> void:
+	skeletal_enabled = enabled
+	_sync()
+
 func _process(_delta: float) -> void:
 	_sync()
 
@@ -65,12 +78,17 @@ func _rebuild(floor_key: StringName) -> void:
 		target.remove_child(pilot)
 		pilot.queue_free()
 	actors.clear()
+	rigs.clear()
+	bodies.clear()
 	openings.clear()
 	mirrored_floor = floor_key
 	var floor_node: TacticalFloor = host.floor_registry.floors[floor_key]
 	pilot = Pilot.new()
 	pilot.live_mode = true
 	pilot.furniture_override = floor_node.furniture_specs()
+	pilot.ground_override = floor_node.ground_surface_specs()
+	pilot.detailed_art = true
+	pilot.preview_palette = floor_node.environment_variant != 0
 	target.add_child(pilot)
 	camera = pilot.get_node("PilotCamera") as Camera3D
 
@@ -86,7 +104,7 @@ func _mesh_box(parent: Node3D, size: Vector3, color: Color) -> MeshInstance3D:
 	parent.add_child(instance)
 	return instance
 
-func _actor_proxy() -> Node3D:
+func _actor_proxy(id: StringName) -> Node3D:
 	var proxy := Node3D.new()
 	pilot.add_child(proxy)
 	var body := MeshInstance3D.new()
@@ -101,6 +119,23 @@ func _actor_proxy() -> Node3D:
 	proxy.add_child(body)
 	var heading := _mesh_box(proxy, Vector3(0.32, 0.15, 0.13), Color("#b7d4c5"))
 	heading.position = Vector3(0.23, 1.25, 0)
+	bodies[id] = [body, heading]
+	var rig := LicensedCharacter.attach(proxy)
+	if rig != null:
+		rigs[id] = rig
+	# A low ground disc remains available even if the device has a skinning issue.
+	var disc := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.24
+	cylinder.bottom_radius = 0.24
+	cylinder.height = 0.018
+	cylinder.radial_segments = 24
+	disc.mesh = cylinder
+	var disc_material := StandardMaterial3D.new()
+	disc_material.albedo_color = Color("#458d7e")
+	disc.material_override = disc_material
+	disc.position.y = 0.018
+	proxy.add_child(disc)
 	return proxy
 
 func _sync() -> void:
@@ -117,10 +152,20 @@ func _sync() -> void:
 		var id: StringName = member.name
 		active[id] = true
 		if not actors.has(id):
-			actors[id] = _actor_proxy()
+			actors[id] = _actor_proxy(id)
 		var proxy: Node3D = actors[id]
 		proxy.position = Pilot.to_world(member.global_position - origin)
 		proxy.rotation.y = -member.facing_direction.angle()
+		var use_rig := skeletal_enabled and rigs.has(id)
+		for part in bodies[id]:
+			part.visible = not use_rig
+		if rigs.has(id):
+			var rig: Node3D = rigs[id]
+			rig.visible = use_rig
+			if use_rig:
+				var gait = member.character_gait
+				var fraction: float = gait.idle_phase / TAU if gait.mode == "idle" else gait.phase / TAU
+				LicensedCharacter.sample(rig, gait.mode, fraction)
 	for id in actors:
 		var proxy: Node3D = actors[id]
 		proxy.visible = active.has(id)
