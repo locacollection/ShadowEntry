@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Original fictional police vest identification patch. No agency insignia.
+       Vector lettering uses paths, so the asset has no font dependency. -->
+  <rect width="512" height="512" fill="#344353"/>
+  <rect x="26" y="154" width="460" height="172" rx="13" fill="#202b35"/>
+  <rect x="34" y="162" width="444" height="156" rx="9" fill="none" stroke="#63727e" stroke-width="3" stroke-dasharray="6 5"/>
+  <rect x="48" y="176" width="416" height="128" rx="5" fill="#16212a"/>
+  <g fill="none" stroke="#dce3e7" stroke-width="10" stroke-linejoin="round" stroke-linecap="square">
+    <path d="M82 275 V205 H119 Q132 205 132 218 V230 Q132 243 119 243 H82"/>
+    <path d="M163 205 H192 Q202 205 202 215 V265 Q202 275 192 275 H163 Q153 275 153 265 V215 Q153 205 163 205 Z"/>
+    <path d="M225 205 V275 H266"/>
+    <path d="M286 205 H318 M302 205 V275 M286 275 H318"/>
+    <path d="M389 205 H353 Q343 205 343 215 V265 Q343 275 353 275 H389"/>
+    <path d="M453 205 H414 V275 H453 M414 239 H446"/>
+  </g>
+  <g fill="#263441" stroke="#52606d" stroke-width="2">
+    <rect x="66" y="367" width="72" height="44" rx="5"/>
+    <rect x="220" y="367" width="72" height="44" rx="5"/>
+    <rect x="374" y="367" width="72" height="44" rx="5"/>
+  </g>
+</svg>
