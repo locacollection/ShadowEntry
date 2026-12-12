@@ -14,6 +14,7 @@ const PLAYABLE_FOV := 28.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
 var skin_status: Label
+var render_status: Label
 var snapshot_enabled := false
 var snapshot_toggle: CheckButton
 var snapshots: Dictionary = {}
@@ -73,6 +74,11 @@ func setup(game) -> void:
 	skin_status.clip_text = true
 	skin_status.text = "Skin: not tested"
 	column.add_child(skin_status)
+	render_status = Label.new()
+	render_status.add_theme_font_size_override("font_size", 12)
+	render_status.clip_text = true
+	render_status.text = "Model: articulated"
+	column.add_child(render_status)
 	full_toggle = CheckButton.new()
 	full_toggle.text = "Playable 3D view"
 	full_toggle.toggled.connect(set_full_screen)
@@ -319,6 +325,9 @@ func _sync(delta: float = 0.0) -> void:
 		_rebuild(floor_key)
 	var origin: Vector2 = host.floor_registry.origin(floor_key)
 	var active: Dictionary = {}
+	var displayed_articulated := 0
+	var displayed_skeletal := 0
+	var displayed_snapshot := 0
 	for member in host.operator_roster:
 		if not is_instance_valid(member) or member.floor_id != floor_key:
 			continue
@@ -332,6 +341,12 @@ func _sync(delta: float = 0.0) -> void:
 		proxy.rotation.y = -body_heading.angle()
 		var use_snapshot: bool = snapshot_enabled and bool(snapshots.get(id, {}).get("usable", false))
 		var use_rig: bool = not snapshot_enabled and skeletal_enabled and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
+		if use_snapshot:
+			displayed_snapshot += 1
+		elif use_rig:
+			displayed_skeletal += 1
+		else:
+			displayed_articulated += 1
 		var mount: Node3D = articulated_mounts[id]
 		mount.visible = not use_rig and not use_snapshot
 		mount.rotation.y = body_heading.angle()
@@ -361,6 +376,9 @@ func _sync(delta: float = 0.0) -> void:
 		var opening: Node3D = openings[id]
 		builder.update_opening_model(opening, prop.kind, geometry)
 
+	var mode_text := "Model: art %d | skin %d | CPU %d" % [displayed_articulated, displayed_skeletal, displayed_snapshot]
+	if render_status.text != mode_text:
+		render_status.text = mode_text
 	var valid_count := 0
 	var active_count := active.size()
 	for id in active:
@@ -370,7 +388,10 @@ func _sync(delta: float = 0.0) -> void:
 		var usable_count := 0
 		var height := 0.0
 		var detail := ""
-		for entry in snapshots.values():
+		for id in active:
+			if not snapshots.has(id):
+				continue
+			var entry: Dictionary = snapshots[id]
 			var box: AABB = entry["bounds"]
 			height = maxf(height, box.size.y)
 			if bool(entry["usable"]):
