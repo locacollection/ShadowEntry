@@ -14,13 +14,13 @@ var next_refresh := 0
 static func summarize(samples: Array[float]) -> Dictionary:
 	if samples.is_empty():
 		return {}
-	var ordered := samples.duplicate()
+	var ordered: Array[float] = samples.duplicate()
 	ordered.sort()
 	var total := 0.0
 	for sample in ordered:
 		total += sample
 	var mean := total / ordered.size()
-	var p95 := ordered[clampi(ceili(ordered.size() * 0.95) - 1, 0, ordered.size() - 1)]
+	var p95: float = ordered[clampi(ceili(ordered.size() * 0.95) - 1, 0, ordered.size() - 1)]
 	return {"fps": 1000.0 / maxf(mean, 0.001), "mean_ms": mean, "p95_ms": p95, "max_ms": ordered[-1], "count": ordered.size()}
 
 static func memory_text(bytes: float) -> String:
