@@ -1447,16 +1447,23 @@ func _run() -> void:
 	passer.assign_route(passing_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
 	var passing_gap := INF
 	var saw_sidestep := false
+	var max_passing_offset := 0.0
+	var max_passing_yaw := 0.0
 	var route_intact := true
 	for tick in range(360):
 		await physics_frame
 		passing_gap = minf(passing_gap, passer.global_position.distance_to(giver.global_position))
 		saw_sidestep = saw_sidestep or absf(giver.position.y) > 10.0
+		max_passing_offset = maxf(max_passing_offset, maxf(absf(passer.position.y), absf(giver.position.y)))
+		max_passing_yaw = maxf(max_passing_yaw, maxf(absf(passer.pass_body_yaw), absf(giver.pass_body_yaw)))
 		if passer.route_executing:
 			route_intact = route_intact and passer.active_route == passing_path and passer.active_facing_commands.has(1)
 		if not passer.route_executing and giver.yield_phase == 0:
 			break
 	_check(saw_sidestep and route_intact and passing_gap >= passer.group_body_spacing - 0.1, "P2.1b open-space sidestep preserves route and body clearance")
+	_check(max_passing_offset <= TacticalOperative.MAX_PASS_STEP + 0.1 and max_passing_offset > 10.0, "P2.1c each operator takes only a bounded small step")
+	_check(max_passing_yaw > 0.1 and max_passing_yaw <= TacticalOperative.PASS_TURN + 0.001, "P2.1c temporary smooth body rotation")
+	_check(giver.facing_direction.is_equal_approx(Vector2.RIGHT), "P2.1c temporary body turn preserves stationary operator aim")
 	_check(not passer.route_executing and passer.position.distance_to(Vector2(220, 0)) < 0.1 and giver.position.distance_to(Vector2(100, 0)) < 0.1 and giver.yield_phase == 0, "P2.1b stationary peer automatically gives way and returns")
 	# Opposing routes: both endpoints are beyond the encounter.
 	passer.global_position = Vector2(0, 0)
