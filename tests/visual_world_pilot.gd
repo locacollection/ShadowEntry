@@ -142,6 +142,7 @@ func _run() -> void:
 		_check(preview.rigs.size() == game.operator_roster.size(), "licensed rigs attached for visible operators")
 	preview._set_skeletal(false)
 	_check(preview.articulated_mounts[member.name].visible, "articulated fallback visible")
+	_check(preview.render_status.text == "Model: art %d | skin 0 | CPU 0" % preview.actors.size(), "F2 renderer identification reports actual articulated fallback")
 	if preview.rigs.has(member.name):
 		_check(not preview.rigs[member.name].visible, "skeletal test disabled")
 	preview._set_skeletal(true)
@@ -176,6 +177,15 @@ func _run() -> void:
 			if is_instance_valid(posed_report["mount"]):
 				posed_report["mount"].free()
 		_check(preview.rigs[member.name].visible == usable and preview.articulated_mounts[member.name].visible != usable, "skeletal test requires valid skin or uses fallback")
+		var actual_skin_count := 0
+		var actual_art_count := 0
+		for id in preview.actors:
+			if preview.actors[id].visible:
+				if preview.rigs.has(id) and preview.rigs[id].visible:
+					actual_skin_count += 1
+				elif preview.articulated_mounts[id].visible:
+					actual_art_count += 1
+		_check(preview.render_status.text == "Model: art %d | skin %d | CPU 0" % [actual_art_count, actual_skin_count], "F2 renderer label reports actual active models, not requested mode")
 		preview._set_opaque_diagnostic(true)
 		for child in preview.rigs[member.name].find_children("*", "MeshInstance3D", true, false):
 			var mesh_part := child as MeshInstance3D
