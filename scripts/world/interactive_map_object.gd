@@ -74,23 +74,25 @@ func set_prop_state(next: int) -> bool:
 func state_text() -> String:
 	if locked:
 		return "LOCKED"
+	if door_in_transition():
+		return "OPENING" if _visual_target() > visual_open_fraction else "CLOSING"
 	match state:
 		PARTIAL: return "PARTIAL"
 		OPEN: return "OPEN"
 		_: return "CLOSED"
 
 func _apply_state() -> void:
-	collision_layer = 1 if blocks_at(state) else 0
+	collision_layer = 1 if blocks_at(state) or (integrated and kind == "door" and door_in_transition()) else 0
 	_sync_leaf_collision()
 	queue_redraw()
 
 # The aperture stays conservatively solid until fully open. In the open
 # state the actual rotated leaf footprint is still a physical obstacle.
-# Collision uses the requested stable pose; the render transition is cosmetic.
+# Both physics and artwork use the same simulation-driven fraction.
 func _sync_leaf_collision() -> void:
 	if not is_instance_valid(leaf_body):
 		return
-	var geometry := integrated_door_geometry(_visual_target())
+	var geometry := integrated_door_geometry(visual_open_fraction)
 	var leaf: Rect2 = geometry["leaf"]
 	var hinge: Vector2 = geometry["hinge"]
 	var angle: float = geometry["angle"]
@@ -124,6 +126,21 @@ func swing_intersects_circle(world_center: Vector2, radius: float, next: int) ->
 	return false
 
 
+func door_in_transition() -> bool:
+	return integrated and kind == "door" and not is_equal_approx(visual_open_fraction, _visual_target())
+
+
+# Called by the mission physics clock, on every floor. Pause and occupied
+# swing are handled before advancing. No collider jumps to the final pose.
+func advance_door(delta: float, swing_occupied: bool = false) -> void:
+	if not door_in_transition() or swing_occupied or delta <= 0.0:
+		return
+	visual_open_fraction = move_toward(visual_open_fraction, _visual_target(), delta / DOOR_ANIMATION_SECONDS)
+	_apply_state()
+	if is_visible_in_tree():
+		_sync_shared_opening()
+
+
 func _visual_target() -> float:
 	return float(state) * 0.5
 
@@ -150,14 +167,14 @@ func _process(delta: float) -> void:
 	if not integrated or not is_visible_in_tree():
 		return
 	var target := _visual_target()
-	if not is_equal_approx(visual_open_fraction, target):
+	if kind != "door" and not is_equal_approx(visual_open_fraction, target):
 		visual_open_fraction = move_toward(visual_open_fraction, target, delta / DOOR_ANIMATION_SECONDS)
 		_sync_shared_opening()
 		if not legacy_render_suspended:
 			queue_redraw()
 	if legacy_render_suspended:
 		return
-	if not shared_opening_registered:
+	if not shared_opening_registered or kind == "door" and door_in_transition():
 		_sync_shared_opening()
 	var uses_shared := _uses_shared_opening()
 	if uses_shared != shared_opening_visible:
