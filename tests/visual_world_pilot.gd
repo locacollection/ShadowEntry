@@ -100,6 +100,22 @@ func _run() -> void:
 	_check(placement.contact_target(contacts, "left", Vector3(0.2, 0, 0), 0.01) == Vector3(0.2, 0, 0) and contacts.is_empty(), "F3.3 large displacement releases contact")
 	placement.contact_target(contacts, "left", Vector3.ZERO, 0.01)
 	_check(placement.contact_target(contacts, "left", Vector3(0.03, 0.1, 0), 0.1) == Vector3(0.03, 0.1, 0) and contacts.is_empty(), "F3.3 lifted foot releases contact")
+	# F3.4: stationary angular movement uses alternating feet, without
+	# moving the body root. A support foot partially holds its world anchor.
+	var pivot_state: Dictionary = {}
+	var pivot_left := Vector3(0, 0.1, -0.15)
+	var pivot_right := Vector3(0, 0.1, 0.15)
+	var turn_pose: Dictionary = placement.pivot_targets(pivot_left, pivot_right, Vector3.RIGHT, Vector3.BACK, Vector3(PI * 0.5, 1.0, 1.0), pivot_state)
+	_check(is_equal_approx(turn_pose["left"].y, 0.1 + placement.PIVOT_LIFT) and turn_pose["right"].is_equal_approx(pivot_right), "F3.4 positive half-cycle lifts only left foot")
+	turn_pose = placement.pivot_targets(pivot_left + Vector3(0.04, 0, 0), pivot_right + Vector3(0.04, 0, 0), Vector3.RIGHT, Vector3.BACK, Vector3(PI * 0.5, 1.0, 1.0), pivot_state)
+	_check(turn_pose["right"].is_equal_approx(pivot_right), "F3.4 support resists horizontal drift")
+	turn_pose = placement.pivot_targets(pivot_left, pivot_right, Vector3.RIGHT, Vector3.BACK, Vector3(PI * 1.5, 1.0, 1.0), pivot_state)
+	_check(is_equal_approx(turn_pose["right"].y, 0.1 + placement.PIVOT_LIFT) and turn_pose["left"].is_equal_approx(pivot_left), "F3.4 next half-cycle lifts opposite foot")
+	var reverse_state: Dictionary = {}
+	var reverse_pose: Dictionary = placement.pivot_targets(pivot_left, pivot_right, Vector3.RIGHT, Vector3.BACK, Vector3(PI * 0.5, 1.0, -1.0), reverse_state)
+	_check(reverse_pose["left"].x < 0.0 and is_equal_approx(reverse_pose["left"].y, 0.1 + placement.PIVOT_LIFT), "F3.4 reversing yaw reverses swing tangent")
+	turn_pose = placement.pivot_targets(pivot_left, pivot_right, Vector3.RIGHT, Vector3.BACK, Vector3(PI * 0.5, 0.0, 1.0), pivot_state)
+	_check(turn_pose["left"].is_equal_approx(pivot_left) and turn_pose["right"].is_equal_approx(pivot_right) and pivot_state.is_empty(), "F3.4 completed pivot releases both targets")
 	var start_pose := Licensed.capture_pose(skeleton)
 	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
 	Licensed.blend_pose(skeleton, start_pose, 0.5)
@@ -249,6 +265,14 @@ func _run() -> void:
 		for bone in range(before_correction.size()):
 			_check(before_correction[bone].origin.is_equal_approx(after_correction[bone].origin) and before_correction[bone].basis.get_scale().is_equal_approx(after_correction[bone].basis.get_scale()), "F3.3 actual rig preserves local bone translation and scale")
 		_check(imported.global_transform.is_equal_approx(world_before), "F3.3 correction leaves character root transform unchanged")
+		Licensed.sample(imported, "idle", 0.2)
+		var pivot_before := Licensed.capture_pose(actual_rig)
+		var actual_pivot: Dictionary = {}
+		placement.apply(actual_rig, imported, Licensed.foot_bone(actual_rig, "left"), Licensed.foot_bone(actual_rig, "right"), "idle", {}, actual_pivot, false, Vector3(PI * 0.5, 1.0, 1.0))
+		var pivot_after := Licensed.capture_pose(actual_rig)
+		for bone in range(pivot_before.size()):
+			_check(pivot_before[bone].origin.is_equal_approx(pivot_after[bone].origin) and pivot_before[bone].basis.get_scale().is_equal_approx(pivot_after[bone].basis.get_scale()), "F3.4 actual pivot preserves local bone translation and scale")
+		_check(imported.global_transform.is_equal_approx(world_before), "F3.4 actual pivot does not move root")
 		var corrected_report := SkinCompatibility.pose_snapshot(imported, proxy)
 		_check(bool(corrected_report["usable"]), "F3.3 corrected imported pose remains human-sized")
 		if is_instance_valid(corrected_report["mount"]):
