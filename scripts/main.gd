@@ -1134,11 +1134,29 @@ func _physics_process(delta: float) -> void:
 		_refresh_object_panel()
 	if is_paused:
 		return
+	_advance_map_doors(delta)
 	mission_elapsed += delta
 	var seconds := int(mission_elapsed)
 	if seconds != displayed_mission_second and is_instance_valid(mission_timer):
 		displayed_mission_second = seconds
 		mission_timer.text = "%02d:%02d" % [int(seconds / 60.0), seconds % 60]
+
+
+# Every floor continues simulation, even while its artwork is hidden.
+# Recheck the swept arc against actual actor positions before each step.
+func _advance_map_doors(delta: float) -> void:
+	if is_paused:
+		return
+	for value in map_objects.objects.values():
+		var prop: MapProp = value
+		if not prop.door_in_transition():
+			continue
+		var occupied := false
+		for member in operator_roster:
+			if member.floor_id == prop.floor_id and prop.swing_intersects_circle(member.global_position, member.body_clearance_radius + 2.0, prop.state):
+				occupied = true
+				break
+		prop.advance_door(delta, occupied)
 
 
 func _radial_button(caption: String, callback: Callable, pos: Vector2, dimensions: Vector2) -> Button:
