@@ -6,7 +6,7 @@ const Prop = preload("res://scripts/world/interactive_map_object.gd")
 const PREVIEW_SIZE := Vector2i(640, 400)
 var host
 var target: SubViewport
-var pilot: Node3D
+var pilot: Pilot
 var camera: Camera3D
 var caption: Label
 var mirrored_floor: StringName = &""
