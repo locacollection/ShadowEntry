@@ -53,6 +53,11 @@ jobs:
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
       - name: Fetch licensed realistic assets (Powered by Poly Haven)
         run: python3 tools/fetch_realistic_assets.py
+      - name: Cache Blender distribution
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/phase0-blender/blender.tar.xz
+          key: blender-linux-4.5.3-verified-v1
       - name: Build Blender-authored runtime bedroom pack
         shell: bash
         run: |
@@ -158,8 +163,24 @@ jobs:
           path: ${{ runner.temp }}/shadow-entry-build/
           if-no-files-found: error
           retention-days: 14
+      - name: Select PR pack validation
+        id: pack_policy
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only "$BASE_SHA" HEAD > "$RUNNER_TEMP/pack-changes.txt"
+          if grep -Eq '^(assets/|dev/|tools/|scripts/update/|\.github/|project\.godot$|export_presets\.cfg$)' "$RUNNER_TEMP/pack-changes.txt"; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Export compatible development resource pack
-        # Test the pack export on PRs too, with all APK setup skipped.
+        # Main publishes the pack. PRs retain export validation when asset or
+        # export inputs change; ordinary gameplay-only PRs run regression tests.
+        if: github.event_name != 'pull_request' || steps.pack_policy.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
