@@ -27,6 +27,16 @@ const GROUP_BODY_SPACING := 34.0
 var body_clearance_radius := 12.0
 var group_body_spacing := GROUP_BODY_SPACING
 var enforce_independent_spacing := false
+var cooperative_passing := false
+const YIELD_SPEED_FACTOR := 0.45
+const YIELD_RETRY_SECONDS := 0.20
+var yield_retry := 0.0
+var yield_peer: TacticalOperative
+var yield_origin := Vector2.ZERO
+var yield_target := Vector2.ZERO
+var yield_direction := Vector2.ZERO
+# 0: none, 1: step aside, 2: hold clear, 3: return.
+var yield_phase := 0
 
 
 func configure_world_clearance(use_scaled_body: bool) -> void:
@@ -35,6 +45,7 @@ func configure_world_clearance(use_scaled_body: bool) -> void:
 	body_clearance_radius = WorldScale.OPERATOR_BODY_RADIUS
 	group_body_spacing = WorldScale.OPERATOR_GROUP_SPACING
 	enforce_independent_spacing = true
+	cooperative_passing = true
 	var body_shape := get_node("CollisionShape2D") as CollisionShape2D
 	var unique_shape := body_shape.shape.duplicate() as CircleShape2D
 	unique_shape.radius = body_clearance_radius
@@ -307,6 +318,10 @@ func _step_simulation(delta: float) -> void:
 	if execution_paused:
 		velocity = Vector2.ZERO
 		return
+	yield_retry = maxf(0.0, yield_retry - delta)
+	if yield_phase != 0:
+		_step_peer_yield(delta)
+		return
 	if waiting_code >= 0:
 		velocity = Vector2.ZERO
 		travel_speed = 0.0
@@ -383,6 +398,106 @@ func _spacing_limit(direction: Vector2, distance: float) -> Dictionary:
 			limit = entry
 			blocker = peer
 	return {"distance": limit, "peer": blocker}
+
+
+# A local sidestep is a presentation-independent physical movement. The
+# authored route, route index and commands are never edited by this maneuver.
+func _local_motion_clear(motion: Vector2) -> bool:
+	var length := motion.length()
+	if length <= ARRIVAL_EPSILON:
+		return true
+	if test_move(global_transform, motion):
+		return false
+	var direction := motion / length
+	for node in get_parent().get_children():
+		if node == self or not node is TacticalOperative:
+			continue
+		var other := node as TacticalOperative
+		if other.floor_id != floor_id:
+			continue
+		var gap := maxf(group_body_spacing, other.group_body_spacing)
+		if GroupSpacing.allowed_distance(other.global_position - global_position, direction, length, gap) < length - ARRIVAL_EPSILON:
+			return false
+	return true
+
+
+func _request_peer_yield(requester: TacticalOperative, direction: Vector2) -> bool:
+	if not cooperative_passing or yield_phase != 0 or execution_paused or waiting_code >= 0 or _is_stationary_look() or requester.floor_id != floor_id or requester.yield_phase != 0:
+		return false
+	if _has_spacing_link(requester) or requester._has_spacing_link(self):
+		return false
+	# Ordinary following does not interrupt a leader. Crossing or opposing
+	# independent routes and idle blockers can give way.
+	if route_executing and route_index < active_route.size():
+		var own_direction := (active_route[route_index] - global_position).normalized()
+		if own_direction.dot(direction) > 0.5:
+			return false
+	var gap := maxf(group_body_spacing, requester.group_body_spacing)
+	var normal := direction.orthogonal().normalized()
+	var lateral := (global_position - requester.global_position).dot(normal)
+	if lateral < 0.0:
+		normal = -normal
+	for side in [normal, -normal]:
+		var amount := gap + 2.0 - (global_position - requester.global_position).dot(side)
+		if amount <= ARRIVAL_EPSILON or amount > gap * 1.75:
+			continue
+		var motion: Vector2 = side * amount
+		if not _local_motion_clear(motion):
+			continue
+		yield_origin = global_position
+		yield_target = global_position + motion
+		yield_direction = direction
+		yield_peer = requester
+		yield_phase = 1
+		_clear_spacing_stall()
+		travel_speed = 0.0
+		velocity = Vector2.ZERO
+		return true
+	return false
+
+
+func _clear_peer_yield() -> void:
+	yield_phase = 0
+	yield_peer = null
+	yield_retry = 0.0
+
+
+func _step_peer_yield(delta: float) -> void:
+	_clear_spacing_stall()
+	velocity = Vector2.ZERO
+	travel_speed = 0.0
+	var requester_valid := is_instance_valid(yield_peer) and yield_peer.floor_id == floor_id
+	# Once the passing actor has cleared the original position, return via
+	# the same short swept segment. Never return into an occupied position.
+	var passed := not requester_valid
+	if requester_valid:
+		var gap := maxf(group_body_spacing, yield_peer.group_body_spacing)
+		passed = (yield_peer.global_position - yield_origin).dot(yield_direction) >= gap + 2.0 or not yield_peer.route_executing
+	if yield_phase == 2:
+		if not passed or not _local_motion_clear(yield_origin - global_position):
+			_update_facing(Vector2.ZERO, delta)
+			return
+		yield_phase = 3
+	var goal := yield_target if yield_phase == 1 else yield_origin
+	var offset := goal - global_position
+	var distance := offset.length()
+	if distance <= ARRIVAL_EPSILON:
+		if yield_phase == 1:
+			yield_phase = 2
+		else:
+			_clear_peer_yield()
+		return
+	var motion := offset.normalized() * minf(distance, move_speed * YIELD_SPEED_FACTOR * delta)
+	if not _local_motion_clear(motion):
+		# Dynamic obstruction: hold at the actual safe position and retry.
+		# A new authored route can always cancel this local maneuver.
+		return
+	var before := global_position
+	move_and_collide(motion)
+	velocity = (global_position - before) / maxf(delta, 0.00001)
+	# Maintain the existing facing while sidestepping; the gait system
+	# receives actual displacement and selects the appropriate strafe clip.
+	_update_facing(Vector2.ZERO, delta)
 
 
 func _has_spacing_link(peer: TacticalOperative) -> bool:
@@ -473,6 +588,9 @@ func _follow_route(delta: float) -> void:
 			# intact, retry the same swept segment on the next physics tick.
 			# Only linked group endpoints can use spaced-arrival semantics.
 			if not _try_spaced_arrival(peer):
+				if cooperative_passing and yield_retry <= 0.0 and not _has_spacing_link(peer):
+					yield_retry = YIELD_RETRY_SECONDS
+					peer._request_peer_yield(self, direction)
 				stalled_on = peer
 			break
 		if step >= distance - ARRIVAL_EPSILON:
@@ -691,6 +809,7 @@ func _cancel_finite_action() -> void:
 
 
 func assign_route(points: Array[Vector2], commands: Dictionary = {}, preserve_speed: bool = false, cancel_active: bool = false) -> void:
+	_clear_peer_yield()
 	_clear_spacing_stall()
 	# A matching endpoint is not proof that a replanned route remains shared.
 	# Preserve already-consumed joins only for an unchanged remaining path.
