@@ -328,15 +328,16 @@ func _sync(delta: float = 0.0) -> void:
 			actors[id] = _actor_proxy(id)
 		var proxy: Node3D = actors[id]
 		proxy.position = Pilot.to_world(member.global_position - origin)
-		proxy.rotation.y = -member.facing_direction.angle()
+		var body_heading: Vector2 = member.body_facing()
+		proxy.rotation.y = -body_heading.angle()
 		var use_snapshot: bool = snapshot_enabled and bool(snapshots.get(id, {}).get("usable", false))
 		var use_rig: bool = not snapshot_enabled and skeletal_enabled and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
 		var mount: Node3D = articulated_mounts[id]
 		mount.visible = not use_rig and not use_snapshot
-		mount.rotation.y = member.facing_direction.angle()
+		mount.rotation.y = body_heading.angle()
 		var original: CharacterRig = articulated[id]
 		if not use_rig and not use_snapshot:
-			original.pose_world_body(member.facing_direction, member.character_gait, member.compact_pose.amount)
+			original.pose_world_body(body_heading, member.character_gait, member.compact_pose.amount)
 		for part in bodies[id]:
 			part.visible = false
 		if rigs.has(id):
