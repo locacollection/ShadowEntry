@@ -1346,6 +1346,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# A new pointer over the read-only inset must not start a map edit.
+	# Owned pointer releases and drags have already been handled in _input.
+	if is_instance_valid(live_3d_preview) and live_3d_preview.visible:
+		if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
+			if live_3d_preview.get_global_rect().has_point(event.position):
+				get_viewport().set_input_as_handled()
+				return
 	gesture_controller._unhandled_input(self, event)
 
 
