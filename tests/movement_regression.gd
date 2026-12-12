@@ -1525,6 +1525,50 @@ func _run() -> void:
 	var batch_near: float = batch_pose.obstacle_distance(root.world_2d.direct_space_state, Vector2.ZERO)
 	_check(batch_near > 30.0 and batch_near < 34.0, "P2A radial compact probe detects diagonal thin furniture")
 	batch_prop.free()
+	# P2B: a fully open integrated door retains its rotated leaf collider.
+	var batch_door_api = load("res://scripts/world/interactive_map_object.gd")
+	var batch_door = batch_door_api.new()
+	batch_door.integrated = true
+	batch_door.state = 2
+	batch_door.configure(&"fixture:door", &"ground", "Fixture door", "door", false)
+	root.add_child(batch_door)
+	await physics_frame
+	await physics_frame
+	var open_leaf_geometry: Dictionary = batch_door.integrated_door_geometry(1.0)
+	var open_leaf_bounds: Rect2 = open_leaf_geometry["leaf"]
+	var open_leaf_hinge: Vector2 = open_leaf_geometry["hinge"]
+	var open_leaf_angle: float = open_leaf_geometry["angle"]
+	var open_leaf_center := open_leaf_hinge + (open_leaf_bounds.get_center() - open_leaf_hinge).rotated(open_leaf_angle)
+	var batch_point := CircleShape2D.new()
+	batch_point.radius = 1.0
+	var batch_door_space: PhysicsDirectSpaceState2D = root.world_2d.direct_space_state
+	_check(batch_door.collision_layer == 0 and batch_door.leaf_body.collision_layer == 1 and batch_door.leaf_collision.position.is_equal_approx(open_leaf_center) and is_equal_approx(batch_door.leaf_collision.rotation, open_leaf_angle), "P2B open aperture retains correctly rotated physical leaf")
+	_check(not batch_door_space.intersect_shape(_batch_probe(batch_point, open_leaf_center), 1).is_empty() and batch_door_space.intersect_shape(_batch_probe(batch_point, Vector2.ZERO), 1).is_empty(), "P2B actual leaf blocks but open aperture center is clear")
+	var swing_middle := open_leaf_hinge + (open_leaf_bounds.get_center() - open_leaf_hinge).rotated(-PI * 0.5)
+	_check(batch_door.swing_intersects_circle(swing_middle, 5.0, 0) and not batch_door.swing_intersects_circle(Vector2(200, 200), 5.0, 0), "P2B swing occupancy covers intermediate positions but excludes distant actor")
+	_check(batch_door.set_prop_state(0) and batch_door.collision_layer == 1 and is_zero_approx(batch_door.leaf_collision.rotation), "P2B closing restores aperture and leaf collision")
+	batch_door.free()
+	# A live actor may move after the touch starts. The committed route
+	# must begin at the actual release position, not its old draft origin.
+	game = _legacy_game()
+	root.add_child(game)
+	await process_frame
+	await physics_frame
+	actor = game.operative
+	var batch_edit_origin: Vector2 = actor.global_position
+	var batch_edit_target := batch_edit_origin + Vector2(100, -35)
+	game._begin_route_gesture(root.get_canvas_transform() * batch_edit_origin)
+	game._update_route_gesture(root.get_canvas_transform() * batch_edit_target)
+	_check(game.is_drawing_route and game.draft_route[0] == batch_edit_origin, "P2B live edit captures initial actor anchor")
+	actor.global_position += Vector2(15, 0)
+	var batch_edit_release: Vector2 = actor.global_position
+	game._finish_route_gesture(root.get_canvas_transform() * batch_edit_target)
+	_check(game.planned_route.size() >= 2 and game.planned_route[0].distance_to(batch_edit_release) < 0.1 and game.planned_route.back().distance_to(batch_edit_target) < 0.1, "P2B live edit starts at release position without returning to stale origin")
+	# A later obstruction must reject the whole changed route, even if
+	# the first edited segment is clear.
+	var batch_invalid_tail: Array[Vector2] = [batch_edit_release, batch_edit_release + Vector2(20, 0), Vector2(1000, 1000)]
+	_check(not game._route_commit_clear(batch_invalid_tail, 1), "P2B commit rejects blocked later segment")
+	game.free()
 	# S3: active finite actions have explicit preserve/cancel semantics.
 	game = _legacy_game()
 	root.add_child(game)
