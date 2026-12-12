@@ -51,9 +51,9 @@ func current_mode() -> String:
 	if not is_instance_valid(host):
 		return "Unavailable"
 	var preview = host.live_3d_preview
-	if not is_instance_valid(preview) or not preview.visible:
+	if not is_instance_valid(preview) or not preview.renderer_active():
 		return "Original"
-	var actors_label := "CPU pose" if preview.snapshot_enabled else ("Skeletal test" if preview.skeletal_enabled else "Articulated")
+	var actors_label := "CPU pose" if preview.snapshot_enabled else (("Skeletal" if preview.primary_gameplay else "Skeletal test") if preview.skeletal_enabled else "Articulated")
 	if preview.opaque_diagnostic:
 		actors_label += " / opaque"
 	return ("Playable 3D" if preview.full_screen else "3D inset") + " / " + actors_label
@@ -97,7 +97,7 @@ func _process(_delta: float) -> void:
 	var physics := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 	var view_text := "Original"
 	var preview = host.live_3d_preview
-	if is_instance_valid(preview) and preview.visible:
+	if is_instance_valid(preview) and preview.renderer_active():
 		var resolution: Vector2i = preview.target.size
 		view_text = "%dx%d" % [resolution.x, resolution.y]
 	readout.text = "%s • %s\nFPS %.1f | Avg %.1f ms\nP95 %.1f | Max %.1f ms (%d)\nDraws %d | Prims %d\nPhysics %.2f ms | RT %s\nEngine %s | Video %s" % [current_mode(), "PAUSED" if host.is_paused else "LIVE", stats["fps"], stats["mean_ms"], stats["p95_ms"], stats["max_ms"], stats["count"], int(draws), int(primitives), physics, view_text, memory_text(memory), memory_text(video)]
