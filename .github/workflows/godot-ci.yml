@@ -269,11 +269,14 @@ jobs:
           path: ${{ runner.temp }}/shadow-entry-ota/
           if-no-files-found: error
           retention-days: 14
-      - name: Upload diagnostic logs
-        if: always()
+      # Console logs remain available even when artifact storage is exhausted.
+      # Diagnostic archives are optional; APK and OTA publication above remain mandatory.
+      - name: Upload optional diagnostic logs
+        if: failure() || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: godot-ci-logs
           path: ci-logs/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 2
