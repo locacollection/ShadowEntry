@@ -12,6 +12,7 @@ var pose_transitions: Dictionary = {}
 const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
 const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
 const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
+const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_details.gd")
 const PLAYABLE_FOV := 28.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
@@ -289,6 +290,7 @@ func _actor_proxy(id: StringName) -> Node3D:
 		LicensedCharacter.apply_matte_materials(rig)
 		var police_surfaces := LicensedCharacter.apply_police_materials(rig)
 		rig.set_meta("police_surfaces", police_surfaces)
+		rig.set_meta("protective_detail_surfaces", EquipmentDetails.attach(rig))
 		rig_skeletons[id] = LicensedCharacter.skeleton(rig)
 		var skeleton: Skeleton3D = rig_skeletons[id]
 		if is_instance_valid(skeleton):
