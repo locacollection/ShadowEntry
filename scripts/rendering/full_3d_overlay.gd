@@ -2,6 +2,9 @@ extends Control
 ## Full-screen visual layer. The underlying map and existing HUD own input.
 var host
 var texture_source: Texture2D
+var view_camera: Camera3D
+var render_viewport: SubViewport
+const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
 
 func setup(game, texture_value: Texture2D) -> void:
 	host = game
@@ -39,7 +42,28 @@ func _draw() -> void:
 		var radius: float = maxf(12.0, 22.0 * host.map_camera.zoom.x)
 		var color := Color("#69d9ba") if member == host.operative else Color("#a8bdc0")
 		draw_arc(center, radius, 0.0, TAU, 40, color, 2.0, true)
+		if member == host.operative:
+			var half_angle := deg_to_rad(member.facing_fov_degrees * 0.5)
+			var reach: float = 95.0 * host.map_camera.zoom.x
+			var fan := PackedVector2Array([center])
+			for i in range(25):
+				var angle := lerpf(-half_angle, half_angle, float(i) / 24.0)
+				fan.append(center + member.facing_direction.rotated(angle) * reach)
+			draw_colored_polygon(fan, Color(0.90, 0.79, 0.46, 0.12))
+			draw_polyline(fan, Color(0.90, 0.79, 0.46, 0.50), 1.0, true)
+			draw_line(fan[-1], center, Color(0.90, 0.79, 0.46, 0.50), 1.0, true)
 		draw_line(center, center + member.facing_direction * (radius + 9.0), color, 2.0, true)
+		# Ground ring stays at the authoritative touch position. The elevated
+		# silhouette can legitimately shift under perspective, so connect it
+		# with a small projected torso indicator instead of moving the hit point.
+		if is_instance_valid(view_camera) and is_instance_valid(render_viewport):
+			var origin: Vector2 = host.floor_registry.origin(host.viewed_floor)
+			var torso := Pilot.to_world(member.global_position - origin, 1.2)
+			if not view_camera.is_position_behind(torso):
+				var projected := view_camera.unproject_position(torso) * size / Vector2(render_viewport.size)
+				if projected.distance_to(center) > radius * 0.5:
+					draw_line(center, projected, Color(color, 0.65), 1.5, true)
+					draw_circle(projected, 3.0, color, true, -1.0, true)
 	_draw_route(host.discarded_route_line, Color("#d9574d"), 2.0)
 	_draw_route(host.route_line, Color("#69d9ba"), 3.0)
 	if host.operative.floor_id != host.viewed_floor:

@@ -7,6 +7,9 @@ var live_mode := false
 var furniture_override: Array = []
 var detailed_art := false
 var ground_override: Array = []
+var outdoor_override: Array = []
+const Lighting = preload("res://scripts/rendering/map_lighting_profile.gd")
+const Art = preload("res://scripts/rendering/preview_art_profile.gd")
 var preview_palette := false
 const FurnitureBuilder = preload("res://scripts/rendering/shared_furniture_scene.gd")
 
@@ -121,13 +124,28 @@ func _ready() -> void:
 	env.environment.background_color = Color("#263338")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#c5c2b7")
-	env.environment.ambient_light_energy = 0.65
+	env.environment.ambient_light_energy = 0.58 if detailed_art else 0.65
 	add_child(env)
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55, -25, 0)
-	light.light_energy = 0.85
+	light.rotation_degrees = Lighting.SUN["rotation"] if detailed_art else Vector3(-55, -25, 0)
+	light.light_energy = 0.43 if detailed_art else 0.85
 	light.shadow_enabled = true
 	add_child(light)
+	if detailed_art:
+		light.name = "SceneSun"
+		light.light_color = Lighting.SUN["color"]
+		light.shadow_opacity = 0.52
+		light.shadow_blur = 2.0
+		light.shadow_bias = 0.06
+		light.shadow_normal_bias = 0.35
+		light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		light.directional_shadow_max_distance = 35.0
+		var fill := DirectionalLight3D.new()
+		fill.rotation_degrees = Vector3(-65, 145, 0)
+		fill.light_color = Color("#c4d4df")
+		fill.light_energy = 0.17
+		fill.light_specular = 0.0
+		add_child(fill)
 	var camera := Camera3D.new()
 	camera.name = "PilotCamera"
 	camera.fov = 48.0
@@ -142,8 +160,17 @@ func _ready() -> void:
 		builder = FurnitureBuilder.new()
 		builder.name = "ArtBuilder"
 		builder.preview_art = preview_palette
+		builder.lighting_zones = Art.zones(Lighting.zones_for_rooms(Layout.ROOM_SPECS))
 		add_child(builder)
-		builder.build_ground_geometry(self, ground_override)
+		var ground_specs := ground_override.duplicate(true)
+		# Extend only visual terrain and street beyond the playable apron.
+		for spec in ground_specs:
+			var rect: Rect2 = spec["bounds"]
+			if spec["id"] == "Landscape":
+				spec["bounds"] = rect.grow(2200.0)
+			elif spec["id"] in ["Street", "Sidewalk"]:
+				spec["bounds"] = Rect2(rect.position - Vector2(2200, 0), rect.size + Vector2(4400, 0))
+		builder.build_ground_geometry(self, ground_specs)
 	else:
 		_box("Ground", Rect2(-560, -410, 1120, 820), 0.12, -0.14, Color("#555e50"))
 		for room in Layout.ROOM_SPECS:
@@ -158,11 +185,22 @@ func _ready() -> void:
 	add_child(walls)
 	if detailed_art:
 		var side := walls.mesh.surface_get_material(0) as StandardMaterial3D
-		side.albedo_texture = FurnitureBuilder.PLASTER
+		side.albedo_color = Color("#bdb7ac")
+		side.albedo_texture = FurnitureBuilder.mipmapped(FurnitureBuilder.PLASTER)
 		side.uv1_triplanar = true
 		side.uv1_world_triplanar = true
-		side.uv1_scale = Vector3.ONE
+		side.uv1_scale = Vector3.ONE * 0.5
+		side.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		builder._apply_surface_maps(side, "interior_plaster", 0.28)
+		var cap := ShaderMaterial.new()
+		cap.shader = FurnitureBuilder.WALL_SECTION_SHADER
+		cap.set_shader_parameter("section_color", Art.WALL_TOP)
+		cap.set_shader_parameter("mark_color", Art.WALL_MARK)
+		walls.set_surface_override_material(1, cap)
 		builder.build_geometry(self, furniture_override)
+		builder.build_outdoor_geometry(self, outdoor_override)
+		builder.build_zone_lights(self)
+		builder.build_contact_ambient(self, {"strips": rectangles}, furniture_override, ground_override)
 		return
 	# Original primitives for the depth/scale test, not production artwork.
 	var heights := {"bed": 0.55, "nightstand": 0.55, "cabinet": 1.55, "counter": 0.9, "sofa": 0.8, "table": 0.75, "chair": 0.9}
