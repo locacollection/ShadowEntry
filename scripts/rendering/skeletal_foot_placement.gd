@@ -7,6 +7,9 @@ const CONTACT_ENTER := 0.035
 const CONTACT_EXIT := 0.075
 const MAX_STANCE_WIDTH := 0.36
 const MAX_STANCE_SHIFT := 0.06
+const PIVOT_REACH := 0.045
+const PIVOT_LIFT := 0.035
+const PIVOT_SUPPORT_LIMIT := 0.065
 const EPS := 0.00001
 
 
@@ -100,7 +103,38 @@ static func correct_leg(rig: Skeleton3D, foot_bone: int, target_world: Vector3) 
 	return true
 
 
-static func apply(rig: Skeleton3D, model: Node3D, left: int, right: int, mode: String, clip: Dictionary, state: Dictionary, locking: bool) -> void:
+# Angular phase follows the actual simulated turn. Alternate a small
+# lifted step with a bounded horizontal world-space support correction.
+# No translation or rotation is applied to the actor root.
+static func pivot_targets(left: Vector3, right: Vector3, forward: Vector3, lateral: Vector3, pivot: Vector3, state: Dictionary) -> Dictionary:
+	var weight := clampf(pivot.y, 0.0, 1.0)
+	var wave := sin(pivot.x)
+	var direction := signf(pivot.z)
+	if weight <= EPS or direction == 0.0:
+		state.clear()
+		return {"left": left, "right": right}
+	var support := "right" if wave >= 0.0 else "left"
+	var support_point := right if support == "right" else left
+	var swing_point := left if support == "right" else right
+	if state.get("pivot_support", "") != support or float(state.get("pivot_direction", 0.0)) != direction:
+		state.clear()
+		state["pivot_support"] = support
+		state["pivot_direction"] = direction
+		state["pivot_anchor"] = support_point
+	var anchor: Vector3 = state["pivot_anchor"]
+	var correction := Vector3(anchor.x - support_point.x, 0.0, anchor.z - support_point.z)
+	if correction.length() > RELEASE_METERS:
+		state["pivot_anchor"] = support_point
+		correction = Vector3.ZERO
+	var amount := absf(wave) * weight
+	support_point += correction.limit_length(PIVOT_SUPPORT_LIMIT) * amount
+	# The lateral foot position sets the tangent of its small yaw step.
+	var side := signf((swing_point - support_point).dot(lateral))
+	swing_point += forward * (-direction * side * PIVOT_REACH * amount) + Vector3.UP * PIVOT_LIFT * amount
+	return {"left": swing_point, "right": support_point} if support == "right" else {"left": support_point, "right": swing_point}
+
+
+static func apply(rig: Skeleton3D, model: Node3D, left: int, right: int, mode: String, clip: Dictionary, state: Dictionary, locking: bool, pivot: Vector3 = Vector3.ZERO) -> void:
 	if left < 0 or right < 0:
 		state.clear()
 		return
@@ -111,7 +145,13 @@ static func apply(rig: Skeleton3D, model: Node3D, left: int, right: int, mode: S
 	var shift := stance_shift(signed_width) if mode in ["walk", "walk_b", "idle"] else 0.0
 	var l_target := l + lateral * signf(signed_width) * shift
 	var r_target := r - lateral * signf(signed_width) * shift
-	if locking and clip.has("left_min_y") and clip.has("right_min_y"):
+	if mode == "idle" and pivot.y > EPS:
+		var targets := pivot_targets(l_target, r_target, model.global_transform.basis.x.normalized(), lateral, pivot, state)
+		l_target = targets["left"]
+		r_target = targets["right"]
+	elif locking and clip.has("left_min_y") and clip.has("right_min_y"):
+		if state.has("pivot_support"):
+			state.clear()
 		# Calibration measured ankle heights in normalized model metres.
 		var to_model := model.global_transform.affine_inverse()
 		var left_height := (to_model * l).y * model.scale.x
