@@ -4,6 +4,8 @@ extends RefCounted
 # Dimensions are in the pinned normalized mesh's rest-space metres.
 const OFFSET := 0.0025
 const MAX_TRIANGLES := 512
+const PATCH: Texture2D = preload("res://assets/characters/identification/police_vest.svg")
+const MaterialCache = preload("res://scripts/rendering/shared_furniture_scene.gd")
 const PALETTE := {"helmet": Color("#414d5b"), "armor": Color("#344353")}
 static var cached_mesh: ArrayMesh
 static var cached_source: Mesh
@@ -18,6 +20,13 @@ static func region(material_name: String, center: Vector3) -> String:
 			if center.y > 1.50 and center.y < 1.73 and absf(center.x) < 0.12 and absf(center.z) > 0.095:
 				return "armor"
 	return ""
+
+
+# Project onto the fitted rest-space panel. Mirror the back in X so
+# identification reads correctly from both sides, without changing skinning.
+static func armor_uv(point: Vector3) -> Vector2:
+	var horizontal := point.x if point.z >= 0.0 else -point.x
+	return Vector2(clampf((horizontal + 0.12) / 0.24, 0.0, 1.0), clampf((1.73 - point.y) / 0.23, 0.0, 1.0))
 
 
 static func make_mesh(source: ArrayMesh) -> ArrayMesh:
@@ -49,6 +58,7 @@ static func make_mesh(source: ArrayMesh) -> ArrayMesh:
 			continue
 		var out_vertices := PackedVector3Array()
 		var out_normals := PackedVector3Array()
+		var out_uv := PackedVector2Array()
 		var out_bones := PackedInt32Array()
 		var out_weights := PackedFloat32Array()
 		var out_indices := PackedInt32Array()
@@ -72,6 +82,8 @@ static func make_mesh(source: ArrayMesh) -> ArrayMesh:
 					remap[index] = out_vertices.size()
 					out_vertices.append(vertices[index] + normals[index].normalized() * OFFSET)
 					out_normals.append(normals[index])
+					if selected == "armor":
+						out_uv.append(armor_uv(vertices[index]))
 					for j in range(stride):
 						out_bones.append(bones[index * stride + j])
 						out_weights.append(weights[index * stride + j])
@@ -82,6 +94,8 @@ static func make_mesh(source: ArrayMesh) -> ArrayMesh:
 		detail.resize(Mesh.ARRAY_MAX)
 		detail[Mesh.ARRAY_VERTEX] = out_vertices
 		detail[Mesh.ARRAY_NORMAL] = out_normals
+		if panel == "armor":
+			detail[Mesh.ARRAY_TEX_UV] = out_uv
 		detail[Mesh.ARRAY_BONES] = out_bones
 		detail[Mesh.ARRAY_WEIGHTS] = out_weights
 		detail[Mesh.ARRAY_INDEX] = out_indices
@@ -90,6 +104,11 @@ static func make_mesh(source: ArrayMesh) -> ArrayMesh:
 		var material := StandardMaterial3D.new()
 		material.resource_name = "SE_Police_" + panel
 		material.albedo_color = PALETTE[panel]
+		if panel == "armor":
+			material.albedo_color = Color.WHITE
+			material.albedo_texture = MaterialCache.mipmapped(PATCH)
+			material.texture_repeat = false
+			material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		material.roughness = 0.86
 		material.metallic = 0.0
 		material.metallic_specular = 0.2
