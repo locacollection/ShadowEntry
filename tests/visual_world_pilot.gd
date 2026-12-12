@@ -514,6 +514,14 @@ func _run() -> void:
 		_check(is_equal_approx(projected_half_span, 540.0 / (2.0 * Scale.UNITS_PER_METER * float(zoom_value))), "camera lens preserves map-plane scale at every zoom")
 		_check(test_lens.x >= lens_api.MIN_PLAYABLE_HEIGHT and test_lens.y <= lens_api.PLAYABLE_FOV + 0.001, "playable camera maintains bounded perspective")
 		_check(1.8 / (test_lens.x - 1.8) <= 0.06, "standing operator edge parallax at most six percent of ground radius")
+	var aligned_lens: Vector2 = lens_api.playable_lens(540.0, 3.8)
+	var close_lens: Vector2 = lens_api.playable_lens(540.0, 3.8, true, 3.8)
+	var mid_lens: Vector2 = lens_api.playable_lens(540.0, 2.45, true, 2.45)
+	var wide_lens: Vector2 = lens_api.playable_lens(540.0, 1.1, true, 1.1)
+	_check(is_equal_approx(wide_lens.x, lens_api.MIN_PLAYABLE_HEIGHT) and is_equal_approx(close_lens.x, lens_api.CLOSEUP_HEIGHT), "camera depth profile activates only with zoom")
+	_check(mid_lens.x > close_lens.x and mid_lens.x < wide_lens.x, "camera depth height smoothly interpolates")
+	_check(close_lens.y > aligned_lens.y and 1.8 / (close_lens.x - 1.8) > 1.8 / (aligned_lens.x - 1.8), "close-up lens increases perspective depth")
+	_check(is_equal_approx(close_lens.x * tan(deg_to_rad(close_lens.y * 0.5)), aligned_lens.x * tan(deg_to_rad(aligned_lens.y * 0.5))), "both camera profiles preserve identical ground scale")
 	_check(preview.camera.fov <= lens_api.PLAYABLE_FOV + 0.001 and preview.camera.position.y >= lens_api.MIN_PLAYABLE_HEIGHT, "playable distant lens active")
 	_check(preview.camera.near < preview.camera.position.y - 3.0 and preview.camera.far > preview.camera.position.y, "playable camera depth includes buildings and ground")
 	for floor in game.floor_registry.floors.values():
@@ -567,6 +575,22 @@ func _run() -> void:
 	var from_center: float = ground_projected.distance_to(Vector2(preview.target.size) * 0.5)
 	_check(elevated_projected.distance_to(ground_projected) <= from_center * 0.06 + 0.1, "actual camera projection bounds elevated character drift")
 	_check(mirror._display_point(test_route[1]).distance_to(game.get_viewport().get_canvas_transform() * test_route[1]) < 0.01, "marker follows camera pan and zoom")
+	var saved_camera_zoom: Vector2 = game.map_camera.zoom
+	var saved_camera_position: Vector2 = game.map_camera.global_position
+	game._zoom_camera_at(10.0, view_size * 0.5, view_size * 0.5)
+	preview._set_depth_camera(true)
+	preview._sync()
+	_check(preview.camera.position.y >= lens_api.CLOSEUP_HEIGHT and preview.camera.position.y < lens_api.MIN_PLAYABLE_HEIGHT, "actual high-zoom depth mode uses closer camera")
+	var depth_hit: Variant = Pilot.ground_intersection(preview.camera.project_ray_origin(shifted_target), preview.camera.project_ray_normal(shifted_target))
+	_check(depth_hit != null and (Vector2(depth_hit) + origin).distance_to(game._screen_to_world(shifted_pixel)) < 2.0, "depth mode keeps touch projection aligned at maximum zoom")
+	preview.full_overlay._sync_waypoint_mirrors()
+	_check(mirror._display_point(test_route[1]).distance_to(game.get_viewport().get_canvas_transform() * test_route[1]) < 0.01, "depth mode keeps route markers aligned")
+	preview._set_depth_camera(false)
+	_check(preview.camera.position.y >= lens_api.MIN_PLAYABLE_HEIGHT, "aligned camera available without changing zoom")
+	game.map_camera.zoom = saved_camera_zoom
+	game.map_camera.global_position = saved_camera_position
+	game.map_camera.force_update_scroll()
+	preview._sync()
 	source.set_display(original_points, original_markers, original_preview, original_selection, original_hold, original_nodes)
 	preview.set_full_screen(false)
 	_check(not preview.full_overlay.visible and preview.inset_image.visible, "inset restored")
