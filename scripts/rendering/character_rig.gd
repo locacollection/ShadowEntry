@@ -276,6 +276,21 @@ func build() -> void:
 	fill.light_energy = 0.23
 	fill.shadow_enabled = false
 	world.add_child(fill)
+	build_world_body(world)
+	# Keep the last device-verified gameplay rig until skeletal rendering passes
+	# a real visual check. Successful scene import alone is not sufficient.
+	if ENABLE_EXPERIMENTAL_SKELETAL_GAMEPLAY:
+		imported_character = LicensedCharacter.attach(world)
+		if imported_character != null:
+			_apply_imported_materials()
+			upper.hide()
+			lower.hide()
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func build_world_body(world: Node3D) -> void:
+	if is_instance_valid(upper):
+		return
 	var cloth := Color("#343e49")
 	var dark := Color("#242d34")
 	var armor := Color("#454b49")
@@ -331,15 +346,6 @@ func build() -> void:
 		_part(upper, "PouchFlap", Vector3(-0.03, 1.003, z * 0.22), Vector3(0.125, 0.020, 0.082), dark, true)
 	for joint in leg_joints:
 		_pose_leg(joint, Vector2.ZERO, 0.0, 0.0, 0.0)
-	# Keep the last device-verified gameplay rig until skeletal rendering passes
-	# a real visual check. Successful scene import alone is not sufficient.
-	if ENABLE_EXPERIMENTAL_SKELETAL_GAMEPLAY:
-		imported_character = LicensedCharacter.attach(world)
-		if imported_character != null:
-			_apply_imported_materials()
-			upper.hide()
-			lower.hide()
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _apply_imported_materials() -> void:
@@ -431,16 +437,28 @@ func update_pose(facing: Vector2, gait, visible_on_floor: bool, compact: float =
 		LicensedCharacter.sample(imported_character, gait.mode, fraction)
 		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		return
+	pose_world_body(facing, gait, compact)
+
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func pose_world_body(facing: Vector2, gait, compact: float = 0.0) -> void:
+	if not is_instance_valid(upper):
+		return
+	var yaw := -facing.angle()
+	var offset_l: Vector2 = gait.foot_offset(-1.0).rotated(-facing.angle())
+	var offset_r: Vector2 = gait.foot_offset(1.0).rotated(-facing.angle())
+	var lift_l: float = gait.foot_lift(-1.0)
+	var lift_r: float = gait.foot_lift(1.0)
+	var bob_value: float = gait.bob()
 	_apply_compact_pose(compact)
 	upper.rotation.y = yaw
 	lower.rotation.y = yaw
 	upper.position.y = bob_value
-	# Small visual torso lean, never applied to the physics body.
 	upper.rotation.z = -0.025 * gait.blend * cos(gait.phase)
 	for joint in leg_joints:
 		var left: bool = float(joint["side"]) < 0.0
 		_pose_leg(joint, offset_l if left else offset_r, lift_l if left else lift_r, bob_value, compact)
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func texture() -> Texture2D:
