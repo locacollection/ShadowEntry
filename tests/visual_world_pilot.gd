@@ -229,6 +229,41 @@ func _run() -> void:
 	var sun := preview.pilot.get_node("SceneSun") as DirectionalLight3D
 	_check(sun.shadow_opacity < 0.7 and sun.light_energy < 0.6, "softened sunlight and shadows")
 	_check(preview.pilot.has_node("RoomLights"), "room lights restored")
+	# F5.2: room edge blends must be continuous and stay isolated to the
+	# actor's own rendering layer. No simulation lights or physics changes.
+	var operator_light_api = preload("res://scripts/rendering/operator_zone_lighting.gd")
+	var zone_rect := Rect2(0, 0, 200, 200)
+	var light_fixture: Array = [{"bounds": zone_rect, "position": zone_rect.get_center(), "color": Color("#ffead6"), "energy": 0.5, "range": 5.0, "height": 2.15}]
+	var inside_profile: Dictionary = operator_light_api.sample(Vector2(100, 100), light_fixture)
+	var outside_profile: Dictionary = operator_light_api.sample(Vector2(-100, 100), light_fixture)
+	var doorway_profile: Dictionary = operator_light_api.sample(Vector2(0, 100), light_fixture)
+	_check(is_equal_approx(float(inside_profile["indoor"]), 1.0) and is_zero_approx(float(outside_profile["indoor"])), "F5.2 interior and exterior illumination profiles")
+	_check(is_equal_approx(float(doorway_profile["indoor"]), 0.5) and float(doorway_profile["energy"]) > float(outside_profile["energy"]) and float(doorway_profile["energy"]) < float(inside_profile["energy"]), "F5.2 gradual doorway blend")
+	var edge_inside: float = operator_light_api.room_weight(Vector2(0.1, 100), zone_rect)
+	var edge_outside: float = operator_light_api.room_weight(Vector2(-0.1, 100), zone_rect)
+	_check(absf(edge_inside - edge_outside) < 0.01, "F5.2 no abrupt boundary transition")
+	_check(operator_light_api.actor_layer(0) != operator_light_api.actor_layer(1) and operator_light_api.actor_layer(8) == 0, "F5.2 distinct bounded actor layers")
+	_check(preview.actor_lights.size() == preview.actors.size() and not preview.actor_light_zones.is_empty(), "F5.2 room profiles and actor lights initialized")
+	var used_actor_layers := 0
+	for actor_id in preview.actor_lights:
+		var fill_light: OmniLight3D = preview.actor_lights[actor_id]
+		var layer: int = preview.actor_light_layers[actor_id]
+		_check(is_instance_valid(fill_light) and layer != 0 and fill_light.light_cull_mask == layer and not fill_light.shadow_enabled, "F5.2 isolated non-shadow-casting actor light")
+		_check((used_actor_layers & layer) == 0, "F5.2 no other actor shares fill layer")
+		used_actor_layers |= layer
+		var actor_mount: Node3D = preview.articulated_mounts[actor_id]
+		for mesh_node in actor_mount.find_children("*", "MeshInstance3D", true, false):
+			var lit_mesh := mesh_node as MeshInstance3D
+			_check((lit_mesh.layers & layer) != 0, "F5.2 articulated character receives own fill")
+		if preview.rigs.has(actor_id):
+			var skeletal_mount: Node3D = preview.rigs[actor_id]
+			for mesh_node in skeletal_mount.find_children("*", "MeshInstance3D", true, false):
+				var lit_mesh := mesh_node as MeshInstance3D
+				_check((lit_mesh.layers & layer) != 0, "F5.2 skeletal character receives own fill")
+		_check((preview.actor_shadows[actor_id].layers & layer) == 0, "F5.2 contact shadow remains unaffected")
+	for ground_node in preview.pilot.get_node("SharedGround").find_children("*", "MeshInstance3D", true, false):
+		var ground_mesh := ground_node as MeshInstance3D
+		_check((ground_mesh.layers & used_actor_layers) == 0, "F5.2 operator lights do not illuminate floor geometry")
 	_check(preview.pilot.has_node("OutdoorArt"), "outdoor art builder restored")
 	for id in preview.openings:
 		var opening: Node3D = preview.openings[id]

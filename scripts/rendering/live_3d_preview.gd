@@ -14,6 +14,10 @@ const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.g
 const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
 const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_details.gd")
 const ContactShadow = preload("res://scripts/rendering/operator_contact_shadow.gd")
+const OperatorLighting = preload("res://scripts/rendering/operator_zone_lighting.gd")
+var actor_lights: Dictionary = {}
+var actor_light_layers: Dictionary = {}
+var actor_light_zones: Array = []
 var actor_shadows: Dictionary = {}
 const PLAYABLE_FOV := 28.0
 # Limit elevated-body parallax at high zoom while preserving perspective.
@@ -213,6 +217,9 @@ func _set_snapshot(enabled: bool) -> void:
 				result = SkinCompatibility.pose_snapshot(rig, actors[id], true, lit_snapshot)
 				result["rest"] = true
 				result["posed_reason"] = posed_reason
+			var frozen: Node3D = result.get("mount")
+			if is_instance_valid(frozen):
+				OperatorLighting.tag_meshes(frozen, int(actor_light_layers.get(id, 0)))
 			snapshots[id] = result
 	_sync()
 
@@ -232,6 +239,9 @@ func _rebuild(floor_key: StringName) -> void:
 		pilot.queue_free()
 	actors.clear()
 	actor_shadows.clear()
+	actor_lights.clear()
+	actor_light_layers.clear()
+	actor_light_zones = []
 	rigs.clear()
 	skin_reports.clear()
 	rig_skeletons.clear()
@@ -254,6 +264,9 @@ func _rebuild(floor_key: StringName) -> void:
 	pilot.preview_palette = floor_node.environment_variant != 0
 	target.add_child(pilot)
 	camera = pilot.get_node("PilotCamera") as Camera3D
+	var builder: Node = pilot.get_node_or_null("ArtBuilder")
+	if builder != null:
+		actor_light_zones = builder.get("lighting_zones")
 
 func _mesh_box(parent: Node3D, size: Vector3, color: Color) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
@@ -308,6 +321,10 @@ func _actor_proxy(id: StringName) -> Node3D:
 		skin_reports[id] = report
 		SkinCompatibility.set_opaque(rig, opaque_diagnostic)
 		print("SKELETAL_DIAGNOSTIC ", id, " ", report)
+	var actor_layer := OperatorLighting.actor_layer(actors.size())
+	actor_light_layers[id] = actor_layer
+	OperatorLighting.tag_meshes(proxy, actor_layer)
+	actor_lights[id] = OperatorLighting.attach(pilot, actor_layer)
 	actor_shadows[id] = ContactShadow.attach(proxy)
 	return proxy
 
@@ -409,6 +426,10 @@ func _sync(delta: float = 0.0) -> void:
 		proxy.position = Pilot.to_world(member.global_position - origin)
 		var shadow: MeshInstance3D = actor_shadows[id]
 		shadow.position.y = ContactShadow.receiver_height(member.global_position - origin, pilot.ground_override)
+		var actor_light: OmniLight3D = actor_lights.get(id)
+		if is_instance_valid(actor_light):
+			actor_light.visible = true
+			OperatorLighting.update(actor_light, member.global_position - origin, actor_light_zones)
 		var body_heading: Vector2 = member.facing_direction
 		proxy.rotation.y = -body_heading.angle()
 		var use_snapshot: bool = snapshot_enabled and bool(snapshots.get(id, {}).get("usable", false))
@@ -439,6 +460,9 @@ func _sync(delta: float = 0.0) -> void:
 		proxy.visible = active.has(id)
 		if not proxy.visible:
 			pose_transitions.erase(id)
+			var inactive_light: OmniLight3D = actor_lights.get(id)
+			if is_instance_valid(inactive_light):
+				inactive_light.hide()
 	for id in host.map_objects.objects_on_floor(floor_key):
 		var prop: Prop = host.map_objects.get_object(id)
 		if not is_instance_valid(prop):
