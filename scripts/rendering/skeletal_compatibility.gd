@@ -92,24 +92,28 @@ static func set_opaque(root: Node3D, enabled: bool) -> void:
 
 # One-shot diagnostic only. A frozen mesh has no skeleton attachment and
 # uses an unshaded opaque material to isolate deformation from lighting.
-static func pose_snapshot(root: Node3D, parent: Node3D) -> Dictionary:
+static func pose_snapshot(root: Node3D, parent: Node3D, rest: bool = false) -> Dictionary:
 	var mount := Node3D.new()
 	mount.name = "FrozenPoseDiagnostic"
 	parent.add_child(mount)
 	var count := 0
+	var vertices := 0
+	var failures: Array[String] = []
 	var bounds := AABB()
 	var first := true
 	for child in root.find_children("*", "MeshInstance3D", true, false):
 		var part := child as MeshInstance3D
 		if not part.has_meta("diagnostic_valid_skin"):
 			continue
-		if part.get_skin_reference() == null:
-			continue
-		var baked := part.bake_mesh_from_current_skeleton_pose()
+		var result: Dictionary = load("res://scripts/rendering/cpu_skin_diagnostic.gd").build(part, rest)
+		var baked: ArrayMesh = result.get("mesh")
 		if baked == null or baked.get_surface_count() == 0:
+			failures.append(str(result.get("reason", "empty")))
 			continue
+		vertices += int(result.get("vertices", 0))
 		var local_bounds := baked.get_aabb()
 		if not local_bounds.has_volume() or not local_bounds.position.is_finite() or not local_bounds.size.is_finite():
+			failures.append("local bounds")
 			continue
 		var copy := MeshInstance3D.new()
 		copy.mesh = baked
@@ -125,12 +129,14 @@ static func pose_snapshot(root: Node3D, parent: Node3D) -> Dictionary:
 		bounds = box if first else bounds.merge(box)
 		first = false
 		count += 1
-	var usable := count > 0 and plausible_pose_bounds(bounds)
+	var usable := count > 0 and failures.is_empty() and plausible_pose_bounds(bounds)
+	if count > 0 and not plausible_pose_bounds(bounds):
+		failures.append("actor bounds")
 	print("FROZEN_POSE_DIAGNOSTIC meshes=", count, " bounds=", bounds, " usable=", usable)
 	if not usable:
 		mount.free()
 		mount = null
-	return {"mount": mount, "count": count, "bounds": bounds, "usable": usable}
+	return {"mount": mount, "count": count, "bounds": bounds, "usable": usable, "vertices": vertices, "reason": "ok" if usable else (", ".join(failures) if not failures.is_empty() else "no meshes")}
 
 static func plausible_pose_bounds(bounds: AABB) -> bool:
 	if not bounds.has_volume() or not bounds.position.is_finite() or not bounds.size.is_finite():

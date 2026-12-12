@@ -1,6 +1,7 @@
 extends SceneTree
 const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
 const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
+const CPUSkin = preload("res://scripts/rendering/cpu_skin_diagnostic.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
 const Scale = preload("res://scripts/world/world_scale.gd")
 const Fixture = preload("res://scenes/world/visual_world_pilot.tscn")
@@ -15,6 +16,16 @@ func _check(condition: bool, description: String) -> void:
 		push_error(description)
 
 func _run() -> void:
+	var matrices: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D(Basis.IDENTITY, Vector3(2, 0, 0))]
+	var vertices := PackedVector3Array([Vector3(0, 1, 0)])
+	var joints := PackedInt32Array([0, 1, 0, 0])
+	var weights := PackedFloat32Array([0.25, 0.75, 0, 0])
+	var blended := CPUSkin.deform(vertices, joints, weights, matrices)
+	_check(blended.size() == 1 and blended[0].is_equal_approx(Vector3(1.5, 1, 0)), "CPU skin weighted transform")
+	_check(CPUSkin.deform(vertices, PackedInt32Array([0, 9, 0, 0]), weights, matrices).is_empty(), "CPU skin rejects invalid joint index")
+	_check(CPUSkin.deform(vertices, joints, PackedFloat32Array([0, 0, 0, 0]), matrices).is_empty(), "CPU skin rejects zero weight")
+	var eight := CPUSkin.deform(vertices, PackedInt32Array([0, 1, 0, 0, 0, 0, 0, 0]), PackedFloat32Array([0.5, 0.5, 0, 0, 0, 0, 0, 0]), matrices)
+	_check(eight.size() == 1 and eight[0].is_equal_approx(Vector3(1, 1, 0)), "CPU skin supports eight influences")
 	_check(SkinCompatibility.plausible_pose_bounds(AABB(Vector3(-0.3, 0.0, -0.25), Vector3(0.6, 1.8, 0.5))), "normal frozen pose bounds")
 	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3.ZERO, Vector3(0.01, 0.01, 0.01))), "collapsed frozen pose rejected")
 	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3(100, 0, 0), Vector3(0.6, 1.8, 0.5))), "displaced frozen pose rejected")
