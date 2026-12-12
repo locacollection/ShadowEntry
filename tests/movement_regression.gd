@@ -1546,7 +1546,19 @@ func _run() -> void:
 	_check(not batch_door_space.intersect_shape(_batch_probe(batch_point, open_leaf_center), 1).is_empty() and batch_door_space.intersect_shape(_batch_probe(batch_point, Vector2.ZERO), 1).is_empty(), "P2B actual leaf blocks but open aperture center is clear")
 	var swing_middle := open_leaf_hinge + (open_leaf_bounds.get_center() - open_leaf_hinge).rotated(-PI * 0.5)
 	_check(batch_door.swing_intersects_circle(swing_middle, 5.0, 0) and not batch_door.swing_intersects_circle(Vector2(200, 200), 5.0, 0), "P2B swing occupancy covers intermediate positions but excludes distant actor")
-	_check(batch_door.set_prop_state(0) and batch_door.collision_layer == 1 and is_zero_approx(batch_door.leaf_collision.rotation), "P2B closing restores aperture and leaf collision")
+	_check(batch_door.set_prop_state(0) and batch_door.collision_layer == 1 and is_equal_approx(batch_door.leaf_collision.rotation, open_leaf_angle), "P2E closing blocks aperture without teleporting leaf")
+	batch_door.advance_door(0.12, true)
+	_check(batch_door.visual_open_fraction == 1.0 and is_equal_approx(batch_door.leaf_collision.rotation, open_leaf_angle), "P2E occupied swing freezes physical and visual pose")
+	batch_door.advance_door(0.12)
+	var halfway: Dictionary = batch_door.integrated_door_geometry(batch_door.visual_open_fraction)
+	_check(is_equal_approx(batch_door.visual_open_fraction, 0.5) and is_equal_approx(batch_door.leaf_collision.rotation, float(halfway["angle"])), "P2E intermediate collider follows artwork")
+	batch_door.advance_door(0.12)
+	_check(batch_door.collision_layer == 1 and is_zero_approx(batch_door.leaf_collision.rotation) and not batch_door.door_in_transition(), "P2E closed state settles")
+	_check(batch_door.set_prop_state(2) and batch_door.collision_layer == 1, "P2E aperture remains blocked when opening begins")
+	batch_door.advance_door(0.12)
+	_check(batch_door.collision_layer == 1 and batch_door.door_in_transition(), "P2E halfway open remains conservatively blocked")
+	batch_door.advance_door(0.12)
+	_check(batch_door.collision_layer == 0 and is_equal_approx(batch_door.leaf_collision.rotation, open_leaf_angle), "P2E fully open aperture releases and leaf remains solid")
 	batch_door.free()
 	# A live actor may move after the touch starts. The committed route
 	# must begin at the actual release position, not its old draft origin.
@@ -2123,6 +2135,15 @@ func _run() -> void:
 		var space: PhysicsDirectSpaceState2D = game.get_world_2d().direct_space_state
 		_check(game.route_validator.reachable_endpoint(space, from, to).distance_to(to) > 1.0, "Integrated closed door blocks the actual wall opening")
 		_check(door.set_prop_state(2), "Integrated door can open")
+		var before_pause: float = door.visual_open_fraction
+		var was_paused: bool = game.is_paused
+		game.is_paused = true
+		game._advance_map_doors(0.24)
+		_check(door.visual_open_fraction == before_pause, "P2E mission pause freezes integrated door clock")
+		game.is_paused = was_paused
+		# Geometry fixture explicitly completes the swing independently of
+		# any operator positions. The gameplay clock has its own guard.
+		door.advance_door(0.24)
 		await physics_frame
 		await physics_frame
 		_check(game.route_validator.reachable_endpoint(space, from, to).distance_to(to) < 0.1, "Integrated open door permits movement through the wall gap")
