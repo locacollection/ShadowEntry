@@ -109,6 +109,14 @@ func _run() -> void:
 	preview._set_skeletal(false)
 	preview.set_full_screen(true)
 	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
+	for floor in game.floor_registry.floors.values():
+		_check(floor.legacy_render_suspended, "legacy floor presentation suspended")
+	for actor in game.operator_roster:
+		_check(actor.legacy_render_suspended and actor.is_physics_processing(), "operator physics remains active while legacy presentation is suspended")
+	_check(member.is_visible_in_tree() and member.collision_layer != 0, "gameplay visibility and collision preserved")
+	for id in game.map_objects.objects_on_floor(game.viewed_floor):
+		var prop = game.map_objects.get_object(id)
+		_check(prop.legacy_render_suspended and prop.is_processing(), "door state processing remains active")
 	await process_frame
 	await process_frame
 	var panel_right: float = preview.get_global_rect().end.x
@@ -120,8 +128,28 @@ func _run() -> void:
 	_check(ray_hit != null and (Vector2(ray_hit) + origin).distance_to(game._screen_to_world(pixel)) < 2.0, "full view ground projection matches gameplay input")
 	preview.set_full_screen(false)
 	_check(not preview.full_overlay.visible and preview.inset_image.visible, "inset restored")
+	for floor in game.floor_registry.floors.values():
+		_check(not floor.legacy_render_suspended, "legacy floor restored")
+	for actor in game.operator_roster:
+		_check(not actor.legacy_render_suspended, "legacy operator restored")
+	preview.set_full_screen(true)
 	game._toggle_live_3d()
 	_check(not preview.visible and not preview.is_processing() and preview.target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "closed preview stops rendering and syncing")
+	_check(not member.legacy_render_suspended and not floor_node.legacy_render_suspended, "closing full view restores legacy presentation")
+	game._toggle_live_3d()
+	_check(member.legacy_render_suspended and floor_node.legacy_render_suspended, "reopening full view suspends legacy presentation")
+	game._toggle_live_3d()
+	_check(not member.legacy_render_suspended and not floor_node.legacy_render_suspended, "second close restores legacy presentation")
+	var builder = preload("res://scripts/rendering/shared_furniture_scene.gd").new()
+	root.add_child(builder)
+	builder.viewport = SubViewport.new()
+	builder.add_child(builder.viewport)
+	builder.set_legacy_render_suspended(true)
+	_check(builder.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "legacy viewport explicitly disabled")
+	_check(not builder.update_view(Vector2.ZERO, Rect2(0, 0, 100, 100), Vector2(100, 100), 112.0, 0.2), "suspended viewport rejects camera refresh")
+	builder.set_legacy_render_suspended(false)
+	_check(builder.viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "legacy viewport requests fresh frame on resume")
+	builder.queue_free()
 	game.queue_free()
 	await process_frame
 	print("P1 visual world fixture: ", failures, " failure(s)")
