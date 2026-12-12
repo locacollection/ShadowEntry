@@ -48,6 +48,7 @@ var compact_pose := CompactPose.new()
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 var character_gait: CharacterGait = CharacterGait.new()
 var character_rig: CharacterRig
+var legacy_render_suspended := false
 var detailed_characters := true
 var spacing_blocker: StringName = &""
 var spacing_stall_seconds := 0.0
@@ -161,8 +162,24 @@ func _ready() -> void:
 	body_visual.material = wall_mask_material
 
 
+func set_legacy_render_suspended(suspended: bool) -> void:
+	if legacy_render_suspended == suspended:
+		return
+	legacy_render_suspended = suspended
+	if is_instance_valid(character_rig):
+		if suspended:
+			character_rig.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		else:
+			character_rig.last_pose.clear()
+			character_rig.last_view = Vector3(INF, INF, INF)
+			character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree(), compact_pose.amount)
+	queue_redraw()
+	if is_instance_valid(body_visual):
+		body_visual.queue_redraw()
+
+
 func _process(_delta: float) -> void:
-	if not is_visible_in_tree():
+	if legacy_render_suspended or not is_visible_in_tree():
 		return
 	var camera := get_viewport().get_camera_2d()
 	if not is_instance_valid(camera):
@@ -274,6 +291,8 @@ func _physics_process(delta: float) -> void:
 	character_gait.advance(global_position - previous_position, facing_direction, delta, execution_paused)
 	if enforce_independent_spacing and is_visible_in_tree() and not execution_paused:
 		compact_pose.advance(CompactPose.obstacle_distance(get_world_2d().direct_space_state, global_position), delta, false)
+	if legacy_render_suspended:
+		return
 	if is_instance_valid(character_rig):
 		character_rig.update_pose(facing_direction, character_gait, is_visible_in_tree(), compact_pose.amount)
 	if is_visible_in_tree():
@@ -785,6 +804,8 @@ func _draw_active_focus(focus: Dictionary) -> void:
 
 
 func _draw() -> void:
+	if legacy_render_suspended:
+		return
 	var direction := facing_direction.normalized()
 	var active_focus := get_active_focus_indicator()
 	var angle := direction.angle()
@@ -823,6 +844,8 @@ func _draw() -> void:
 
 
 func draw_style_body() -> void:
+	if legacy_render_suspended:
+		return
 	var canvas: Node2D = body_visual if is_instance_valid(body_visual) else self
 	if detailed_characters and is_instance_valid(character_rig):
 		var texture := character_rig.texture()
