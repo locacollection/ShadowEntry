@@ -151,33 +151,35 @@ static func textile_maps(key: String) -> Dictionary:
 	return result
 
 
-static func police_material(source: StandardMaterial3D, source_name: String, has_tangents: bool) -> StandardMaterial3D:
+static func police_material(source: StandardMaterial3D, source_name: String, has_tangents: bool, has_uv: bool = true) -> StandardMaterial3D:
 	var material := source.duplicate() as StandardMaterial3D
 	var key := source_name.to_lower()
 	if POLICE_PALETTE.has(key):
 		material.albedo_color = POLICE_PALETTE[key]
 		material.metallic = 0.0
-	if key in FABRIC_SURFACES and has_tangents and material.normal_texture == null:
-		var maps := textile_maps(key) if material.albedo_texture == null else {}
-		material.normal_enabled = true
-		material.normal_texture = MaterialCache.mipmapped(CLOTH_NORMAL, true)
-		material.normal_scale = 0.28
-		# Only the pinned untextured surfaces receive the photographic set.
-		# Future authored albedo maps and their UV scale remain unchanged.
-		if material.albedo_texture == null:
+	if key in FABRIC_SURFACES and has_uv:
+		# Color and roughness work without tangents; normal mapping does not.
+		# Preserve any future artist-authored texture set and UV scale.
+		if material.albedo_texture == null and material.normal_texture == null and material.roughness_texture == null:
+			var maps := textile_maps(key)
 			if not maps.is_empty():
 				var profile: Dictionary = FABRIC_MAPS[key]
 				material.albedo_texture = maps["diff"]
-				material.normal_texture = maps["nor_gl"]
 				material.roughness_texture = maps["rough"]
 				material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 				material.roughness = 0.96
-				material.normal_scale = float(profile["normal"])
 				var repeats: float = profile["repeat"]
 				material.uv1_scale = Vector3(repeats, repeats, 1.0)
 				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				material.texture_repeat = true
-			else:
+				if has_tangents:
+					material.normal_enabled = true
+					material.normal_texture = maps["nor_gl"]
+					material.normal_scale = float(profile["normal"])
+			elif has_tangents:
+				material.normal_enabled = true
+				material.normal_texture = MaterialCache.mipmapped(CLOTH_NORMAL, true)
+				material.normal_scale = 0.28
 				material.uv1_scale = Vector3(5.0, 5.0, 1.0)
 	return material
 
@@ -195,8 +197,9 @@ static func apply_police_materials(model: Node3D) -> int:
 			if source == null or authored == null or not POLICE_PALETTE.has(authored.resource_name.to_lower()):
 				continue
 			var format := mesh.surface_get_format(surface)
-			var supports_normal := bool(format & Mesh.ARRAY_FORMAT_TANGENT) and bool(format & Mesh.ARRAY_FORMAT_TEX_UV)
-			part.set_surface_override_material(surface, police_material(source, authored.resource_name, supports_normal))
+			var has_uv := bool(format & Mesh.ARRAY_FORMAT_TEX_UV)
+			var supports_normal := bool(format & Mesh.ARRAY_FORMAT_TANGENT) and has_uv
+			part.set_surface_override_material(surface, police_material(source, authored.resource_name, supports_normal, has_uv))
 			changed += 1
 	return changed
 
