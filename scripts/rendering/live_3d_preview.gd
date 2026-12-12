@@ -40,6 +40,8 @@ func setup(game) -> void:
 	caption = Label.new()
 	caption.text = "3D DEPTH PREVIEW • READ ONLY"
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	caption.clip_text = true
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(caption)
 	var rig_toggle := CheckButton.new()
 	rig_toggle.text = "Skeletal model (test)"
@@ -69,12 +71,16 @@ func setup(game) -> void:
 	get_parent().add_child(full_overlay)
 	get_parent().move_child(full_overlay, 0)
 	full_overlay.setup(host, target.get_texture())
+	get_parent().resized.connect(_fit_panel)
+	minimum_size_changed.connect(_schedule_fit)
+	_schedule_fit()
 	hide()
 	set_process(false)
 
 func set_open(enabled: bool) -> void:
 	if enabled:
 		show()
+		_schedule_fit()
 		full_overlay.visible = full_screen
 		_sync()
 		target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -90,14 +96,31 @@ func set_full_screen(enabled: bool) -> void:
 	full_toggle.set_pressed_no_signal(enabled)
 	inset_image.visible = not enabled
 	full_overlay.visible = enabled and visible
-	offset_left = -330 if enabled else -442
-	offset_bottom = 220 if enabled else 440
-	# Recompute the Container size after removing the inset's minimum size.
-	if enabled:
-		size = Vector2(318, 120)
-	else:
+	if not enabled:
 		target.size = PREVIEW_SIZE
+	_schedule_fit()
 	_sync()
+
+func _schedule_fit() -> void:
+	call_deferred("_fit_panel")
+
+func _fit_panel() -> void:
+	if not is_instance_valid(get_parent()) or not is_instance_valid(inset_image):
+		return
+	var root_size: Vector2 = get_parent().size
+	if root_size.x < 32.0:
+		return
+	var available := maxf(100.0, root_size.x - 24.0)
+	var width := minf(330.0 if full_screen else 442.0, available)
+	inset_image.custom_minimum_size = Vector2(maxf(80.0, width - 22.0), minf(260.0, root_size.y * 0.38))
+	var minimum := get_combined_minimum_size()
+	width = minf(maxf(width, minimum.x), available)
+	# Apply both offsets after the Container minimum-size change. Keep the
+	# right edge fixed instead of letting a width assignment move it offscreen.
+	offset_left = -width - 12.0
+	offset_right = -12.0
+	offset_top = 100.0
+	offset_bottom = offset_top + minimum.y
 
 func _set_skeletal(enabled: bool) -> void:
 	skeletal_enabled = enabled
@@ -122,6 +145,7 @@ func _rebuild(floor_key: StringName) -> void:
 	pilot.live_mode = true
 	pilot.furniture_override = floor_node.furniture_specs()
 	pilot.ground_override = floor_node.ground_surface_specs()
+	pilot.outdoor_override = floor_node.outdoor_art_specs()
 	pilot.detailed_art = true
 	pilot.preview_palette = floor_node.environment_variant != 0
 	target.add_child(pilot)
@@ -221,21 +245,13 @@ func _sync() -> void:
 		var prop: Prop = host.map_objects.get_object(id)
 		if not is_instance_valid(prop):
 			continue
+		var geometry: Dictionary = prop.integrated_door_geometry(prop.visual_open_fraction)
+		var builder = pilot.get_node("ArtBuilder")
 		if not openings.has(id):
-			var dimensions: Vector2 = prop.body_size() / Scale.UNITS_PER_METER
-			openings[id] = _mesh_box(pilot, Vector3(0.065, 1.9 if prop.kind == "door" else 0.9, dimensions.y), Color("#98795b") if prop.kind == "door" else Color("#799fa8"))
-		var leaf: MeshInstance3D = openings[id]
-		if prop.kind == "door":
-			var geometry: Dictionary = prop.integrated_door_geometry(prop.visual_open_fraction)
-			var bounds: Rect2 = geometry["leaf"]
-			var hinge: Vector2 = geometry["hinge"]
-			var angle: float = geometry["angle"]
-			var center := hinge + (bounds.get_center() - hinge).rotated(angle)
-			leaf.position = Pilot.to_world(prop.to_global(center) - origin, 0.95)
-			leaf.rotation.y = -(prop.global_rotation + angle)
-		else:
-			leaf.position = Pilot.to_world(prop.global_position - origin, 1.15)
-			leaf.rotation.y = -prop.global_rotation
+			openings[id] = builder.build_opening_model(pilot, String(id), prop.global_position - origin, prop.global_rotation, prop.kind, geometry, Pilot.WALL_HEIGHT * Scale.UNITS_PER_METER)
+		var opening: Node3D = openings[id]
+		builder.update_opening_model(opening, prop.kind, geometry)
+
 	var zoom: float = clampf(host.map_camera.zoom.x, 0.65, 3.8)
 	if full_screen:
 		# A vertical perspective camera projects the ground plane exactly like
@@ -253,6 +269,9 @@ func _sync() -> void:
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
 		camera.position = focus + Vector3.UP * height
 		camera.look_at(focus, Vector3.FORWARD)
+		camera.far = maxf(60.0, height + 25.0)
+		full_overlay.view_camera = camera
+		full_overlay.render_viewport = target
 		caption.text = "PLAYABLE 3D • %s" % String(floor_key).to_upper()
 	else:
 		var center: Vector2 = host.map_camera.global_position - origin
