@@ -11,6 +11,7 @@ var rig_skeletons: Dictionary = {}
 var pose_transitions: Dictionary = {}
 const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
 const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
+const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
 const PLAYABLE_FOV := 28.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
@@ -291,6 +292,8 @@ func _actor_proxy(id: StringName) -> Node3D:
 		if is_instance_valid(skeleton):
 			rig.set_meta("left_foot", LicensedCharacter.foot_bone(skeleton, "left"))
 			rig.set_meta("right_foot", LicensedCharacter.foot_bone(skeleton, "right"))
+			rig.set_meta("left_hand", SkeletalCompact.hand_bone(skeleton, "left"))
+			rig.set_meta("right_hand", SkeletalCompact.hand_bone(skeleton, "right"))
 		var report := SkinCompatibility.prepare(rig)
 		skin_reports[id] = report
 		SkinCompatibility.set_opaque(rig, opaque_diagnostic)
@@ -310,7 +313,7 @@ func _actor_proxy(id: StringName) -> Node3D:
 	proxy.add_child(disc)
 	return proxy
 
-func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
+func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: float = 0.0) -> void:
 	var skeleton: Skeleton3D = rig_skeletons.get(id)
 	var state: Dictionary = pose_transitions.get(id, {})
 	# Freeze the exact displayed pose, including an in-progress crossfade.
@@ -341,13 +344,16 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 		pivot = Vector3(gait.pivot_phase, gait.pivot_blend * (1.0 - gait.blend), gait.pivot_sign)
 	var previous_pivot: Vector3 = state.get("pivot", Vector3.ZERO)
 	state["pivot"] = pivot
+	var previous_compact: float = state.get("compact", -1.0)
+	var compact_amount := clampf(compact, 0.0, 1.0)
+	state["compact"] = compact_amount
 	var duration: float = state["duration"]
 	var elapsed: float = minf(duration, float(state["time"]) + maxf(0.0, delta))
 	state["distance_m"] = distance
 	state["stride_fraction"] = stride_fraction
 	# Do not evaluate the imported animation again for identical completed
 	# samples. This also avoids redundant work on UI-only synchronization.
-	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction) and previous_pivot.is_equal_approx(pivot):
+	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction) and previous_pivot.is_equal_approx(pivot) and is_equal_approx(previous_compact, compact_amount):
 		pose_transitions[id] = state
 		return
 	LicensedCharacter.sample(rig, mode, fraction)
@@ -362,6 +368,14 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 	var contact_clip: Dictionary = calibration.get(mode, {})
 	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"), pivot)
 	state["contacts"] = contacts
+	# Crossfade source may already include the compact pose. Fade the new
+	# additive correction in with the destination to avoid doubling it.
+	var compact_weight := compact_amount
+	if state.has("from") and duration > 0.0:
+		compact_weight *= smoothstep(0.0, duration, elapsed)
+	if compact_weight > 0.00001:
+		var shift := SkeletalCompact.offset(rig.global_transform.basis.x, compact_weight)
+		SkeletalCompact.apply(skeleton, int(rig.get_meta("left_hand", -1)), int(rig.get_meta("right_hand", -1)), shift)
 	pose_transitions[id] = state
 
 
@@ -407,7 +421,7 @@ func _sync(delta: float = 0.0) -> void:
 			var rig: Node3D = rigs[id]
 			rig.visible = use_rig
 			if use_rig:
-				_sample_operator(id, rig, member.character_gait, 0.0 if host.is_paused else delta)
+				_sample_operator(id, rig, member.character_gait, 0.0 if host.is_paused else delta, member.compact_pose.amount)
 			else:
 				pose_transitions.erase(id)
 	for id in actors:

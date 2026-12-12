@@ -116,6 +116,39 @@ func _run() -> void:
 	_check(reverse_pose["left"].x < 0.0 and is_equal_approx(reverse_pose["left"].y, 0.1 + placement.PIVOT_LIFT), "F3.4 reversing yaw reverses swing tangent")
 	turn_pose = placement.pivot_targets(pivot_left, pivot_right, Vector3.RIGHT, Vector3.BACK, Vector3(PI * 0.5, 0.0, 1.0), pivot_state)
 	_check(turn_pose["left"].is_equal_approx(pivot_left) and turn_pose["right"].is_equal_approx(pivot_right) and pivot_state.is_empty(), "F3.4 completed pivot releases both targets")
+	var compact_solver = preload("res://scripts/rendering/skeletal_compact_pose.gd")
+	_check(compact_solver.offset(Vector3.RIGHT, 0.0).is_zero_approx(), "F3.5 open-space pose is unchanged")
+	_check(compact_solver.offset(Vector3.RIGHT, 0.5).is_equal_approx(Vector3.LEFT * compact_solver.MAX_SHIFT * 0.5), "F3.5 smooth clearance weight")
+	_check(compact_solver.offset(Vector3.RIGHT, 2.0).is_equal_approx(Vector3.LEFT * compact_solver.MAX_SHIFT), "F3.5 bounded compact displacement")
+	var arm_fixture := Skeleton3D.new()
+	root.add_child(arm_fixture)
+	for side in ["Left", "Right"]:
+		var first := arm_fixture.get_bone_count()
+		var lateral_offset := -0.2 if side == "Left" else 0.2
+		arm_fixture.add_bone(side + "Arm")
+		arm_fixture.add_bone(side + "ForeArm")
+		arm_fixture.add_bone(side + "Hand")
+		arm_fixture.set_bone_parent(first + 1, first)
+		arm_fixture.set_bone_parent(first + 2, first + 1)
+		arm_fixture.set_bone_rest(first, Transform3D(Basis.IDENTITY, Vector3(0, 0.8, lateral_offset)))
+		arm_fixture.set_bone_rest(first + 1, Transform3D(Basis.IDENTITY, Vector3(0.18, -0.2, 0)))
+		arm_fixture.set_bone_rest(first + 2, Transform3D(Basis.IDENTITY, Vector3(0.18, 0.2, 0)))
+		for index in range(first, first + 3):
+			arm_fixture.reset_bone_pose(index)
+	arm_fixture.force_update_all_bone_transforms()
+	var test_left: int = compact_solver.hand_bone(arm_fixture, "left")
+	var test_right: int = compact_solver.hand_bone(arm_fixture, "right")
+	var pair_before := Licensed.capture_pose(arm_fixture)
+	var left_before := arm_fixture.get_bone_global_pose(test_left).origin
+	var right_before := arm_fixture.get_bone_global_pose(test_right).origin
+	var test_shift := Vector3.LEFT * 0.05
+	_check(compact_solver.apply(arm_fixture, test_left, test_right, test_shift), "F3.5 valid two-arm pose correction")
+	_check(arm_fixture.get_bone_global_pose(test_left).origin.distance_to(left_before + test_shift) <= compact_solver.MAX_ERROR and arm_fixture.get_bone_global_pose(test_right).origin.distance_to(right_before + test_shift) <= compact_solver.MAX_ERROR, "F3.5 both wrists follow common target")
+	var pair_after := Licensed.capture_pose(arm_fixture)
+	for index in range(pair_before.size()):
+		_check(pair_before[index].origin.is_equal_approx(pair_after[index].origin) and pair_before[index].basis.get_scale().is_equal_approx(pair_after[index].basis.get_scale()), "F3.5 arm correction preserves translations and scales")
+	_check(not compact_solver.apply(arm_fixture, test_left, -1, test_shift) and Licensed.capture_pose(arm_fixture) == pair_after, "F3.5 invalid chain leaves pose unchanged")
+	arm_fixture.free()
 	var start_pose := Licensed.capture_pose(skeleton)
 	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
 	Licensed.blend_pose(skeleton, start_pose, 0.5)
@@ -273,6 +306,19 @@ func _run() -> void:
 		for bone in range(pivot_before.size()):
 			_check(pivot_before[bone].origin.is_equal_approx(pivot_after[bone].origin) and pivot_before[bone].basis.get_scale().is_equal_approx(pivot_after[bone].basis.get_scale()), "F3.4 actual pivot preserves local bone translation and scale")
 		_check(imported.global_transform.is_equal_approx(world_before), "F3.4 actual pivot does not move root")
+		Licensed.sample(imported, "idle", 0.25)
+		var left_hand: int = compact_solver.hand_bone(actual_rig, "left")
+		var right_hand: int = compact_solver.hand_bone(actual_rig, "right")
+		_check(left_hand >= 0 and right_hand >= 0, "F3.5 imported model hand chains resolve")
+		var compact_before := Licensed.capture_pose(actual_rig)
+		var compact_shift: Vector3 = compact_solver.offset(imported.global_transform.basis.x, 0.65)
+		var compact_applied: bool = compact_solver.apply(actual_rig, left_hand, right_hand, compact_shift)
+		var compact_after := Licensed.capture_pose(actual_rig)
+		for bone in range(compact_before.size()):
+			_check(compact_before[bone].origin.is_equal_approx(compact_after[bone].origin) and compact_before[bone].basis.get_scale().is_equal_approx(compact_after[bone].basis.get_scale()), "F3.5 actual rig preserves bone translation and scale")
+		if not compact_applied:
+			_check(compact_before == compact_after, "F3.5 actual rig rollback is atomic")
+		_check(imported.global_transform.is_equal_approx(world_before), "F3.5 root transform unchanged")
 		var corrected_report := SkinCompatibility.pose_snapshot(imported, proxy)
 		_check(bool(corrected_report["usable"]), "F3.3 corrected imported pose remains human-sized")
 		if is_instance_valid(corrected_report["mount"]):

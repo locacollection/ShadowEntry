@@ -69,7 +69,8 @@ static func _rotate_global(rig: Skeleton3D, bone: int, from: Vector3, to: Vector
 	return true
 
 
-static func correct_leg(rig: Skeleton3D, foot_bone: int, target_world: Vector3) -> bool:
+# Generic rotation-only two-link correction; usable for legs or arms.
+static func correct_chain(rig: Skeleton3D, foot_bone: int, target_world: Vector3) -> bool:
 	if foot_bone < 0 or foot_bone >= rig.get_bone_count() or not target_world.is_finite():
 		return false
 	var shin := rig.get_bone_parent(foot_bone)
@@ -160,5 +161,5 @@ static func apply(rig: Skeleton3D, model: Node3D, left: int, right: int, mode: S
 		r_target = contact_target(state, "right", r_target, right_height - float(clip["right_min_y"]))
 	else:
 		state.clear()
-	correct_leg(rig, left, l_target)
-	correct_leg(rig, right, r_target)
+	correct_chain(rig, left, l_target)
+	correct_chain(rig, right, r_target)
