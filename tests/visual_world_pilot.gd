@@ -1,5 +1,6 @@
 extends SceneTree
 const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
+const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
 const Scale = preload("res://scripts/world/world_scale.gd")
 const Fixture = preload("res://scenes/world/visual_world_pilot.tscn")
@@ -14,6 +15,17 @@ func _check(condition: bool, description: String) -> void:
 		push_error(description)
 
 func _run() -> void:
+	var skeleton := Skeleton3D.new()
+	skeleton.add_bone("root")
+	var skin := Skin.new()
+	skin.add_named_bind("root", Transform3D.IDENTITY)
+	_check(SkinCompatibility.validate_skin(skeleton, skin), "named skin resolves")
+	var indexed := Skin.new()
+	indexed.add_bind(0, Transform3D.IDENTITY)
+	_check(SkinCompatibility.validate_skin(skeleton, indexed), "indexed skin resolves")
+	skin.add_named_bind("missing", Transform3D.IDENTITY)
+	_check(not SkinCompatibility.validate_skin(skeleton, skin), "invalid bind rejected")
+	skeleton.free()
 	for p in [Vector2.ZERO, Vector2(80, -160), Vector2(-446, 296), Vector2(0.3, -0.7)]:
 		_check(Pilot.to_game(Pilot.to_world(p, 2.0)).is_equal_approx(p), "meter round-trip")
 	_check(Pilot.to_world(Vector2(80, -160)).is_equal_approx(Vector3(1, 0, -2)), "80 units = 1 meter")
@@ -105,7 +117,23 @@ func _run() -> void:
 		_check(not preview.rigs[member.name].visible, "skeletal test disabled")
 	preview._set_skeletal(true)
 	if preview.rigs.has(member.name):
-		_check(preview.rigs[member.name].visible and not preview.articulated_mounts[member.name].visible, "skeletal test enabled")
+		var report: Dictionary = preview.skin_reports[member.name]
+		var usable: bool = report["usable"]
+		_check(preview.rigs[member.name].visible == usable and preview.articulated_mounts[member.name].visible != usable, "skeletal test requires valid skin or uses fallback")
+		preview._set_opaque_diagnostic(true)
+		for child in preview.rigs[member.name].find_children("*", "MeshInstance3D", true, false):
+			var mesh_part := child as MeshInstance3D
+			if not mesh_part.has_meta("diagnostic_valid_skin"):
+				continue
+			for surface in range(mesh_part.mesh.get_surface_count()):
+				var mat := mesh_part.get_surface_override_material(surface) as StandardMaterial3D
+				_check(mat != null and mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and mat.cull_mode == BaseMaterial3D.CULL_DISABLED, "opaque diagnostic material")
+		preview._set_opaque_diagnostic(false)
+		# Explicitly verify the UI fallback for a failed binding report.
+		report["usable"] = false
+		preview._sync()
+		_check(preview.articulated_mounts[member.name].visible and not preview.rigs[member.name].visible, "invalid skin keeps operator visible")
+		report["usable"] = usable
 	preview._set_skeletal(false)
 	preview.set_full_screen(true)
 	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
