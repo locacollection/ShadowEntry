@@ -251,6 +251,25 @@ func _run() -> void:
 		_check(int(report["indexed"]) > 0 and report["indexed"] == report["valid"], "F2 imported model uses explicit indexed bindings")
 		# Test the actual imported geometry, not just the existence of bindings.
 		var imported: Node3D = preview.rigs[member.name]
+		var detail_api = preload("res://scripts/rendering/skeletal_equipment_details.gd")
+		_check(int(imported.get_meta("protective_detail_surfaces", 0)) == 2, "F4.2 both fitted protective detail surfaces attached")
+		var detail_count := 0
+		var detail_triangles := 0
+		for detail_node in imported.find_children("PoliceProtectiveDetails", "MeshInstance3D", true, false):
+			var detail_part := detail_node as MeshInstance3D
+			var detail_mesh := detail_part.mesh as ArrayMesh
+			_check(detail_part.has_meta("diagnostic_valid_skin"), "F4.2 panel mesh validated with same animated skeleton")
+			for surface in range(detail_mesh.get_surface_count()):
+				detail_count += 1
+				var panel_arrays: Array = detail_mesh.surface_get_arrays(surface)
+				var panel_vertices: PackedVector3Array = panel_arrays[Mesh.ARRAY_VERTEX]
+				var panel_joints: PackedInt32Array = panel_arrays[Mesh.ARRAY_BONES]
+				var panel_weights: PackedFloat32Array = panel_arrays[Mesh.ARRAY_WEIGHTS]
+				detail_triangles += panel_arrays[Mesh.ARRAY_INDEX].size() / 3
+				_check(not panel_vertices.is_empty() and panel_joints.size() == panel_weights.size() and panel_joints.size() in [panel_vertices.size() * 4, panel_vertices.size() * 8], "F4.2 skinned panel has complete original joint influences")
+				_check(panel_arrays[Mesh.ARRAY_NORMAL].size() == panel_vertices.size(), "F4.2 protective panel contains surface normals")
+			_check(detail_api.make_mesh(detail_part.get_parent().mesh) == detail_mesh, "F4.2 protective mesh shared across operator instances")
+		_check(detail_count == 2 and detail_triangles > 0 and detail_triangles <= detail_api.MAX_TRIANGLES, "F4.2 fitted detail surfaces respect triangle budget")
 		var police_count := 0
 		_check(int(imported.get_meta("police_surfaces", 0)) == Licensed.POLICE_PALETTE.size(), "F4.1 all six named garment and equipment materials adapted")
 		for mesh_node in imported.find_children("*", "MeshInstance3D", true, false):
