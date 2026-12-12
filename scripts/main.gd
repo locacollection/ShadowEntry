@@ -86,7 +86,6 @@ const GroupRouteLinks = preload("res://scripts/tactical/group_route_links.gd")
 const GroupSpacing = preload("res://scripts/tactical/group_spacing.gd")
 # Provisional game UI recovery threshold, not a recovered reference parameter.
 const SPACING_STALL_SECONDS := 1.5
-var spacing_wait_status := ""
 var pending_group_links: Dictionary = {}
 const SharedRouteGraph = preload("res://scripts/tactical/shared_route_graph.gd")
 var shared_route_graph: SharedRouteGraph = SharedRouteGraph.new()
@@ -1098,31 +1097,9 @@ func _apply_hud_handedness() -> void:
 	planning_row.move_child(pause_button, 0 if control_preferences.left_handed else -1)
 
 
-func _update_spacing_wait_status(blockers: Dictionary) -> void:
-	# Prefer the selected operator, otherwise report the first waiting peer.
-	# Do not repeatedly overwrite unrelated gesture or command feedback.
-	var next_status := ""
-	var waiting_member: TacticalOperative = null
-	for member in operator_roster:
-		if not blockers.has(member.name) or not member.enforce_independent_spacing:
-			continue
-		if waiting_member == null or member == operative:
-			waiting_member = member
-	if waiting_member != null:
-		next_status = "%s WAITING FOR %s • EDIT IF NEEDED" % [waiting_member.name, blockers[waiting_member.name]]
-	if next_status == spacing_wait_status:
-		return
-	if next_status.is_empty():
-		if is_instance_valid(status_label) and status_label.text == spacing_wait_status:
-			_update_status("LIVE • DRAG TO MOVE")
-	else:
-		_update_status(next_status)
-	spacing_wait_status = next_status
-
-
 func _check_spacing_deadlock() -> void:
-	if is_paused:
-		spacing_wait_status = ""
+	# Historical group-spacing tests only; normal missions allow overlap.
+	if is_paused or not legacy_test_map:
 		return
 	var blockers: Dictionary = {}
 	for member in operator_roster:
@@ -1130,9 +1107,7 @@ func _check_spacing_deadlock() -> void:
 			blockers[member.name] = member.spacing_blocker
 	var cycle := GroupSpacing.find_cycle(blockers)
 	if cycle.is_empty():
-		_update_spacing_wait_status(blockers)
 		return
-	spacing_wait_status = ""
 	# Preserve the exact authored paths. The player can edit/undo/resume
 	# instead of the simulation silently crossing walls or other characters.
 	is_paused = true
@@ -1301,11 +1276,6 @@ func _try_floor_transfer(member: TacticalOperative) -> bool:
 	if not get_world_2d().direct_space_state.intersect_shape(query, 1).is_empty():
 		_update_status("STAIRS • LANDING BLOCKED")
 		return false
-	if not legacy_test_map:
-		for peer in operator_roster:
-			if peer != member and peer.floor_id == destination and peer.global_position.distance_to(landing) < member.group_body_spacing:
-				_update_status("STAIRS • LANDING OCCUPIED")
-				return false
 	member.floor_id = destination
 	member.global_position = landing
 	member.reset_physics_interpolation()
