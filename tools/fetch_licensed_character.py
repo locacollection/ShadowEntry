@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Download independently licensed, pinned artist-authored character resources."""
 import hashlib
+import importlib.util
 import json
 import pathlib
 import struct
 import urllib.request
-from normalize_soldier_rig import normalize
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets/characters/licensed"
@@ -24,6 +24,18 @@ Retargeted and processed asset via 3d-fps, source revision:
 License: https://creativecommons.org/licenses/by/4.0/
 Shadow Entry normalizes the mixed-unit armature, inverse bind matrices and animation tracks, and adapts scale, orientation, shading and playback.
 """
+
+def normalize(data):
+    # The Phase 0 bedroom lab loads this file by absolute path, without
+    # putting the game's tools directory on sys.path. Resolve its sibling
+    # explicitly so standalone and embedded use the same implementation.
+    path = pathlib.Path(__file__).resolve().with_name("normalize_soldier_rig.py")
+    spec = importlib.util.spec_from_file_location("shadow_entry_meter_normalizer", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load rig normalizer: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.normalize(data)
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
