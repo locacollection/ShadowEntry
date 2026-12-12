@@ -1481,6 +1481,69 @@ func _run() -> void:
 		if not passer.route_executing and not giver.route_executing:
 			break
 	_check(saw_sidestep and passing_gap >= passer.group_body_spacing - 0.1 and passer.position.distance_to(opposing_a.back()) < 0.1 and giver.position.distance_to(opposing_b.back()) < 0.1, "P2.1b opposing independent routes pass without overlap")
+	# P2.1d: real touch-style routes contain many short, plain samples.
+	passer.global_position = Vector2.ZERO
+	giver.global_position = Vector2(100, 0)
+	giver.assign_route([])
+	var dense_path: Array[Vector2] = []
+	for x in range(0, 225, 8):
+		dense_path.append(Vector2(x, 0))
+	passer.assign_route(dense_path, {dense_path.size() - 1: {"mode": "fixed_direction", "value": Vector2.UP}})
+	passing_gap = INF
+	max_passing_offset = 0.0
+	var crossed_samples := false
+	for tick in range(420):
+		await physics_frame
+		passing_gap = minf(passing_gap, passer.position.distance_to(giver.position))
+		max_passing_offset = maxf(max_passing_offset, maxf(absf(passer.position.y), absf(giver.position.y)))
+		crossed_samples = crossed_samples or (passer.yield_phase == 4 and passer.pass_resume_index > passer.route_index)
+		if not passer.route_executing and giver.yield_phase == 0:
+			break
+	_check(crossed_samples and not passer.route_executing and passer.position.distance_to(dense_path.back()) < 0.1 and giver.position.distance_to(Vector2(100, 0)) < 0.1, "P2.1d dense touch samples permit automatic passing and return")
+	_check(passing_gap >= passer.group_body_spacing - 0.1 and max_passing_offset <= TacticalOperative.MAX_PASS_STEP + 0.1 and passer.facing_mode == "fixed_direction", "P2.1d dense path preserves clearance, small steps and final action")
+	# Explicit commands are never silently consumed by lookahead.
+	passer.global_position = Vector2(52, 0)
+	giver.global_position = Vector2(100, 0)
+	var command_path: Array[Vector2] = [Vector2(52, 0), Vector2(80, 0), Vector2(160, 0), Vector2(220, 0)]
+	passer.assign_route(command_path, {1: {"mode": "fixed_direction", "value": Vector2.UP}})
+	_check(passer._passing_lookahead(giver.position, Vector2.RIGHT, passer.group_body_spacing).is_empty() and passer.active_facing_commands.has(1), "P2.1d lookahead cannot bypass an authored command")
+	# Cancellation of one participant must release the other instead of
+	# leaving it indefinitely in the private local-movement state.
+	passer.assign_route(passing_path)
+	passer.global_position = Vector2(52, 0)
+	var accepted := giver._request_peer_yield(passer, Vector2.RIGHT)
+	_check(accepted, "P2.1d interruption fixture starts paired passing")
+	if accepted:
+		passer.assign_route([])
+		for tick in range(180):
+			await physics_frame
+			if giver.yield_phase == 0:
+				break
+		_check(giver.yield_phase == 0 and passer.yield_phase == 0, "P2.1d cancelled partner releases local passing state")
+	# A participant that cannot finish its sidestep must not hold the
+	# other in the private passing state forever.
+	passer.global_position = Vector2(52, 0)
+	giver.global_position = Vector2(100, 0)
+	passer.assign_route(passing_path)
+	giver.assign_route([])
+	var timeout_accepted := giver._request_peer_yield(passer, Vector2.RIGHT)
+	_check(timeout_accepted, "P2.1d stalled sidestep fixture starts paired passing")
+	if timeout_accepted:
+		giver.set_physics_process(false)
+		passer.cooperative_passing = false
+		for tick in range(240):
+			await physics_frame
+			if passer.yield_phase == 0:
+				break
+		_check(passer.yield_phase == 0 and passer.route_executing and passer.active_route == passing_path, "P2.1d timed-out maneuver releases requester without deleting route")
+		passer.assign_route([])
+		giver.set_physics_process(true)
+		for tick in range(180):
+			await physics_frame
+			if giver.yield_phase == 0:
+				break
+		_check(giver.yield_phase == 0, "P2.1d timed-out partner can return to ordinary simulation")
+	passer.cooperative_passing = true
 	# A 60-unit corridor fits one 40-unit body, but cannot fit two.
 	passer.global_position = Vector2(0, 0)
 	giver.global_position = Vector2(100, 0)
