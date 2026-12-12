@@ -285,7 +285,7 @@ func _run() -> void:
 					var expected: Color = Licensed.POLICE_PALETTE[key]
 					_check(adapted.albedo_color.is_equal_approx(expected) and adapted != authored and is_zero_approx(adapted.metallic), "F4.1 police surface uses independent matte palette: " + key)
 					if key in Licensed.FABRIC_SURFACES:
-						var format := mesh_part.mesh.surface_get_format(surface)
+						var format: int = mesh_part.mesh.surface_get_format(surface)
 						_check(bool(format & Mesh.ARRAY_FORMAT_TEX_UV), "F4.3 imported fabric has UVs")
 						var textile: Dictionary = Licensed.textile_maps(key)
 						_check(textile.size() == 3, "F4.3 verified photographic texture set available: " + key)
@@ -312,8 +312,8 @@ func _run() -> void:
 					# Rendering material scalars are stored at single precision.
 					# Allow rounding, not substantive material-policy violations.
 					_check(matte.roughness >= 0.82 - MATERIAL_EPSILON and matte.metallic <= 0.12 + MATERIAL_EPSILON and matte.metallic_specular <= 0.25 + MATERIAL_EPSILON, "matte operator surface %d: roughness=%.9f metallic=%.9f specular=%.9f" % [surface, matte.roughness, matte.metallic, matte.metallic_specular])
-					var source_material := part.mesh.surface_get_material(surface)
-					var fabric_key := source_material.resource_name.to_lower() if source_material != null else ""
+					var source_material: Material = part.mesh.surface_get_material(surface)
+					var fabric_key: String = source_material.resource_name.to_lower() if source_material != null else ""
 					var expected_roughness: Texture2D = null
 					if fabric_key in Licensed.FABRIC_SURFACES and matte.albedo_texture != null:
 						expected_roughness = Licensed.textile_maps(fabric_key).get("rough")
