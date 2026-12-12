@@ -10,6 +10,10 @@ const EnvironmentMode = preload("res://scripts/world/environment_mode.gd")
 var environment_choice: OptionButton
 var environment_confirm: ConfirmationDialog
 var pending_environment := 0
+const Live3DPreview = preload("res://scripts/rendering/live_3d_preview.gd")
+var live_3d_preview: Live3DPreview
+var live_3d_button: Button
+var live_3d_root: Control
 const ROUTE_ANCHOR_RADIUS := 38.0
 const DRAG_START_THRESHOLD := 12.0
 const WAYPOINT_SPACING := 12.0
@@ -641,6 +645,10 @@ func _build_hud() -> void:
 	header_row.add_child(_make_button("ASSETS", _open_asset_browser))
 	if not legacy_test_map:
 		_build_environment_selector(header_row, root)
+		live_3d_root = root
+		live_3d_button = _make_button("3D", _toggle_live_3d)
+		live_3d_button.toggle_mode = true
+		header_row.add_child(live_3d_button)
 	gate_panel = PanelContainer.new()
 	gate_panel.name = "ActiveGoCodes"
 	gate_panel.anchor_left = 0.5
@@ -1155,6 +1163,18 @@ func _panel_style(fill_color: Color, border_color: Color, corner: int) -> StyleB
 	style.content_margin_top = 5
 	style.content_margin_bottom = 5
 	return style
+
+
+func _toggle_live_3d() -> void:
+	if not is_instance_valid(live_3d_root):
+		return
+	if not is_instance_valid(live_3d_preview):
+		live_3d_preview = Live3DPreview.new()
+		live_3d_root.add_child(live_3d_preview)
+		live_3d_preview.setup(self)
+	var enabled := not live_3d_preview.visible
+	live_3d_preview.set_open(enabled)
+	live_3d_button.set_pressed_no_signal(enabled)
 
 
 func _build_environment_selector(header: HBoxContainer, root: Control) -> void:
