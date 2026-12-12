@@ -84,6 +84,15 @@ func _run() -> void:
 	_check(preview.openings.size() == Layout.OPENINGS.size(), "all map openings mirrored")
 	_check(preview.pilot.has_node("SharedGround"), "textured ground built in shared world")
 	_check(preview.pilot.has_node("ArtBuilder"), "existing detailed furniture builder used")
+	var joined := preview.pilot.get_node("JoinedWalls") as MeshInstance3D
+	_check(joined.get_surface_override_material(1) is ShaderMaterial, "cutaway cap uses architectural section material")
+	var sun := preview.pilot.get_node("SceneSun") as DirectionalLight3D
+	_check(sun.shadow_opacity < 0.7 and sun.light_energy < 0.6, "softened sunlight and shadows")
+	_check(preview.pilot.has_node("RoomLights"), "room lights restored")
+	_check(preview.pilot.has_node("OutdoorArt"), "outdoor art builder restored")
+	for id in preview.openings:
+		var opening: Node3D = preview.openings[id]
+		_check(opening.has_node("LeafPivot") or opening.has_node("SlidingPane"), "detailed animated opening")
 	var floor_node: TacticalFloor = game.floor_registry.floors[game.viewed_floor]
 	for spec in floor_node.furniture_specs():
 		var mount := preview.pilot.get_node_or_null(NodePath(String(spec["id"]))) as Node3D
@@ -100,6 +109,10 @@ func _run() -> void:
 	preview._set_skeletal(false)
 	preview.set_full_screen(true)
 	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
+	await process_frame
+	await process_frame
+	var panel_right: float = preview.get_global_rect().end.x
+	_check(panel_right <= game.live_3d_root.get_global_rect().end.x + 1.0, "full-screen control panel remains within HUD")
 	var view_size: Vector2 = game.get_viewport().get_visible_rect().size
 	var pixel := view_size * Vector2(0.6, 0.4)
 	var target_pixel := pixel * Vector2(preview.target.size) / view_size
