@@ -251,6 +251,25 @@ func _run() -> void:
 		_check(int(report["indexed"]) > 0 and report["indexed"] == report["valid"], "F2 imported model uses explicit indexed bindings")
 		# Test the actual imported geometry, not just the existence of bindings.
 		var imported: Node3D = preview.rigs[member.name]
+		var police_count := 0
+		_check(int(imported.get_meta("police_surfaces", 0)) == Licensed.POLICE_PALETTE.size(), "F4.1 all six named garment and equipment materials adapted")
+		for mesh_node in imported.find_children("*", "MeshInstance3D", true, false):
+			var mesh_part := mesh_node as MeshInstance3D
+			for surface in range(mesh_part.mesh.get_surface_count()):
+				var authored := mesh_part.mesh.surface_get_material(surface) as StandardMaterial3D
+				var adapted := mesh_part.get_active_material(surface) as StandardMaterial3D
+				if authored == null or adapted == null:
+					continue
+				var key := authored.resource_name.to_lower()
+				if Licensed.POLICE_PALETTE.has(key):
+					police_count += 1
+					var expected: Color = Licensed.POLICE_PALETTE[key]
+					_check(adapted.albedo_color.is_equal_approx(expected) and adapted != authored and is_zero_approx(adapted.metallic), "F4.1 police surface uses independent matte palette: " + key)
+					if key in Licensed.FABRIC_SURFACES and bool(mesh_part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TANGENT) and bool(mesh_part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TEX_UV):
+						_check(adapted.normal_enabled and adapted.normal_texture != null, "F4.1 compatible fabric receives licensed weave normal")
+				else:
+					_check(adapted.albedo_color.is_equal_approx(authored.albedo_color), "F4.1 non-garment color preserved: " + key)
+		_check(police_count == Licensed.POLICE_PALETTE.size(), "F4.1 named material coverage")
 		var matte_count := 0
 		const MATERIAL_EPSILON := 0.00001
 		for node in imported.find_children("*", "MeshInstance3D", true, false):
