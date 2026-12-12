@@ -1,5 +1,6 @@
 extends SceneTree
 const Pilot = preload("res://scripts/world/visual_world_pilot.gd")
+const Profiler = preload("res://scripts/rendering/performance_monitor.gd")
 const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
 const CPUSkin = preload("res://scripts/rendering/cpu_skin_diagnostic.gd")
 const Licensed = preload("res://scripts/assets/licensed_character.gd")
@@ -17,6 +18,14 @@ func _check(condition: bool, description: String) -> void:
 		push_error(description)
 
 func _run() -> void:
+	var samples: Array[float] = [10.0, 20.0, 30.0, 40.0]
+	var frame_stats := Profiler.summarize(samples)
+	_check(is_equal_approx(float(frame_stats["fps"]), 40.0), "profiler FPS from actual mean interval")
+	_check(is_equal_approx(float(frame_stats["mean_ms"]), 25.0), "profiler mean")
+	_check(is_equal_approx(float(frame_stats["p95_ms"]), 40.0) and is_equal_approx(float(frame_stats["max_ms"]), 40.0), "profiler nearest-rank p95 and maximum")
+	var empty_samples: Array[float] = []
+	_check(Profiler.summarize(empty_samples).is_empty(), "no invented stats for empty window")
+	_check(Profiler.memory_text(0.0) == "N/A" and Profiler.memory_text(1048576.0) == "1.0 MiB", "memory availability and units")
 	var matrices: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D(Basis.IDENTITY, Vector3(2, 0, 0))]
 	var vertices := PackedVector3Array([Vector3(0, 1, 0)])
 	var joints := PackedInt32Array([0, 1, 0, 0])
@@ -186,6 +195,23 @@ func _run() -> void:
 	preview._set_skeletal(false)
 	preview.set_full_screen(true)
 	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
+	var monitor: Profiler = game.performance_monitor
+	_check(not monitor.visible and not monitor.is_processing(), "profiler disabled by default")
+	monitor.set_enabled(true)
+	_check(monitor.visible and monitor.is_processing(), "profiler enabled")
+	_check(monitor.current_mode().begins_with("Playable 3D"), "profiler identifies active 3D renderer")
+	monitor._process(0.0)
+	monitor.intervals.append(123.0)
+	preview._set_skeletal(true)
+	monitor._process(0.0)
+	_check(monitor.current_mode().contains("Skeletal test") and monitor.intervals.is_empty(), "mode change resets measurement window")
+	preview._set_skeletal(false)
+	monitor._process(0.0)
+	monitor.warm_until = 0
+	monitor.next_refresh = 0
+	monitor.last_us = Time.get_ticks_usec() - 20000
+	monitor._process(0.0)
+	_check(monitor.readout.text.contains("FPS") and monitor.readout.text.contains("P95"), "profiler reports measured frame statistics")
 	_check(is_equal_approx(preview.camera.fov, 28.0), "playable longer focal length")
 	for floor in game.floor_registry.floors.values():
 		_check(floor.legacy_render_suspended, "legacy floor presentation suspended")
@@ -236,6 +262,9 @@ func _run() -> void:
 	source.set_display(original_points, original_markers, original_preview, original_selection, original_hold, original_nodes)
 	preview.set_full_screen(false)
 	_check(not preview.full_overlay.visible and preview.inset_image.visible, "inset restored")
+	_check(monitor.current_mode().begins_with("3D inset"), "profiler identifies dual-renderer inset")
+	monitor.set_enabled(false)
+	_check(not monitor.visible and not monitor.is_processing() and monitor.intervals.is_empty(), "profiler disables work and clears samples")
 	_check(is_equal_approx(preview.camera.fov, 48.0), "inset camera restored")
 	for floor in game.floor_registry.floors.values():
 		_check(not floor.legacy_render_suspended, "legacy floor restored")

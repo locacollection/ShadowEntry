@@ -11,6 +11,8 @@ var environment_choice: OptionButton
 var environment_confirm: ConfirmationDialog
 var pending_environment := 0
 const Live3DPreview = preload("res://scripts/rendering/live_3d_preview.gd")
+const PerformanceMonitor = preload("res://scripts/rendering/performance_monitor.gd")
+var performance_monitor: PerformanceMonitor
 var live_3d_preview: Live3DPreview
 var live_3d_button: Button
 var live_3d_root: Control
@@ -725,6 +727,9 @@ func _build_hud() -> void:
 		camera_row.add_child(zoom_button)
 	var reset_button := _make_button("RESET", _reset_camera)
 	camera_row.add_child(reset_button)
+	performance_monitor = PerformanceMonitor.new()
+	root.add_child(performance_monitor)
+	performance_monitor.setup(self)
 	_build_controls_panel(root)
 	_build_object_panel(root)
 	_build_group_panel(root)
@@ -816,6 +821,10 @@ func _build_controls_panel(root: Control) -> void:
 	detail_toggle.button_pressed = control_preferences.detailed_characters
 	detail_toggle.toggled.connect(_set_detailed_characters)
 	column.add_child(detail_toggle)
+	var performance_toggle := CheckButton.new()
+	performance_toggle.text = "Performance monitor"
+	performance_toggle.toggled.connect(performance_monitor.set_enabled)
+	column.add_child(performance_toggle)
 	column.add_child(_make_button("DONE", _toggle_controls_panel))
 	controls_panel.hide()
 
