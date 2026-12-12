@@ -34,6 +34,9 @@ const PASS_TURN := PI / 7.0
 var pass_body_yaw := 0.0
 var pass_turn_target := 0.0
 var pass_points: Array[Vector2] = []
+var pass_resume_index := -1
+var pass_no_progress := 0.0
+const PASS_TIMEOUT := 2.0
 const YIELD_RETRY_SECONDS := 0.20
 var yield_retry := 0.0
 var yield_peer: TacticalOperative
@@ -456,47 +459,102 @@ func _request_peer_yield(requester: TacticalOperative, direction: Vector2) -> bo
 	if lateral < 0.0:
 		normal = -normal
 	var start := requester.global_position
-	var forward := (global_position - start).dot(direction) + gap + 2.0
-	var rejoin := start + direction * forward
-	# Never skip a waypoint or consume a command inside the passing maneuver.
-	if forward <= 0.0 or forward > start.distance_to(requester.active_route[requester.route_index]) - ARRIVAL_EPSILON:
+	# Inspect the actual authored polyline across plain intermediate points.
+	# A command node is a hard boundary: it may be reached, never bypassed.
+	var lookahead := requester._passing_lookahead(global_position, direction, gap)
+	if lookahead.is_empty():
 		return false
+	var centerline: Array[Vector2] = lookahead["points"]
+	var rejoin: Vector2 = centerline.back()
 	for side_value in [normal, -normal]:
 		var side: Vector2 = side_value
-		var amount := (gap + 2.0 - (global_position - start).dot(side)) * 0.5
-		if amount <= ARRIVAL_EPSILON or amount > MAX_PASS_STEP:
+		var needed := gap + 2.0 - (global_position - start).dot(side)
+		if needed <= ARRIVAL_EPSILON or needed > MAX_PASS_STEP * 2.0:
 			continue
-		var motion := side * amount
-		var partner_motion := -motion
-		var partner_start := start + partner_motion
-		var partner_end := rejoin + partner_motion
-		var giver_end := global_position + motion
-		if not _local_motion_clear(motion) or not requester._local_motion_clear(partner_motion):
-			continue
-		if not requester._local_motion_clear_from(partner_start, direction * forward, self) or not requester._local_motion_clear_from(partner_end, motion, self):
-			continue
-		# Check the predicted shifted blocker against the entire crossing.
-		if GroupSpacing.allowed_distance(giver_end - partner_start, direction, forward, gap) < forward - ARRIVAL_EPSILON:
-			continue
-		if GroupSpacing.allowed_distance(giver_end - partner_end, side, amount, gap) < amount - ARRIVAL_EPSILON:
-			continue
-		yield_origin = global_position
-		yield_target = giver_end
-		yield_direction = direction
-		yield_peer = requester
-		yield_phase = 1
-		pass_turn_target = PASS_TURN * signf(facing_direction.cross(motion))
-		requester.yield_peer = self
-		requester.yield_origin = start
-		requester.yield_phase = 4
-		requester.pass_points.assign([partner_start, partner_end, rejoin])
-		requester.pass_turn_target = PASS_TURN * signf(requester.facing_direction.cross(partner_motion))
-		requester._clear_spacing_stall()
-		_clear_spacing_stall()
-		travel_speed = 0.0
-		velocity = Vector2.ZERO
-		return true
+		# Split the clearance, with modest asymmetric alternatives for
+		# wall-adjacent actors. Neither actor exceeds the small step cap.
+		var min_share := maxf(0.0, needed - MAX_PASS_STEP)
+		var max_share := minf(MAX_PASS_STEP, needed)
+		for share in [needed * 0.5, min_share, max_share]:
+			var giver_amount: float = share
+			var motion := side * giver_amount
+			var partner_motion := -side * (needed - giver_amount)
+			var giver_end := global_position + motion
+			if not _local_motion_clear(motion) or not requester._local_motion_clear(partner_motion):
+				continue
+			var points: Array[Vector2] = [start + partner_motion]
+			var previous := points[0]
+			var safe := true
+			for point in centerline:
+				var shifted := point + partner_motion
+				if not requester._passing_segment_clear(previous, shifted, self, giver_end, gap):
+					safe = false
+					break
+				points.append(shifted)
+				previous = shifted
+			if not safe or not requester._passing_segment_clear(previous, rejoin, self, giver_end, gap):
+				continue
+			points.append(rejoin)
+			# Returning to the original spot must also be possible after the
+			# requester rejoins. Do not accept a permanently occupied exit.
+			if rejoin.distance_to(global_position) < gap + 1.0:
+				continue
+			yield_origin = global_position
+			yield_target = giver_end
+			yield_direction = direction
+			yield_peer = requester
+			yield_phase = 1
+			pass_no_progress = 0.0
+			pass_turn_target = PASS_TURN * signf(facing_direction.cross(side))
+			requester.yield_peer = self
+			requester.yield_origin = start
+			requester.yield_phase = 4
+			requester.pass_points.assign(points)
+			requester.pass_resume_index = int(lookahead["index"])
+			requester.pass_no_progress = 0.0
+			requester.pass_turn_target = PASS_TURN * signf(requester.facing_direction.cross(-side))
+			requester._clear_spacing_stall()
+			_clear_spacing_stall()
+			travel_speed = 0.0
+			velocity = Vector2.ZERO
+			return true
 	return false
+
+
+func _passing_segment_clear(from: Vector2, to: Vector2, peer: TacticalOperative, predicted_peer: Vector2, gap: float) -> bool:
+	var motion := to - from
+	var length := motion.length()
+	if length <= ARRIVAL_EPSILON:
+		return true
+	return _local_motion_clear_from(from, motion, peer) and GroupSpacing.allowed_distance(predicted_peer - from, motion / length, length, gap) >= length - ARRIVAL_EPSILON
+
+
+func _passing_lookahead(blocker: Vector2, direction: Vector2, gap: float) -> Dictionary:
+	var points: Array[Vector2] = []
+	var previous := global_position
+	var walked := 0.0
+	var limit := gap * 3.0
+	for index in range(route_index, active_route.size()):
+		var endpoint := active_route[index]
+		var distance := previous.distance_to(endpoint)
+		if distance > ARRIVAL_EPSILON:
+			# Sample the real path, never a straight chord across a corner.
+			var count := maxi(1, ceili(distance / 4.0))
+			for sample in range(1, count + 1):
+				var ratio := float(sample) / float(count)
+				if walked + distance * ratio > limit:
+					return {}
+				var point := previous.lerp(endpoint, ratio)
+				if (point - blocker).dot(direction) > 0.0 and point.distance_to(blocker) >= gap + 2.0:
+					points.append(point)
+					# Even at an exact node leave it for normal activation.
+					return {"points": points, "index": index}
+			points.append(endpoint)
+			walked += distance
+		if active_facing_commands.has(index):
+			return {}
+		previous = endpoint
+	return {}
 
 
 func _clear_peer_yield() -> void:
@@ -504,6 +562,8 @@ func _clear_peer_yield() -> void:
 	yield_peer = null
 	yield_retry = 0.0
 	pass_points.clear()
+	pass_resume_index = -1
+	pass_no_progress = 0.0
 	pass_turn_target = 0.0
 
 
@@ -516,30 +576,72 @@ func _step_peer_yield(delta: float) -> void:
 		if pass_points.is_empty():
 			_clear_peer_yield()
 			return
-		# Both actors first take a small step. Crossing starts only after
-		# the partner has finished its sidestep.
-		if pass_points.size() == 2 and requester_valid and yield_peer.yield_phase == 1:
+		if not requester_valid or yield_peer.yield_peer != self:
+			_abort_passing()
 			return
-		if _move_pass_step(pass_points[0], delta, 1.0 if pass_points.size() == 2 else YIELD_SPEED_FACTOR):
+		# Crossing begins only after both lateral steps finish. For a
+		# multi-node route, the first point is the initial side step.
+		if yield_peer.yield_phase == 1 and global_position.distance_to(pass_points[0]) <= ARRIVAL_EPSILON:
+			pass_no_progress += delta
+			if pass_no_progress >= PASS_TIMEOUT:
+				_abort_passing()
+			return
+		var before := global_position
+		var arrived := _move_pass_step(pass_points[0], delta, YIELD_SPEED_FACTOR if pass_points.size() == 1 or yield_peer.yield_phase == 1 else 1.0)
+		if arrived:
+			# Do not start the crossing while the giver is still stepping.
+			if yield_peer.yield_phase == 1:
+				return
 			pass_points.pop_front()
+			pass_no_progress = 0.0
 			if pass_points.is_empty():
+				route_index = pass_resume_index
 				_clear_peer_yield()
+				route_progress.emit(_remaining_points(), false)
+		elif global_position.distance_to(before) > ARRIVAL_EPSILON:
+			pass_no_progress = 0.0
+		else:
+			pass_no_progress += delta
+			if pass_no_progress >= PASS_TIMEOUT:
+				_abort_passing()
 		return
 	var passed := not requester_valid
 	if requester_valid:
-		var gap := maxf(group_body_spacing, yield_peer.group_body_spacing)
-		passed = (yield_peer.global_position - yield_origin).dot(yield_direction) >= gap + 2.0 or yield_peer.yield_phase != 4
+		passed = yield_peer.yield_phase != 4 or yield_peer.yield_peer != self
 	if yield_phase == 2:
-		if not passed or not _local_motion_clear(yield_origin - global_position):
-			_update_facing(Vector2.ZERO, delta)
+		if not passed:
 			return
+		if not _local_motion_clear(yield_origin - global_position):
+			pass_no_progress += delta
+			if pass_no_progress >= PASS_TIMEOUT:
+				_abort_passing()
+			return
+		pass_no_progress = 0.0
 		yield_phase = 3
 	var goal := yield_target if yield_phase == 1 else yield_origin
+	var before := global_position
 	if _move_pass_step(goal, delta, YIELD_SPEED_FACTOR):
+		pass_no_progress = 0.0
 		if yield_phase == 1:
 			yield_phase = 2
 		else:
 			_clear_peer_yield()
+	elif global_position.distance_to(before) > ARRIVAL_EPSILON:
+		pass_no_progress = 0.0
+	else:
+		pass_no_progress += delta
+		if pass_no_progress >= PASS_TIMEOUT:
+			_abort_passing()
+
+
+func _abort_passing() -> void:
+	# Recover normal execution from the actual safe position, never teleport.
+	# A blocked original segment will use the usual collision feedback.
+	_clear_peer_yield()
+	yield_retry = 0.8
+	_clear_spacing_stall()
+	if route_executing:
+		route_progress.emit(_remaining_points(), false)
 
 
 func _move_pass_step(goal: Vector2, delta: float, speed_factor: float) -> bool:
