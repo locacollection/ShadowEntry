@@ -5,6 +5,10 @@ const Layout = preload("res://scripts/world/interior_layout.gd")
 const WALL_HEIGHT := 2.0
 var live_mode := false
 var furniture_override: Array = []
+var detailed_art := false
+var ground_override: Array = []
+var preview_palette := false
+const FurnitureBuilder = preload("res://scripts/rendering/shared_furniture_scene.gd")
 
 static func to_world(point: Vector2, height: float = 0.0) -> Vector3:
 	return Vector3(point.x / Scale.UNITS_PER_METER, height, point.y / Scale.UNITS_PER_METER)
@@ -133,10 +137,18 @@ func _ready() -> void:
 	camera.position = Vector3(0, 13.5, 9.5)
 	camera.look_at(Vector3.ZERO)
 	camera.current = true
-	_box("Ground", Rect2(-560, -410, 1120, 820), 0.12, -0.14, Color("#555e50"))
-	for room in Layout.ROOM_SPECS:
-		var bounds: Rect2 = room["bounds"]
-		_box("RoomFloor", bounds, 0.02, -0.02, Color("#99958b") if room["material"] == "tile" else Color("#a2896c"))
+	var builder: FurnitureBuilder
+	if detailed_art:
+		builder = FurnitureBuilder.new()
+		builder.name = "ArtBuilder"
+		builder.preview_art = preview_palette
+		add_child(builder)
+		builder.build_ground_geometry(self, ground_override)
+	else:
+		_box("Ground", Rect2(-560, -410, 1120, 820), 0.12, -0.14, Color("#555e50"))
+		for room in Layout.ROOM_SPECS:
+			var bounds: Rect2 = room["bounds"]
+			_box("RoomFloor", bounds, 0.02, -0.02, Color("#99958b") if room["material"] == "tile" else Color("#a2896c"))
 	var rectangles: Array[Rect2] = []
 	for spec in Layout.wall_specs():
 		rectangles.append(spec["bounds"])
@@ -144,6 +156,14 @@ func _ready() -> void:
 	walls.name = "JoinedWalls"
 	walls.mesh = build_walls(rectangles)
 	add_child(walls)
+	if detailed_art:
+		var side := walls.mesh.surface_get_material(0) as StandardMaterial3D
+		side.albedo_texture = FurnitureBuilder.PLASTER
+		side.uv1_triplanar = true
+		side.uv1_world_triplanar = true
+		side.uv1_scale = Vector3.ONE
+		builder.build_geometry(self, furniture_override)
+		return
 	# Original primitives for the depth/scale test, not production artwork.
 	var heights := {"bed": 0.55, "nightstand": 0.55, "cabinet": 1.55, "counter": 0.9, "sofa": 0.8, "table": 0.75, "chair": 0.9}
 	for spec in (furniture_override if live_mode else Layout.furniture_specs(false)):

@@ -82,6 +82,21 @@ func _run() -> void:
 	member.global_position = initial
 	member.facing_direction = initial_facing
 	_check(preview.openings.size() == Layout.OPENINGS.size(), "all map openings mirrored")
+	_check(preview.pilot.has_node("SharedGround"), "textured ground built in shared world")
+	_check(preview.pilot.has_node("ArtBuilder"), "existing detailed furniture builder used")
+	var floor_node: TacticalFloor = game.floor_registry.floors[game.viewed_floor]
+	for spec in floor_node.furniture_specs():
+		var mount := preview.pilot.get_node_or_null(NodePath(String(spec["id"]))) as Node3D
+		_check(mount != null and mount.position.is_equal_approx(Pilot.to_world(spec["bounds"].get_center())), "furniture mount aligned to gameplay footprint")
+	if ResourceLoader.exists("res://assets/characters/licensed/soldier.glb"):
+		_check(preview.rigs.size() == game.operator_roster.size(), "licensed rigs attached for visible operators")
+	preview._set_skeletal(false)
+	_check(preview.bodies[member.name][0].visible, "proxy fallback visible")
+	if preview.rigs.has(member.name):
+		_check(not preview.rigs[member.name].visible, "skeletal test disabled")
+	preview._set_skeletal(true)
+	if preview.rigs.has(member.name):
+		_check(preview.rigs[member.name].visible and not preview.bodies[member.name][0].visible, "skeletal test enabled")
 	game._toggle_live_3d()
 	_check(not preview.visible and not preview.is_processing() and preview.target.render_target_update_mode == SubViewport.UPDATE_DISABLED, "closed preview stops rendering and syncing")
 	game.queue_free()
