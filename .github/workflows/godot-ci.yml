@@ -95,6 +95,12 @@ jobs:
           set -euo pipefail
           timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/movement_regression.gd 2>&1 | tee ci-logs/movement-tests.txt
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/movement-tests.txt; then exit 1; fi
+      - name: P1 visual world fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/visual_world_pilot.gd 2>&1 | tee ci-logs/visual-world-pilot.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/visual-world-pilot.txt; then exit 1; fi
       - name: Install Java 17
         if: steps.mode.outputs.build_apk == 'true'
         uses: actions/setup-java@v4
