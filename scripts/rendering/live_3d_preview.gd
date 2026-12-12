@@ -9,6 +9,9 @@ const SkinCompatibility = preload("res://scripts/rendering/skeletal_compatibilit
 var skin_reports: Dictionary = {}
 var opaque_diagnostic := false
 var skin_status: Label
+var snapshot_enabled := false
+var snapshot_toggle: CheckButton
+var snapshots: Dictionary = {}
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 const FullOverlay = preload("res://scripts/rendering/full_3d_overlay.gd")
 var skeletal_enabled := false
@@ -56,6 +59,10 @@ func setup(game) -> void:
 	opaque_toggle.text = "Opaque skin test"
 	opaque_toggle.toggled.connect(_set_opaque_diagnostic)
 	column.add_child(opaque_toggle)
+	snapshot_toggle = CheckButton.new()
+	snapshot_toggle.text = "Frozen mesh test"
+	snapshot_toggle.toggled.connect(_set_snapshot)
+	column.add_child(snapshot_toggle)
 	skin_status = Label.new()
 	skin_status.add_theme_font_size_override("font_size", 12)
 	skin_status.clip_text = true
@@ -154,9 +161,31 @@ func _set_opaque_diagnostic(enabled: bool) -> void:
 	for rig in rigs.values():
 		SkinCompatibility.set_opaque(rig, enabled)
 
+func _set_snapshot(enabled: bool) -> void:
+	# Never bake every frame. This is a manual GPU diagnostic only.
+	snapshot_enabled = enabled and DisplayServer.get_name() != "headless"
+	snapshot_toggle.set_pressed_no_signal(snapshot_enabled)
+	for entry in snapshots.values():
+		var old_mount: Node3D = entry.get("mount")
+		if is_instance_valid(old_mount):
+			old_mount.hide()
+			old_mount.queue_free()
+	snapshots.clear()
+	if snapshot_enabled:
+		for id in rigs:
+			if not bool(skin_reports.get(id, {}).get("usable", false)):
+				continue
+			var rig: Node3D = rigs[id]
+			# Capture the currently sampled pose, or idle if it was not enabled.
+			snapshots[id] = SkinCompatibility.pose_snapshot(rig, actors[id])
+	_sync()
+
 func _set_skeletal(enabled: bool) -> void:
 	skeletal_enabled = enabled
-	_sync()
+	if snapshot_enabled:
+		_set_snapshot(false)
+	else:
+		_sync()
 
 func _process(_delta: float) -> void:
 	_sync()
@@ -168,6 +197,9 @@ func _rebuild(floor_key: StringName) -> void:
 	actors.clear()
 	rigs.clear()
 	skin_reports.clear()
+	snapshots.clear()
+	snapshot_enabled = false
+	snapshot_toggle.set_pressed_no_signal(false)
 	bodies.clear()
 	articulated.clear()
 	articulated_mounts.clear()
@@ -259,12 +291,13 @@ func _sync() -> void:
 		var proxy: Node3D = actors[id]
 		proxy.position = Pilot.to_world(member.global_position - origin)
 		proxy.rotation.y = -member.facing_direction.angle()
-		var use_rig: bool = skeletal_enabled and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
+		var use_snapshot: bool = snapshot_enabled and bool(snapshots.get(id, {}).get("usable", false))
+		var use_rig: bool = not snapshot_enabled and skeletal_enabled and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
 		var mount: Node3D = articulated_mounts[id]
-		mount.visible = not use_rig
+		mount.visible = not use_rig and not use_snapshot
 		mount.rotation.y = member.facing_direction.angle()
 		var original: CharacterRig = articulated[id]
-		if not use_rig:
+		if not use_rig and not use_snapshot:
 			original.pose_world_body(member.facing_direction, member.character_gait, member.compact_pose.amount)
 		for part in bodies[id]:
 			part.visible = false
@@ -294,7 +327,17 @@ func _sync() -> void:
 	for id in active:
 		if bool(skin_reports.get(id, {}).get("usable", false)):
 			valid_count += 1
-	skin_status.text = "Skin: %d/%d bound%s" % [valid_count, active_count, " • opaque" if opaque_diagnostic else ""]
+	if snapshot_enabled:
+		var usable_count := 0
+		var height := 0.0
+		for entry in snapshots.values():
+			if bool(entry["usable"]):
+				usable_count += 1
+				var box: AABB = entry["bounds"]
+				height = box.size.y
+		skin_status.text = "Frozen: %d/%d • %.2fm" % [usable_count, active_count, height]
+	else:
+		skin_status.text = "Skin: %d/%d bound%s" % [valid_count, active_count, " • opaque" if opaque_diagnostic else ""]
 	var zoom: float = clampf(host.map_camera.zoom.x, 0.65, 3.8)
 	if full_screen:
 		# A vertical perspective camera projects the ground plane exactly like

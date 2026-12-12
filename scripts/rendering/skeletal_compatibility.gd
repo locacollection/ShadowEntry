@@ -89,3 +89,51 @@ static func set_opaque(root: Node3D, enabled: bool) -> void:
 			color.a = 1.0
 			material.albedo_color = color
 			part.set_surface_override_material(surface, material)
+
+# One-shot diagnostic only. A frozen mesh has no skeleton attachment and
+# uses an unshaded opaque material to isolate deformation from lighting.
+static func pose_snapshot(root: Node3D, parent: Node3D) -> Dictionary:
+	var mount := Node3D.new()
+	mount.name = "FrozenPoseDiagnostic"
+	parent.add_child(mount)
+	var count := 0
+	var bounds := AABB()
+	var first := true
+	for child in root.find_children("*", "MeshInstance3D", true, false):
+		var part := child as MeshInstance3D
+		if not part.has_meta("diagnostic_valid_skin"):
+			continue
+		if part.get_skin_reference() == null:
+			continue
+		var baked := part.bake_mesh_from_current_skeleton_pose()
+		if baked == null or baked.get_surface_count() == 0:
+			continue
+		var local_bounds := baked.get_aabb()
+		if not local_bounds.has_volume() or not local_bounds.position.is_finite() or not local_bounds.size.is_finite():
+			continue
+		var copy := MeshInstance3D.new()
+		copy.mesh = baked
+		copy.skeleton = NodePath("")
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_color = Color("#e8a94c")
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		copy.material_override = material
+		mount.add_child(copy)
+		copy.global_transform = part.global_transform
+		var box: AABB = (parent.global_transform.affine_inverse() * copy.global_transform) * local_bounds
+		bounds = box if first else bounds.merge(box)
+		first = false
+		count += 1
+	var usable := count > 0 and plausible_pose_bounds(bounds)
+	print("FROZEN_POSE_DIAGNOSTIC meshes=", count, " bounds=", bounds, " usable=", usable)
+	if not usable:
+		mount.free()
+		mount = null
+	return {"mount": mount, "count": count, "bounds": bounds, "usable": usable}
+
+static func plausible_pose_bounds(bounds: AABB) -> bool:
+	if not bounds.has_volume() or not bounds.position.is_finite() or not bounds.size.is_finite():
+		return false
+	# Broad diagnostic limits in actor-local metres, not a production fit rule.
+	return bounds.size.y >= 0.5 and bounds.size.y <= 3.5 and bounds.size.length() < 5.0 and bounds.get_center().length() < 3.0

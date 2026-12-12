@@ -15,6 +15,10 @@ func _check(condition: bool, description: String) -> void:
 		push_error(description)
 
 func _run() -> void:
+	_check(SkinCompatibility.plausible_pose_bounds(AABB(Vector3(-0.3, 0.0, -0.25), Vector3(0.6, 1.8, 0.5))), "normal frozen pose bounds")
+	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3.ZERO, Vector3(0.01, 0.01, 0.01))), "collapsed frozen pose rejected")
+	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3(100, 0, 0), Vector3(0.6, 1.8, 0.5))), "displaced frozen pose rejected")
+	_check(not SkinCompatibility.plausible_pose_bounds(AABB(Vector3.ZERO, Vector3(60, 180, 50))), "oversized frozen pose rejected")
 	var skeleton := Skeleton3D.new()
 	skeleton.add_bone("root")
 	var skin := Skin.new()
@@ -134,6 +138,8 @@ func _run() -> void:
 		preview._sync()
 		_check(preview.articulated_mounts[member.name].visible and not preview.rigs[member.name].visible, "invalid skin keeps operator visible")
 		report["usable"] = usable
+	preview._set_snapshot(true)
+	_check(not preview.snapshot_enabled and preview.snapshots.is_empty(), "headless test does not trigger GPU readback")
 	preview._set_skeletal(false)
 	preview.set_full_screen(true)
 	_check(preview.full_overlay.visible and not preview.inset_image.visible, "full view active without inset")
