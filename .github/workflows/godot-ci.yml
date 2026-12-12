@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
 permissions:
-  contents: read
+  contents: write
   actions: read
 concurrency:
   group: godot-ci-${{ github.ref }}
@@ -222,14 +222,6 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --print-certs "$apk" | tee ci-logs/apk-signature.txt
           printf 'commit=%s\nrun=%s\ngodot=4.7.2\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/shadow-entry-build/build-info.txt"
           (cd "$RUNNER_TEMP/shadow-entry-build" && sha256sum "ShadowEntry-$short_sha.apk" > SHA256SUMS.txt)
-      - name: Upload Android APK
-        if: steps.mode.outputs.build_apk == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ShadowEntry-Android-${{ github.sha }}
-          path: ${{ runner.temp }}/shadow-entry-build/
-          if-no-files-found: error
-          retention-days: 14
       - name: Select PR pack validation
         id: pack_policy
         if: github.event_name == 'pull_request'
@@ -261,14 +253,30 @@ jobs:
           # a pack too large for the bounded 256 MiB bootstrap downloader.
           python3 -c 'import pathlib,re,sys; source=pathlib.Path("scripts/update/developer_updates.gd").read_text(); match=re.search(r"^const LIMIT := (\d+) \* 1024 \* 1024",source,re.M); assert match, "Updater size cap missing"; cap=int(match.group(1))*1024*1024; size=pathlib.Path(sys.argv[1]).stat().st_size; print(f"OTA PCK {size} bytes; bootstrap cap {cap} bytes"); assert 0<size<=cap-6*1024*1024, "OTA pack exceeds publication budget; optimize assets or revise signed APK bootstrap"' "$ota/update.pck" | tee ci-logs/ota-size.txt
           python3 -c 'import hashlib,json,os,pathlib,sys; p=pathlib.Path(sys.argv[1]); print(json.dumps(dict(abi=1,engine="4.7.2",run=int(os.environ["GITHUB_RUN_NUMBER"]),commit=os.environ["GITHUB_SHA"],sha256=hashlib.file_digest(p.open("rb"),"sha256").hexdigest())))' "$ota/update.pck" > "$ota/manifest.json"
-      - name: Upload private OTA artifact
+      - name: Publish verified private development release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ShadowEntry-OTA-v1
-          path: ${{ runner.temp }}/shadow-entry-ota/
-          if-no-files-found: error
-          retention-days: 14
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_APK: ${{ steps.mode.outputs.build_apk }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          ota="$RUNNER_TEMP/shadow-entry-ota"
+          bundle="$RUNNER_TEMP/ShadowEntry-OTA-v1.zip"
+          (cd "$ota" && zip -q -0 "$bundle" manifest.json update.pck)
+          test -s "$bundle"
+          test "$(stat -c%s "$bundle")" -le $((256 * 1024 * 1024))
+          files=("$bundle")
+          if [ "$BUILD_APK" = true ]; then
+            build="$RUNNER_TEMP/shadow-entry-build"
+            files+=("$build/ShadowEntry-${GITHUB_SHA:0:7}.apk" "$build/SHA256SUMS.txt" "$build/build-info.txt")
+          fi
+          tag="dev-v1-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_SHA"
+          # A unique tag per attempt avoids overwriting any working release.
+          # gh creates a draft, uploads all assets, then publishes.
+          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --prerelease --latest=false --title "Shadow Entry DEV #$GITHUB_RUN_NUMBER" --notes "Verified main build $GITHUB_SHA; workflow $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT. Private development channel."
+          printf '### Private release\n[%s](https://github.com/%s/releases/tag/%s)\n' "$tag" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
       # Console logs remain available even when artifact storage is exhausted.
       # Diagnostic archives are optional; APK and OTA publication above remain mandatory.
       - name: Upload optional diagnostic logs
