@@ -240,6 +240,24 @@ func _run() -> void:
 	if ResourceLoader.exists("res://assets/characters/licensed/soldier.glb"):
 		_check(preview.rigs.size() == game.operator_roster.size(), "licensed rigs attached for visible operators")
 	preview._set_skeletal(false)
+	# F5.1: a shared transparent contact receiver replaces opaque green discs.
+	var contact_api = preload("res://scripts/rendering/operator_contact_shadow.gd")
+	var receiver_specs: Array = [{"bounds": Rect2(0, 0, 200, 200), "height": -0.08}, {"bounds": Rect2(20, 20, 40, 40), "height": 0.01}]
+	_check(is_equal_approx(contact_api.receiver_height(Vector2(30, 30), receiver_specs), 0.01 + contact_api.RECEIVER_OFFSET), "F5.1 highest overlapping floor receives contact shadow")
+	_check(is_equal_approx(contact_api.receiver_height(Vector2(100, 100), receiver_specs), -0.08 + contact_api.RECEIVER_OFFSET), "F5.1 outdoor surface receives contact shadow")
+	_check(is_equal_approx(contact_api.receiver_height(Vector2(-100, -100), receiver_specs), contact_api.RECEIVER_OFFSET), "F5.1 missing floor uses safe height")
+	_check(preview.actor_shadows.size() == preview.actors.size(), "F5.1 each actor has one contact receiver")
+	var shared_shadow_mesh: Mesh = null
+	var shared_shadow_material: Material = null
+	for id in preview.actor_shadows:
+		var shadow: MeshInstance3D = preview.actor_shadows[id]
+		_check(shadow.get_parent() == preview.actors[id] and shadow.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "F5.1 shadow follows actor without casting shadows")
+		_check(shadow.mesh is PlaneMesh and shadow.material_override is ShaderMaterial, "F5.1 soft analytic shadow uses a plane and shared shader")
+		if shared_shadow_mesh == null:
+			shared_shadow_mesh = shadow.mesh
+			shared_shadow_material = shadow.material_override
+		else:
+			_check(shadow.mesh == shared_shadow_mesh and shadow.material_override == shared_shadow_material, "F5.1 contact shadow resources shared across actors")
 	_check(preview.articulated_mounts[member.name].visible, "articulated fallback visible")
 	_check(preview.render_status.text == "Model: art %d | skin 0 | CPU 0" % preview.actors.size(), "F2 renderer identification reports actual articulated fallback")
 	if preview.rigs.has(member.name):
