@@ -334,13 +334,20 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 		state = {"mode": mode, "time": 0.0, "duration": 0.0}
 	elif previous_mode != mode:
 		state = {"mode": mode, "time": 0.0, "duration": Locomotion.transition_seconds(previous_mode, mode), "from": LicensedCharacter.capture_pose(skeleton)}
+	# The stationary pivot follows angular simulation progress, not a
+	# synthetic translation or elapsed animation clock.
+	var pivot := Vector3.ZERO
+	if mode == "idle":
+		pivot = Vector3(gait.pivot_phase, gait.pivot_blend * (1.0 - gait.blend), gait.pivot_sign)
+	var previous_pivot: Vector3 = state.get("pivot", Vector3.ZERO)
+	state["pivot"] = pivot
 	var duration: float = state["duration"]
 	var elapsed: float = minf(duration, float(state["time"]) + maxf(0.0, delta))
 	state["distance_m"] = distance
 	state["stride_fraction"] = stride_fraction
 	# Do not evaluate the imported animation again for identical completed
 	# samples. This also avoids redundant work on UI-only synchronization.
-	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction):
+	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction) and previous_pivot.is_equal_approx(pivot):
 		pose_transitions[id] = state
 		return
 	LicensedCharacter.sample(rig, mode, fraction)
@@ -353,7 +360,7 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 		state.erase("from")
 	var contacts: Dictionary = state.get("contacts", {})
 	var contact_clip: Dictionary = calibration.get(mode, {})
-	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"))
+	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"), pivot)
 	state["contacts"] = contacts
 	pose_transitions[id] = state
 
