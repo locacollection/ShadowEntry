@@ -38,6 +38,8 @@ var snapshots: Dictionary = {}
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 const FullOverlay = preload("res://scripts/rendering/full_3d_overlay.gd")
 var skeletal_enabled := false
+var primary_gameplay := false
+var rig_toggle: CheckButton
 var full_screen := false
 var full_toggle: CheckButton
 var inset_image: TextureRect
@@ -73,7 +75,7 @@ func setup(game) -> void:
 	caption.clip_text = true
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(caption)
-	var rig_toggle := CheckButton.new()
+	rig_toggle = CheckButton.new()
 	rig_toggle.text = "Skeletal model (test)"
 	rig_toggle.button_pressed = false
 	rig_toggle.toggled.connect(_set_skeletal)
@@ -134,6 +136,11 @@ func setup(game) -> void:
 	set_process(false)
 
 func set_open(enabled: bool) -> void:
+	if primary_gameplay:
+		visible = enabled
+		if enabled:
+			_schedule_fit()
+		return
 	if enabled:
 		show()
 		_schedule_fit()
@@ -150,19 +157,49 @@ func set_open(enabled: bool) -> void:
 		set_process(false)
 
 func set_full_screen(enabled: bool) -> void:
+	if primary_gameplay:
+		enabled = true
 	full_screen = enabled
 	full_toggle.set_pressed_no_signal(enabled)
 	inset_image.visible = not enabled
-	full_overlay.visible = enabled and visible
-	_set_legacy_suspended(enabled and visible)
+	full_overlay.visible = enabled and renderer_active()
+	_set_legacy_suspended(enabled and renderer_active())
 	if not enabled:
 		target.size = PREVIEW_SIZE
 	_schedule_fit()
 	_sync()
 
+func set_primary_gameplay(enabled: bool) -> void:
+	if primary_gameplay == enabled:
+		return
+	primary_gameplay = enabled
+	full_toggle.disabled = enabled
+	if enabled:
+		# Keep the diagnostic panel independent from the gameplay viewport.
+		_set_snapshot(false)
+		_set_opaque_diagnostic(false)
+		skeletal_enabled = true
+		rig_toggle.set_pressed_no_signal(true)
+		full_screen = true
+		full_toggle.set_pressed_no_signal(true)
+		inset_image.hide()
+		hide()
+		_sync()
+		_set_legacy_suspended(true)
+		full_overlay.show()
+		target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		set_process(true)
+	else:
+		set_open(false)
+
+
+func renderer_active() -> bool:
+	return primary_gameplay or visible
+
+
 func _set_depth_camera(enabled: bool) -> void:
 	depth_camera = enabled
-	if full_screen and visible:
+	if full_screen and renderer_active():
 		_sync()
 
 
