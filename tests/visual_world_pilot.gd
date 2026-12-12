@@ -284,8 +284,20 @@ func _run() -> void:
 					police_count += 1
 					var expected: Color = Licensed.POLICE_PALETTE[key]
 					_check(adapted.albedo_color.is_equal_approx(expected) and adapted != authored and is_zero_approx(adapted.metallic), "F4.1 police surface uses independent matte palette: " + key)
-					if key in Licensed.FABRIC_SURFACES and bool(mesh_part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TANGENT) and bool(mesh_part.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TEX_UV):
-						_check(adapted.normal_enabled and adapted.normal_texture != null, "F4.1 compatible fabric receives licensed weave normal")
+					if key in Licensed.FABRIC_SURFACES:
+						var format: int = mesh_part.mesh.surface_get_format(surface)
+						_check(bool(format & Mesh.ARRAY_FORMAT_TEX_UV), "F4.3 imported fabric has UVs")
+						var textile: Dictionary = Licensed.textile_maps(key)
+						_check(textile.size() == 3, "F4.3 verified photographic texture set available: " + key)
+						if textile.size() == 3:
+							_check(adapted.albedo_texture == textile["diff"] and adapted.roughness_texture == textile["rough"], "F4.3 diffuse and roughness maps applied: " + key)
+							if bool(format & Mesh.ARRAY_FORMAT_TANGENT):
+								_check(adapted.normal_enabled and adapted.normal_texture == textile["nor_gl"], "F4.3 compatible fabric receives scanned normals")
+							else:
+								_check(not adapted.normal_enabled, "F4.3 no tangent-space normal without tangents")
+							_check(textile["diff"].get_width() == 1024 and textile["nor_gl"].get_width() == 1024, "F4.3 uses 1K photographic textile maps")
+							_check(Licensed.textile_maps(key)["diff"] == textile["diff"], "F4.3 maps shared across character materials")
+							_check(adapted.texture_repeat and adapted.uv1_scale.x > 1.0, "F4.3 textile repeats in existing garment UVs")
 				else:
 					_check(adapted.albedo_color.is_equal_approx(authored.albedo_color), "F4.1 non-garment color preserved: " + key)
 		_check(police_count == Licensed.POLICE_PALETTE.size(), "F4.1 named material coverage")
@@ -300,7 +312,12 @@ func _run() -> void:
 					# Rendering material scalars are stored at single precision.
 					# Allow rounding, not substantive material-policy violations.
 					_check(matte.roughness >= 0.82 - MATERIAL_EPSILON and matte.metallic <= 0.12 + MATERIAL_EPSILON and matte.metallic_specular <= 0.25 + MATERIAL_EPSILON, "matte operator surface %d: roughness=%.9f metallic=%.9f specular=%.9f" % [surface, matte.roughness, matte.metallic, matte.metallic_specular])
-					_check(part.get_surface_override_material(surface) == matte and matte.metallic_texture == null and matte.roughness_texture == null, "matte material override and scalar policy applied")
+					var source_material: Material = part.mesh.surface_get_material(surface)
+					var fabric_key: String = source_material.resource_name.to_lower() if source_material != null else ""
+					var expected_roughness: Texture2D = null
+					if fabric_key in Licensed.FABRIC_SURFACES and matte.albedo_texture != null:
+						expected_roughness = Licensed.textile_maps(fabric_key).get("rough")
+					_check(part.get_surface_override_material(surface) == matte and matte.metallic_texture == null and matte.roughness_texture == expected_roughness, "matte material override and photographic roughness policy applied")
 		_check(matte_count > 0, "matte character material coverage")
 		print("MATTE_SURFACE_VALIDATION count=", matte_count)
 		var rest_report := SkinCompatibility.pose_snapshot(imported, proxy, true)

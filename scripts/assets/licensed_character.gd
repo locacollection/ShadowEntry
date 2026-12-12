@@ -21,6 +21,14 @@ const POLICE_PALETTE := {
 	"soldier_boots": Color("#20262e"),
 }
 const FABRIC_SURFACES := ["soldier_clothes", "soldier_fabric"]
+# Reuse the CC0 photographic 1K maps already downloaded and hashed by CI.
+# No new downloads, generated patterns or additional texture files.
+const TEXTILE_ROOT := "res://assets/environment/realistic/terrain/"
+const FABRIC_MAPS := {
+	"soldier_clothes": {"prefix": "furniture_cotton", "repeat": 5.0, "normal": 0.25},
+	"soldier_fabric": {"prefix": "furniture_linen", "repeat": 4.0, "normal": 0.32},
+}
+static var textile_cache: Dictionary = {}
 static var stride_cache: Dictionary = {}
 
 static func animation_player(model: Node3D) -> AnimationPlayer:
@@ -121,20 +129,58 @@ static func apply_matte_materials(model: Node3D) -> void:
 
 # A distinct per-instance material, with the imported mesh and original
 # material resources unchanged. Unknown names and skin retain their color.
-static func police_material(source: StandardMaterial3D, source_name: String, has_tangents: bool) -> StandardMaterial3D:
+# Load all channels as a set, then reuse the exact same texture resources
+# on every actor. If a local developer lacks the optional downloaded
+# maps, retain the previous cotton normal instead.
+static func textile_maps(key: String) -> Dictionary:
+	if textile_cache.has(key):
+		return textile_cache[key]
+	if not FABRIC_MAPS.has(key):
+		return {}
+	var profile: Dictionary = FABRIC_MAPS[key]
+	var result: Dictionary = {}
+	for channel in ["diff", "nor_gl", "rough"]:
+		var path: String = TEXTILE_ROOT + String(profile["prefix"]) + "_" + String(channel) + ".jpg"
+		if not ResourceLoader.exists(path, "Texture2D"):
+			return {}
+		var texture := load(path) as Texture2D
+		if texture == null:
+			return {}
+		result[channel] = MaterialCache.mipmapped(texture, channel == "nor_gl")
+	textile_cache[key] = result
+	return result
+
+
+static func police_material(source: StandardMaterial3D, source_name: String, has_tangents: bool, has_uv: bool = true) -> StandardMaterial3D:
 	var material := source.duplicate() as StandardMaterial3D
 	var key := source_name.to_lower()
 	if POLICE_PALETTE.has(key):
 		material.albedo_color = POLICE_PALETTE[key]
 		material.metallic = 0.0
-	if key in FABRIC_SURFACES and has_tangents and material.normal_texture == null:
-		material.normal_enabled = true
-		material.normal_texture = MaterialCache.mipmapped(CLOTH_NORMAL, true)
-		material.normal_scale = 0.28
-		# UV scaling is safe for the pinned untextured fabric only. Never
-		# replace or rescale any future artist-authored albedo map.
-		if material.albedo_texture == null:
-			material.uv1_scale = Vector3(5.0, 5.0, 1.0)
+	if key in FABRIC_SURFACES and has_uv:
+		# Color and roughness work without tangents; normal mapping does not.
+		# Preserve any future artist-authored texture set and UV scale.
+		if material.albedo_texture == null and material.normal_texture == null and material.roughness_texture == null:
+			var maps := textile_maps(key)
+			if not maps.is_empty():
+				var profile: Dictionary = FABRIC_MAPS[key]
+				material.albedo_texture = maps["diff"]
+				material.roughness_texture = maps["rough"]
+				material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+				material.roughness = 0.96
+				var repeats: float = profile["repeat"]
+				material.uv1_scale = Vector3(repeats, repeats, 1.0)
+				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				material.texture_repeat = true
+				if has_tangents:
+					material.normal_enabled = true
+					material.normal_texture = maps["nor_gl"]
+					material.normal_scale = float(profile["normal"])
+			elif has_tangents:
+				material.normal_enabled = true
+				material.normal_texture = MaterialCache.mipmapped(CLOTH_NORMAL, true)
+				material.normal_scale = 0.28
+				material.uv1_scale = Vector3(5.0, 5.0, 1.0)
 	return material
 
 
@@ -151,8 +197,9 @@ static func apply_police_materials(model: Node3D) -> int:
 			if source == null or authored == null or not POLICE_PALETTE.has(authored.resource_name.to_lower()):
 				continue
 			var format := mesh.surface_get_format(surface)
-			var supports_normal := bool(format & Mesh.ARRAY_FORMAT_TANGENT) and bool(format & Mesh.ARRAY_FORMAT_TEX_UV)
-			part.set_surface_override_material(surface, police_material(source, authored.resource_name, supports_normal))
+			var has_uv := bool(format & Mesh.ARRAY_FORMAT_TEX_UV)
+			var supports_normal := bool(format & Mesh.ARRAY_FORMAT_TANGENT) and has_uv
+			part.set_surface_override_material(surface, police_material(source, authored.resource_name, supports_normal, has_uv))
 			changed += 1
 	return changed
 
