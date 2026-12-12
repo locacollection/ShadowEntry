@@ -1520,6 +1520,30 @@ func _run() -> void:
 			if giver.yield_phase == 0:
 				break
 		_check(giver.yield_phase == 0 and passer.yield_phase == 0, "P2.1d cancelled partner releases local passing state")
+	# A participant that cannot finish its sidestep must not hold the
+	# other in the private passing state forever.
+	passer.global_position = Vector2(52, 0)
+	giver.global_position = Vector2(100, 0)
+	passer.assign_route(passing_path)
+	giver.assign_route([])
+	var timeout_accepted := giver._request_peer_yield(passer, Vector2.RIGHT)
+	_check(timeout_accepted, "P2.1d stalled sidestep fixture starts paired passing")
+	if timeout_accepted:
+		giver.set_physics_process(false)
+		passer.cooperative_passing = false
+		for tick in range(240):
+			await physics_frame
+			if passer.yield_phase == 0:
+				break
+		_check(passer.yield_phase == 0 and passer.route_executing and passer.active_route == passing_path, "P2.1d timed-out maneuver releases requester without deleting route")
+		passer.assign_route([])
+		giver.set_physics_process(true)
+		for tick in range(180):
+			await physics_frame
+			if giver.yield_phase == 0:
+				break
+		_check(giver.yield_phase == 0, "P2.1d timed-out partner can return to ordinary simulation")
+	passer.cooperative_passing = true
 	# A 60-unit corridor fits one 40-unit body, but cannot fit two.
 	passer.global_position = Vector2(0, 0)
 	giver.global_position = Vector2(100, 0)
