@@ -75,6 +75,11 @@ static func sample(model: Node3D, mode: String, fraction: float) -> void:
 		player.play(clip)
 	var animation := player.get_animation(clip)
 	player.seek(fposmod(fraction,1.0) * animation.length,true)
+	# The game samples clips manually instead of letting the AnimationPlayer
+	# clock run. Resolve bone transforms before subsequent pose queries.
+	var rig := skeleton(model)
+	if is_instance_valid(rig):
+		rig.force_update_all_bone_transforms()
 
 # Preserve the licensed texture maps, but reduce the polished-plastic
 # appearance in the shared scene. Never mutate the imported resource.
@@ -114,3 +119,4 @@ static func blend_pose(rig: Skeleton3D, previous: Array[Transform3D], amount: fl
 	for index in range(rig.get_bone_count()):
 		var destination := rig.get_bone_pose(index)
 		rig.set_bone_pose(index, previous[index].interpolate_with(destination, clampf(amount, 0.0, 1.0)))
+	rig.force_update_all_bone_transforms()

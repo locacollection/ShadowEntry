@@ -49,11 +49,22 @@ func _run() -> void:
 	var skin := Skin.new()
 	skin.add_named_bind("root", Transform3D.IDENTITY)
 	_check(SkinCompatibility.validate_skin(skeleton, skin), "named skin resolves")
+	skeleton.add_bone("second")
+	var reordered := Skin.new()
+	var inverse_pose := Transform3D(Basis.IDENTITY, Vector3(0, -0.5, 0))
+	reordered.add_named_bind("second", inverse_pose)
+	reordered.add_named_bind("root", Transform3D.IDENTITY)
+	var explicit := SkinCompatibility.indexed_skin(skeleton, reordered)
+	_check(explicit != null and explicit != reordered and explicit.get_bind_count() == 2, "F2 explicit skin is instance local")
+	if explicit != null:
+		_check(explicit.get_bind_bone(0) == 1 and explicit.get_bind_bone(1) == 0 and explicit.get_bind_pose(0).is_equal_approx(inverse_pose), "F2 preserves bind slot order and inverse bind pose")
+		_check(explicit.get_bind_name(0).is_empty() and reordered.get_bind_name(0) == &"second", "F2 leaves imported named skin unchanged")
 	var indexed := Skin.new()
 	indexed.add_bind(0, Transform3D.IDENTITY)
 	_check(SkinCompatibility.validate_skin(skeleton, indexed), "indexed skin resolves")
 	skin.add_named_bind("missing", Transform3D.IDENTITY)
 	_check(not SkinCompatibility.validate_skin(skeleton, skin), "invalid bind rejected")
+	_check(SkinCompatibility.indexed_skin(skeleton, skin) == null, "F2 invalid skin cannot be normalized")
 	var start_pose := Licensed.capture_pose(skeleton)
 	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
 	Licensed.blend_pose(skeleton, start_pose, 0.5)
@@ -153,6 +164,7 @@ func _run() -> void:
 	if preview.rigs.has(member.name):
 		var report: Dictionary = preview.skin_reports[member.name]
 		var usable: bool = report["usable"]
+		_check(int(report["indexed"]) > 0 and report["indexed"] == report["valid"], "F2 imported model uses explicit indexed bindings")
 		# Test the actual imported geometry, not just the existence of bindings.
 		var imported: Node3D = preview.rigs[member.name]
 		var matte_count := 0

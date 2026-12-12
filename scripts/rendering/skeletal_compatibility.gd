@@ -15,8 +15,20 @@ static func validate_skin(skeleton: Skeleton3D, skin: Skin) -> bool:
 			return false
 	return true
 
+# Create an instance-local skin with explicit skeleton indices. Preserve
+# the original bind slot order and inverse bind transforms: mesh joint
+# indices refer to these slots, not directly to the skeleton bone order.
+static func indexed_skin(skeleton: Skeleton3D, source: Skin) -> Skin:
+	if not validate_skin(skeleton, source):
+		return null
+	var result := Skin.new()
+	for index in range(source.get_bind_count()):
+		result.add_bind(resolve_bind(skeleton, source, index), source.get_bind_pose(index))
+	return result
+
+
 static func prepare(root: Node3D) -> Dictionary:
-	var report := {"meshes": 0, "skinned": 0, "valid": 0, "rebound": 0, "invalid": 0, "surfaces": 0}
+	var report := {"meshes": 0, "skinned": 0, "valid": 0, "rebound": 0, "indexed": 0, "invalid": 0, "surfaces": 0}
 	var skeletons := root.find_children("*", "Skeleton3D", true, false)
 	for child in root.find_children("*", "MeshInstance3D", true, false):
 		var part := child as MeshInstance3D
@@ -48,6 +60,15 @@ static func prepare(root: Node3D) -> Dictionary:
 		if not validate_skin(skeleton, skin):
 			report["invalid"] += 1
 			continue
+		var normalized := indexed_skin(skeleton, skin)
+		if normalized == null:
+			report["invalid"] += 1
+			continue
+		# Assign an explicit relative skeleton path before registering the
+		# new skin. Keep imported resources immutable for other renderers.
+		part.skeleton = part.get_path_to(skeleton)
+		part.skin = normalized
+		report["indexed"] += 1
 		report["valid"] += 1
 		# Account for animated limbs extending outside the imported bind-pose box.
 		var bounds := part.get_aabb()
