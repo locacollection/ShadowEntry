@@ -1729,6 +1729,18 @@ func _run() -> void:
 			var mesh_bounds: AABB = fitted_mesh.get_aabb()
 			_check(is_equal_approx(mesh_bounds.size.y, 1.0) and mesh_bounds.size.x <= 1.10 and mesh_bounds.size.z <= 1.10, "G5.8 fitted mesh retains original normalized height and footprint")
 			_check(mesh_library.mesh_for(part_name) == fitted_mesh, "G5.8 operators reuse immutable mesh resources")
+	# P2F: equipment replaces spherical/box placeholders without expanding
+	# the authored part dimensions or allocating one mesh per operator.
+	for equipment_name in mesh_library.EQUIPMENT:
+		var equipment_mesh: ArrayMesh = mesh_library.mesh_for(equipment_name)
+		_check(is_instance_valid(equipment_mesh) and equipment_mesh.get_surface_count() == 1, "P2F fitted equipment resource exists: " + equipment_name)
+		if is_instance_valid(equipment_mesh):
+			var equipment_bounds: AABB = equipment_mesh.get_aabb()
+			var equipment_arrays: Array = equipment_mesh.surface_get_arrays(0)
+			var equipment_vertices: int = equipment_arrays[Mesh.ARRAY_VERTEX].size()
+			_check(is_equal_approx(equipment_bounds.size.y, 1.0) and equipment_bounds.size.x <= 1.001 and equipment_bounds.size.z <= 1.001, "P2F equipment remains inside original authored dimensions")
+			_check(equipment_vertices > 100 and equipment_arrays[Mesh.ARRAY_NORMAL].size() == equipment_vertices and equipment_arrays[Mesh.ARRAY_TANGENT].size() == equipment_vertices * 4, "P2F equipment has complete shading geometry")
+			_check(equipment_arrays[Mesh.ARRAY_INDEX].size() <= 576 and mesh_library.mesh_for(equipment_name) == equipment_mesh, "P2F shared equipment mesh remains within triangle budget")
 	# G5.7: visual two-segment gait preserves bone lengths and hip anchor.
 	var gait_hip := Vector3(0.0, rig_api.HIP_HEIGHT, 0.0)
 	for gait_target in [Vector3(0.0, 0.11, 0.0), Vector3(0.12, 0.16, 0.0), Vector3(-0.12, 0.11, 0.0), Vector3(0.0, 0.14, 0.12), Vector3(0.0, -1.0, 0.0)]:

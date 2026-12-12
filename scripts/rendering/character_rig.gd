@@ -119,9 +119,13 @@ func _material(color: Color) -> ShaderMaterial:
 		m.set_shader_parameter("cloth_weave", MaterialCache.mipmapped(CLOTH_NORMAL, true))
 		var woven := color == Color("#343e49") or color == Color("#242d34") or color == Color("#454b49")
 		m.set_shader_parameter("weave_strength", 0.18 if woven else 0.0)
-		var hard_shell := color == Color("#545c58") or color == Color("#35404a") or color == Color("#657078")
-		m.set_shader_parameter("surface_roughness", 0.48 if hard_shell else 0.88)
-		m.set_shader_parameter("surface_metallic", 0.08 if hard_shell else 0.02)
+		# Coated helmet, polymer protection and rubber are dielectrics.
+		# Keep the fabric matte instead of giving the uniform a metal sheen.
+		var hard_shell := color == Color("#545c58") or color == Color("#35404a")
+		var rubber := color == Color("#202a31") or color == Color("#151c22")
+		var roughness := 0.63 if hard_shell else (0.76 if rubber else 0.88)
+		m.set_shader_parameter("surface_roughness", roughness)
+		m.set_shader_parameter("surface_metallic", 0.0)
 		materials[color] = m
 	return materials[color]
 
