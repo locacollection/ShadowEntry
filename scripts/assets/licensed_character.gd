@@ -158,6 +158,8 @@ static func calibrate_strides(model: Node3D) -> Dictionary:
 		var min_r := INF
 		var max_r := -INF
 		var width := 0.0
+		var min_left_y := INF
+		var min_right_y := INF
 		for i in range(CALIBRATION_SAMPLES):
 			sample(model, mode, float(i) / float(CALIBRATION_SAMPLES))
 			var l := (to_model * rig.get_bone_global_pose(left).origin) * scale_factor
@@ -167,8 +169,10 @@ static func calibrate_strides(model: Node3D) -> Dictionary:
 			min_r = minf(min_r, r.dot(axis))
 			max_r = maxf(max_r, r.dot(axis))
 			width = maxf(width, absf((l - r).dot(lateral)))
+			min_left_y = minf(min_left_y, l.y)
+			min_right_y = minf(min_right_y, r.y)
 		var cycle := Locomotion.estimate_cycle(max_l - min_l, max_r - min_r)
-		stride_cache[mode] = {"cycle": cycle, "max_lateral_span": width, "left_span": max_l - min_l, "right_span": max_r - min_r}
+		stride_cache[mode] = {"cycle": cycle, "max_lateral_span": width, "left_span": max_l - min_l, "right_span": max_r - min_r, "left_min_y": min_left_y, "right_min_y": min_right_y}
 	sample(model, "idle", 0.0)
 	print("F3_STRIDE_CALIBRATION ", stride_cache)
 	return stride_cache

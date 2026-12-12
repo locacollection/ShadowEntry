@@ -81,6 +81,25 @@ func _run() -> void:
 	_check(is_equal_approx(locomotion.advance_fraction(0.9, 0.2, 0.8), 0.15), "F3.2 calibrated phase wraps continuously")
 	_check(is_equal_approx(locomotion.advance_fraction(0.2, 0.0, 1.2), 0.2), "F3.2 change of stride rate alone does not jump phase")
 	_check(is_equal_approx(locomotion.advance_fraction(0.2, -0.5, 1.2), 0.2), "F3.2 distance reset does not reverse phase")
+	var placement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
+	var hip_point := Vector3(0, 0.8, 0)
+	var knee_point := Vector3(0.15, 0.4, 0)
+	var foot_point := Vector3.ZERO
+	var leg_result: Dictionary = placement.solve(hip_point, knee_point, foot_point, Vector3(0.04, 0.04, 0.04))
+	_check(not leg_result.is_empty(), "F3.3 two-bone solve accepts reachable ankle")
+	if not leg_result.is_empty():
+		var solved_knee: Vector3 = leg_result["knee"]
+		var solved_foot: Vector3 = leg_result["foot"]
+		_check(is_equal_approx(hip_point.distance_to(solved_knee), hip_point.distance_to(knee_point)) and is_equal_approx(solved_knee.distance_to(solved_foot), knee_point.distance_to(foot_point)), "F3.3 maintains both segment lengths")
+		_check(solved_foot.is_equal_approx(Vector3(0.04, 0.04, 0.04)), "F3.3 reachable ankle meets target")
+	_check(is_zero_approx(placement.stance_shift(0.30)) and is_equal_approx(placement.stance_shift(0.42), 0.03) and is_equal_approx(placement.stance_shift(0.90), 0.06), "F3.3 lateral correction bounded")
+	var contacts: Dictionary = {}
+	_check(placement.contact_target(contacts, "left", Vector3.ZERO, 0.01) == Vector3.ZERO and contacts.has("left"), "F3.3 low ankle enters contact")
+	_check(placement.contact_target(contacts, "left", Vector3(0.05, 0, 0), 0.01).is_zero_approx(), "F3.3 planted ankle compensates small world displacement")
+	_check(placement.contact_target(contacts, "left", Vector3(0.15, 0, 0), 0.01).is_equal_approx(Vector3(0.05, 0, 0)), "F3.3 contact correction capped")
+	_check(placement.contact_target(contacts, "left", Vector3(0.2, 0, 0), 0.01) == Vector3(0.2, 0, 0) and contacts.is_empty(), "F3.3 large displacement releases contact")
+	placement.contact_target(contacts, "left", Vector3.ZERO, 0.01)
+	_check(placement.contact_target(contacts, "left", Vector3(0.03, 0.1, 0), 0.1) == Vector3(0.03, 0.1, 0) and contacts.is_empty(), "F3.3 lifted foot releases contact")
 	var start_pose := Licensed.capture_pose(skeleton)
 	skeleton.set_bone_pose_position(0, Vector3(2, 0, 0))
 	Licensed.blend_pose(skeleton, start_pose, 0.5)
@@ -220,6 +239,20 @@ func _run() -> void:
 			var stride_entry: Dictionary = stride_report[clip_mode]
 			var cycle: float = stride_entry["cycle"]
 			_check(is_finite(cycle) and cycle >= 0.4 and cycle <= 1.8 and is_finite(float(stride_entry["max_lateral_span"])), "F3.2 measured clip calibration is finite and bounded")
+		var actual_rig: Skeleton3D = Licensed.skeleton(imported)
+		Licensed.sample(imported, "walk", 0.35)
+		var before_correction := Licensed.capture_pose(actual_rig)
+		var world_before := imported.global_transform
+		var contact_state: Dictionary = {}
+		placement.apply(actual_rig, imported, Licensed.foot_bone(actual_rig, "left"), Licensed.foot_bone(actual_rig, "right"), "walk", stride_report.get("walk", {}), contact_state, true)
+		var after_correction := Licensed.capture_pose(actual_rig)
+		for bone in range(before_correction.size()):
+			_check(before_correction[bone].origin.is_equal_approx(after_correction[bone].origin) and before_correction[bone].basis.get_scale().is_equal_approx(after_correction[bone].basis.get_scale()), "F3.3 actual rig preserves local bone translation and scale")
+		_check(imported.global_transform.is_equal_approx(world_before), "F3.3 correction leaves character root transform unchanged")
+		var corrected_report := SkinCompatibility.pose_snapshot(imported, proxy)
+		_check(bool(corrected_report["usable"]), "F3.3 corrected imported pose remains human-sized")
+		if is_instance_valid(corrected_report["mount"]):
+			corrected_report["mount"].free()
 		var licensed = preload("res://scripts/assets/licensed_character.gd")
 		for mode in ["idle", "walk", "walk_b", "strafe_l", "strafe_r"]:
 			licensed.sample(imported, mode, 0.35)

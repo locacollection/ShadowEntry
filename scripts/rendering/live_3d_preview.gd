@@ -10,6 +10,7 @@ var skin_reports: Dictionary = {}
 var rig_skeletons: Dictionary = {}
 var pose_transitions: Dictionary = {}
 const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
+const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
 const PLAYABLE_FOV := 28.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
@@ -286,6 +287,10 @@ func _actor_proxy(id: StringName) -> Node3D:
 		rigs[id] = rig
 		LicensedCharacter.apply_matte_materials(rig)
 		rig_skeletons[id] = LicensedCharacter.skeleton(rig)
+		var skeleton: Skeleton3D = rig_skeletons[id]
+		if is_instance_valid(skeleton):
+			rig.set_meta("left_foot", LicensedCharacter.foot_bone(skeleton, "left"))
+			rig.set_meta("right_foot", LicensedCharacter.foot_bone(skeleton, "right"))
 		var report := SkinCompatibility.prepare(rig)
 		skin_reports[id] = report
 		SkinCompatibility.set_opaque(rig, opaque_diagnostic)
@@ -346,6 +351,10 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float) -> void:
 		LicensedCharacter.blend_pose(skeleton, previous, smoothstep(0.0, duration, elapsed))
 	else:
 		state.erase("from")
+	var contacts: Dictionary = state.get("contacts", {})
+	var contact_clip: Dictionary = calibration.get(mode, {})
+	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"))
+	state["contacts"] = contacts
 	pose_transitions[id] = state
 
 
@@ -397,6 +406,8 @@ func _sync(delta: float = 0.0) -> void:
 	for id in actors:
 		var proxy: Node3D = actors[id]
 		proxy.visible = active.has(id)
+		if not proxy.visible:
+			pose_transitions.erase(id)
 	for id in host.map_objects.objects_on_floor(floor_key):
 		var prop: Prop = host.map_objects.get_object(id)
 		if not is_instance_valid(prop):
