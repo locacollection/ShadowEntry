@@ -20,6 +20,7 @@ const FLOOR_TILE: Texture2D = preload("res://assets/environment/licensed/floor_t
 const FLOOR_CONCRETE: Texture2D = preload("res://assets/environment/licensed/concrete_floor.jpg")
 const FLOOR_CARPET: Texture2D = preload("res://assets/environment/licensed/dirty_carpet_diff_1k.jpg")
 const WALL_SECTION_SHADER = preload("res://scripts/rendering/wall_section.gdshader")
+const WallSection = preload("res://scripts/rendering/wall_section_profile.gd")
 const NEAR := 0.1
 const MAX_TARGET := Vector2(1920, 1200)
 const SUPERSAMPLE := 1.25
@@ -308,15 +309,11 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 	_apply_surface_maps(plaster, "interior_plaster", 0.30)
 	# The cut section is a readable original architectural notation, not a
 	# painted concrete surface. Its world-space pattern stays aligned at joins.
-	var cap_material := ShaderMaterial.new()
-	cap_material.shader = WALL_SECTION_SHADER
-	if preview_art:
-		cap_material.set_shader_parameter("section_color", PreviewArt.WALL_TOP)
-		cap_material.set_shader_parameter("mark_color", PreviewArt.WALL_MARK)
+	var cap_material := WallSection.material()
 	var trim := _material(PreviewArt.SKIRT if preview_art else Color("#bcb6a9"), 0.88)
 	var height := height_units / Scale.UNITS_PER_METER
 	# Visual cut surface only; full wall height and ground footprint are unchanged.
-	var cap_thickness := minf(0.025, height * 0.1)
+	var cap_thickness := WallSection.thickness(height)
 	for value in base["strips"]:
 		var bounds: Rect2 = value
 		var center := bounds.get_center() / Scale.UNITS_PER_METER
@@ -401,7 +398,7 @@ func _build_cutaway_rim(parent: Node3D, edges: Array, height: float) -> void:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_color = PreviewArt.WALL_RIM if preview_art else Color("#d8cdb7")
+	material.albedo_color = WallSection.RIM
 	rim.material_override = material
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(rim)
