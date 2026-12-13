@@ -1,5 +1,5 @@
 """Bounded intake of selected CC0 system garment assets. No archive execution."""
-import argparse,hashlib,json,stat,urllib.request,zipfile
+import argparse,hashlib,json,stat,subprocess,zipfile
 from pathlib import Path,PurePosixPath
 URL="https://files2.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip"
 LIMIT=340*1024*1024
@@ -8,25 +8,32 @@ EXT={".obj",".mhclo",".mhmat",".png",".jpg",".jpeg",".mhw",".txt"}
 
 def acquire(archive,output):
     archive=Path(archive); output=Path(output)
+    expected="b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+    def verify(path):
+        if not path.is_file() or path.stat().st_size>LIMIT:
+            raise ValueError("Archive missing or over budget")
+        with path.open("rb") as f:
+            digest=hashlib.file_digest(f,"sha256").hexdigest()
+        if digest!=expected:
+            raise ValueError("System asset pack changed; review and repin before fitting")
+        return digest
     if not archive.exists():
         archive.parent.mkdir(parents=True,exist_ok=True)
         tmp=archive.with_suffix(".partial")
         try:
-            with urllib.request.urlopen(urllib.request.Request(URL,headers={"User-Agent":"ShadowEntryV2 garment review"}),timeout=60) as response,tmp.open("wb") as f:
-                count=0
-                while chunk:=response.read(1024*1024):
-                    count+=len(chunk)
-                    if count>LIMIT: raise ValueError("System pack exceeds budget")
-                    f.write(chunk)
-            tmp.rename(archive)
+            print("GARMENT_DOWNLOAD starting; hard deadline 180 seconds",flush=True)
+            subprocess.run(["curl","--fail","--location","--proto","=https","--proto-redir","=https",
+                "--connect-timeout","15","--max-time","180","--speed-time","30","--speed-limit","1024",
+                "--max-filesize",str(LIMIT),"--progress-bar","--output",str(tmp),URL],
+                check=True,timeout=190)
+            verify(tmp)
+            tmp.replace(archive)
         finally:
             tmp.unlink(missing_ok=True)
-    if archive.stat().st_size>LIMIT: raise ValueError("Archive budget")
-    # Observed identical source pack digest in both independently completed #204 acquisitions.
-    with archive.open("rb") as f:
-        digest=hashlib.file_digest(f,"sha256").hexdigest()
-    if digest!="b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107":
-        raise ValueError("System asset pack changed; review and repin before fitting")
+    else:
+        print("GARMENT_DOWNLOAD using cached archive; verifying SHA-256",flush=True)
+    digest=verify(archive)
+    print("GARMENT_DOWNLOAD verified",archive.stat().st_size,"bytes",flush=True)
     output.mkdir(parents=True,exist_ok=False)
     manifest={"schema":1,"license":"CC0-1.0","source":URL,"source_listing":"https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html","archive_sha256":digest,"status":"candidate","approval":False,"assets":{}}
     with zipfile.ZipFile(archive) as z:
