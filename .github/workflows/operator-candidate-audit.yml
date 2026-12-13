@@ -4,6 +4,7 @@ on:
     paths:
       - tools/audit_free_operator.py
       - tools/package_free_operator.py
+      - tools/optimize_free_operator.mjs
       - .github/workflows/operator-candidate-audit.yml
   workflow_dispatch:
 
@@ -29,6 +30,18 @@ jobs:
           python3 tools/package_free_operator.py --output "$RUNNER_TEMP/swat-candidate" | tee operator-package.txt
           tail -n 1 operator-package.txt >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/swat-candidate/source-license.txt"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Optimize candidate geometry without replacing the rig
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/operator-opt"
+          cp tools/optimize_free_operator.mjs "$RUNNER_TEMP/operator-opt/"
+          cd "$RUNNER_TEMP/operator-opt"
+          npm install --no-audit --no-fund --save-exact @gltf-transform/core@4.1.1 @gltf-transform/extensions@4.1.1 @gltf-transform/functions@4.1.1 meshoptimizer@0.22.0
+          node optimize_free_operator.mjs "$RUNNER_TEMP/swat-candidate/swat_candidate.glb" "$RUNNER_TEMP/swat-candidate" | tee optimization-log.txt
+          tail -n 1 optimization-log.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Retain preview GLB and provenance manifest
         uses: actions/upload-artifact@v4
         continue-on-error: true
