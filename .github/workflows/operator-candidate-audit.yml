@@ -5,6 +5,7 @@ on:
       - tools/audit_free_operator.py
       - tools/package_free_operator.py
       - tools/optimize_free_operator.mjs
+      - tools/validate_swat_candidate.gd
       - .github/workflows/operator-candidate-audit.yml
   workflow_dispatch:
 
@@ -42,6 +43,34 @@ jobs:
           npm install --no-audit --no-fund --save-exact @gltf-transform/core@4.1.1 @gltf-transform/extensions@4.1.1 @gltf-transform/functions@4.1.1 meshoptimizer@0.22.0
           node optimize_free_operator.mjs "$RUNNER_TEMP/swat-candidate/swat_candidate.glb" "$RUNNER_TEMP/swat-candidate" | tee optimization-log.txt
           tail -n 1 optimization-log.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Cache verified Godot archive
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/godot.zip
+          key: godot-linux-4.7.2-cadd3204e728a35d
+      - name: Import and validate both optimized candidate rigs in isolated Godot project
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if ! echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c --status -; then
+            rm -f godot.zip
+            curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          fi
+          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c -
+          unzip -q godot.zip -d godot-bin
+          godot="$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          project="$RUNNER_TEMP/swat-godot-fixture"
+          mkdir -p "$project/scripts/rendering"
+          printf 'config_version=5\n[application]\nconfig/name="SWAT candidate audit"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$project/project.godot"
+          cp "$RUNNER_TEMP/swat-candidate"/mobile-*.glb "$project/"
+          cp "$GITHUB_WORKSPACE/tools/validate_swat_candidate.gd" "$project/"
+          cp "$GITHUB_WORKSPACE/scripts/rendering/"{skeletal_compatibility,cpu_skin_diagnostic}.gd "$project/scripts/rendering/"
+          timeout 180s "$godot" --headless --path "$project" --editor --import > "$RUNNER_TEMP/swat-candidate/godot-import.txt" 2>&1 || { tail -n 100 "$RUNNER_TEMP/swat-candidate/godot-import.txt"; exit 1; }
+          timeout 180s "$godot" --headless --path "$project" --script res://validate_swat_candidate.gd 2>&1 | tee "$RUNNER_TEMP/swat-candidate/godot-validation.txt"
+          grep -F 'SWAT_IMPORT_RESULT failures=0' "$RUNNER_TEMP/swat-candidate/godot-validation.txt"
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$RUNNER_TEMP/swat-candidate/godot-import.txt" "$RUNNER_TEMP/swat-candidate/godot-validation.txt"; then exit 1; fi
+          grep '^SWAT_IMPORT ' "$RUNNER_TEMP/swat-candidate/godot-validation.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain preview GLB and provenance manifest
         uses: actions/upload-artifact@v4
         continue-on-error: true
