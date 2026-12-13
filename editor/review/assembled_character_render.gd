@@ -62,7 +62,10 @@ func _run() -> void:
 		quit(1)
 		return
 	var first := Assembly.build(character_dir,kit_dir,"navy")
-	var second := Assembly.build(character_dir,kit_dir,"charcoal")
+	var second_dir := OS.get_environment("SE_CHARCOAL_REVIEW")
+	if second_dir.is_empty():
+		second_dir=character_dir
+	var second := Assembly.build(second_dir,kit_dir,"charcoal")
 	if not first["ok"] or not second["ok"]:
 		for item in [first,second]:
 			if item["ok"]:

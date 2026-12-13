@@ -231,3 +231,57 @@ jobs:
           test "$(grep -c '^V2_INTEGRATED_FRAME ' .work/integrated-render.log)" -eq 3
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/integrated-check.log .work/integrated-render.log; then exit 1; fi
           grep -E '^V2_INTEGRATED_' .work/integrated-render.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and verify two uniform appearance candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          for palette in navy charcoal; do
+            folder="$PWD/.work/appearance-$palette"
+            "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/characters/build_clothed_candidate.py -- "$PWD/.work/human-source" "$PWD/.work/garment-sources" "$folder" "$palette" 2>&1 | tee ".work/appearance-$palette.log"
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs "$folder/clothed_candidate.glb" "$folder/validation.json"
+          done
+          python - <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          sys.path.insert(0,"dev/production")
+          from asset_pipeline import glb_document
+          rows=[]
+          for palette in ("navy","charcoal"):
+              folder=Path(".work/appearance-"+palette)
+              report=json.loads((folder/"clothed_report.json").read_text())
+              model=folder/"clothed_candidate.glb"
+              doc=glb_document(model)
+              assert report["appearance"]==palette and report["approval"] is False and report["police_uniform_approved"] is False
+              assert report["sha256"]==hashlib.sha256(model.read_bytes()).hexdigest()
+              assert json.loads((folder/"validation.json").read_text())["issues"]["numErrors"]==0
+              assert set(report["appearance_maps"])=={"male_worksuit01","shoes05"}
+              for name,row in report["appearance_maps"].items():
+                  data=(folder/(name+"_"+palette+".png")).read_bytes()
+                  assert data[:8]==b"\x89PNG\r\n\x1a\n" and hashlib.sha256(data).hexdigest()==row["sha256"]
+              assert len(doc.get("images",[]))>=2 and not doc.get("animations")
+              assert any(m.get("normalTexture") for m in doc["materials"])
+              rows.append(report)
+          a,b=rows
+          for key in ("rig","source_commit","height_m","bones","dressed_triangles","garments","visible_body_vertices"):
+              assert a[key]==b[key],key
+          for name in a["appearance_maps"]:
+              assert a["appearance_maps"][name]["sha256"]!=b["appearance_maps"][name]["sha256"]
+              assert a["appearance_maps"][name]["dimensions"]==b["appearance_maps"][name]["dimensions"]
+          assert a["sha256"]!=b["sha256"]
+          print("V2_APPEARANCE PASS variants=2 source_geometry=shared")
+          PY
+          echo 'V2_APPEARANCE PASS variants=2 source_geometry=shared' >> "$GITHUB_STEP_SUMMARY"
+      - name: Native appearance comparison with matching equipment
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          export SE_CHARACTER_REVIEW="$PWD/.work/appearance-navy"
+          export SE_CHARCOAL_REVIEW="$PWD/.work/appearance-charcoal"
+          export SE_KIT_REVIEW="$PWD/.work/assembly-kit"
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/assembled_character_render.gd 2>&1 | tee .work/appearance-render.log
+          grep -F "V2_CHARACTER_ASSEMBLY failures=0 characters=2" .work/appearance-render.log
+          test "$(grep -c '^V2_CHARACTER_FRAME ' .work/appearance-render.log)" -eq 2
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/appearance-render.log; then exit 1; fi
+          grep -E '^V2_CHARACTER_(FRAME|ASSEMBLY)' .work/appearance-render.log >> "$GITHUB_STEP_SUMMARY"

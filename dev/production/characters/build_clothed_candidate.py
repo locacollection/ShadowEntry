@@ -8,7 +8,17 @@ from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from source_audit import audit
 from garment_mapping import parse_mapping,transfer_weights
-source,garments,out=map(Path,sys.argv[sys.argv.index("--")+1:])
+args=sys.argv[sys.argv.index("--")+1:]
+if len(args) not in (3,4): raise ValueError("Expected source, garments, output and optional appearance")
+source,garments,out=map(Path,args[:3])
+appearance=args[3] if len(args)==4 else "source"
+# Original fictional uniform color studies, not final uniform geometry or a new identity.
+PALETTES={
+    "navy": {"male_worksuit01":(.065,.095,.145),"shoes05":(.035,.040,.048),"skin":(.42,.30,.23)},
+    "charcoal": {"male_worksuit01":(.085,.090,.095),"shoes05":(.030,.033,.036),"skin":(.30,.19,.13)}
+}
+if appearance!="source" and appearance not in PALETTES: raise ValueError("Unknown appearance")
+appearance_maps={}
 out.mkdir(parents=True,exist_ok=False)
 vertices,uv,faces,used,rig,weights,report=audit(source)
 manifest=json.loads((garments/"manifest.json").read_text())
@@ -50,6 +60,33 @@ def surface(name,coords,tex,polygons,skin,material):
     obj.parent=root
     return obj
 
+def recolor_diffuse(image,name):
+    # Preserve source UV detail and alpha; only remap diffuse color. Normal maps remain unchanged.
+    import numpy as np
+    w,h=image.size
+    if not (0<w<=4096 and 0<h<=4096): raise ValueError("Unexpected diffuse dimensions")
+    pixels=np.empty(w*h*4,dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels=pixels.reshape((-1,4))
+    if not np.isfinite(pixels).all(): raise ValueError("Nonfinite source diffuse")
+    luminance=pixels[:,:3] @ np.array([.2126,.7152,.0722],dtype=np.float32)
+    visible=luminance[pixels[:,3]>.5]
+    if len(visible)==0: raise ValueError("Empty diffuse map")
+    # Percentile-normalized fabric variation, bounded to avoid crushed blacks.
+    lo,hi=np.percentile(visible,[5,95])
+    if hi-lo<1e-5: raise ValueError("Diffuse map has no tonal detail")
+    detail=.58+.84*np.clip((luminance-lo)/(hi-lo),0,1)
+    rgb=np.array(PALETTES[appearance][name],dtype=np.float32)
+    pixels[:,:3]=np.clip(detail[:,None]*rgb[None,:],0,1)
+    generated=bpy.data.images.new(name+"_"+appearance,width=w,height=h,alpha=True)
+    generated.pixels.foreach_set(pixels.reshape(-1))
+    generated.update()
+    dest=out/(name+"_"+appearance+".png")
+    generated.filepath_raw=str(dest);generated.file_format="PNG";generated.save()
+    if not dest.is_file(): raise ValueError("Appearance texture not saved")
+    appearance_maps[name]={"sha256":hashlib.sha256(dest.read_bytes()).hexdigest(),"dimensions":[w,h],"source":image.name}
+    return bpy.data.images.load(str(dest),check_existing=True)
+
 def material(name,color,folder=None,metadata=None):
     mat=bpy.data.materials.new(name);mat.use_nodes=True
     nodes=mat.node_tree.nodes;links=mat.node_tree.links;bs=nodes.get("Principled BSDF")
@@ -68,7 +105,9 @@ def material(name,color,folder=None,metadata=None):
             path=folder/Path(value).name
             if not path.is_file(): raise ValueError("Garment texture missing "+str(path))
             tex=nodes.new("ShaderNodeTexImage");tex.image=bpy.data.images.load(str(path),check_existing=True)
-            if key=="diffuseTexture": links.new(tex.outputs["Color"],bs.inputs["Base Color"])
+            if key=="diffuseTexture":
+                if appearance!="source": tex.image=recolor_diffuse(tex.image,name)
+                links.new(tex.outputs["Color"],bs.inputs["Base Color"])
             elif key=="normalmapTexture":
                 tex.image.colorspace_settings.name="Non-Color"
                 normal=nodes.new("ShaderNodeNormalMap");links.new(tex.outputs["Color"],normal.inputs["Color"]);links.new(normal.outputs["Normal"],bs.inputs["Normal"])
@@ -125,7 +164,7 @@ visible=[f for f in faces if not all(i in hidden for i,_ in f)]
 visible_ids=sorted({i for f in visible for i,_ in f})
 if len(visible_ids)>=len(used)*.85 or len(visible_ids)<1000: raise ValueError("Unexpected body coverage")
 remap={old:new for new,old in enumerate(visible_ids)}
-body=surface("VisibleAnatomy",[Vector(vertices[i])+shift for i in visible_ids],uv,[[(remap[i],j) for i,j in f] for f in visible],[weights[i] for i in visible_ids],material("TechnicalSkin",(.42,.30,.23)))
+body=surface("VisibleAnatomy",[Vector(vertices[i])+shift for i in visible_ids],uv,[[(remap[i],j) for i,j in f] for f in visible],[weights[i] for i in visible_ids],material("TechnicalSkin",PALETTES[appearance]["skin"] if appearance!="source" else (.42,.30,.23)))
 models.append(body)
 # Independent attachment anchors. No placeholder weapons or unreviewed gear geometry.
 for name,bone in {"HeadSocket":"head","TorsoSocket":"spine_03","WaistSocket":"pelvis","LeftHandSocket":"hand_l","RightHandSocket":"hand_r"}.items():
@@ -154,6 +193,6 @@ bpy.ops.object.select_all(action="SELECT")
 bpy.context.view_layer.objects.active=root
 target=out/"clothed_candidate.glb"
 bpy.ops.export_scene.gltf(filepath=str(target),export_format="GLB",use_selection=True,export_animations=False)
-report.update({"status":"candidate","approval":False,"costume":True,"police_uniform_approved":False,"animations":[],"garments":details,"visible_body_vertices":len(visible_ids),"dressed_triangles":triangles,"deformation_vertices":moved,"garment_archive_sha256":manifest["archive_sha256"],"sha256":hashlib.sha256(target.read_bytes()).hexdigest()})
+report.update({"appearance":appearance,"appearance_maps":appearance_maps,"appearance_geometry":"shared_source_workwear","status":"candidate","approval":False,"costume":True,"police_uniform_approved":False,"animations":[],"garments":details,"visible_body_vertices":len(visible_ids),"dressed_triangles":triangles,"deformation_vertices":moved,"garment_archive_sha256":manifest["archive_sha256"],"sha256":hashlib.sha256(target.read_bytes()).hexdigest()})
 (out/"clothed_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print("V2_CLOTHED_CANDIDATE",json.dumps(report,sort_keys=True))
