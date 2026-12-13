@@ -7,6 +7,7 @@ on:
       - tools/optimize_free_operator.mjs
       - tools/validate_swat_candidate.gd
       - tools/retarget_swat_candidate.gd
+      - scripts/rendering/skeletal_foot_placement.gd
       - tools/fetch_licensed_character.py
       - tools/normalize_soldier_rig.py
       - .github/workflows/operator-candidate-audit.yml
@@ -68,7 +69,7 @@ jobs:
           printf 'config_version=5\n[application]\nconfig/name="SWAT candidate audit"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$project/project.godot"
           cp "$RUNNER_TEMP/swat-candidate"/mobile-*.glb "$project/"
           cp "$GITHUB_WORKSPACE/tools/validate_swat_candidate.gd" "$project/"
-          cp "$GITHUB_WORKSPACE/scripts/rendering/"{skeletal_compatibility,cpu_skin_diagnostic}.gd "$project/scripts/rendering/"
+          cp "$GITHUB_WORKSPACE/scripts/rendering/"{skeletal_compatibility,cpu_skin_diagnostic,skeletal_foot_placement}.gd "$project/scripts/rendering/"
           timeout 180s "$godot" --headless --path "$project" --editor --import > "$RUNNER_TEMP/swat-candidate/godot-import.txt" 2>&1 || { tail -n 100 "$RUNNER_TEMP/swat-candidate/godot-import.txt"; exit 1; }
           timeout 180s "$godot" --headless --path "$project" --script res://validate_swat_candidate.gd 2>&1 | tee "$RUNNER_TEMP/swat-candidate/godot-validation.txt"
           grep -F 'SWAT_IMPORT_RESULT failures=0' "$RUNNER_TEMP/swat-candidate/godot-validation.txt"
