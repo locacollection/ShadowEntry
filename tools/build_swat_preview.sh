@@ -33,6 +33,14 @@ grep -F 'ACCAD_CYCLE_PASS 2' "$work/accad-source.txt"
 timeout 240s godot --headless --path "$fixture" --script res://retarget_accad_pilot.gd -- "$work/accad-cycles" 2>&1 | tee "$work/accad-target.txt"
 grep -F 'ACCAD_TARGET_RESULT failures=0' "$work/accad-target.txt"
 if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$work/accad-target.txt"; then exit 1; fi
+# A second configuration on the same rig verifies profile-controlled
+# normalization without claiming that another character has been approved.
+printf '%s\n' '{"character_id":"fixture_short_operator","stance_id":"fixture_standing_ready","model":"mobile-balanced.glb","stance_library":"retargeted_swat_library.res","stance_clip":"idle","height_m":1.65,"output":"accad_profile_fixture.res","bone_aliases":{}}' > "$work/character-profile.json"
+timeout 240s godot --headless --path "$fixture" --script res://retarget_accad_pilot.gd -- "$work/accad-cycles" "$work/character-profile.json" 2>&1 | tee "$work/accad-profile.txt"
+grep -F 'ACCAD_TARGET_RESULT failures=0' "$work/accad-profile.txt"
+grep -F 'ACCAD_PROFILE_RESULT ' "$work/accad-profile.txt" | grep -F '"height_m":1.65' | grep -F '"character_id":"fixture_short_operator"'
+if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$work/accad-profile.txt"; then exit 1; fi
+test -s "$fixture/accad_profile_fixture.res"
 dest="$workspace/assets/characters/swat_preview"
 mkdir -p "$dest"
 cp "$out/mobile-balanced.glb" "$fixture/retargeted_swat_library.res" "$fixture/accad_target_pilot.res" "$dest/"
