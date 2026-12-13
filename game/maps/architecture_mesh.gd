@@ -1,0 +1,114 @@
+extends RefCounted
+## Actual architectural render mesh. No props or query-only blockers are rendered.
+## UVs use metre coordinates; materials choose their verified physical repeat.
+const Document = preload("res://game/maps/map_document.gd")
+const Geometry = preload("res://game/maps/map_geometry.gd")
+const Union = preload("res://game/maps/plan_union.gd")
+const MAX_WALL_VOLUMES := 256
+const EPS := 0.00001
+
+static func build(data: Dictionary, floor_material: Material, wall_material: Material) -> Node3D:
+	if floor_material == null or wall_material == null or not Document.validate(data).is_empty():
+		return null
+	var floors: Array[Dictionary] = []
+	var walls: Array[Dictionary] = []
+	for piece in Geometry.pieces(data):
+		if piece["kind"] not in ["floor","wall"]:
+			continue
+		var center: Vector3 = piece["center"]
+		var size_m: Vector3 = piece["size"]
+		var volume := {"polygon":Geometry.footprint(piece),"bottom":center.y-size_m.y*0.5,"top":center.y+size_m.y*0.5}
+		if piece["kind"]=="floor":
+			floors.append(volume)
+		else:
+			walls.append(volume)
+	for joint in Geometry.junctions(data):
+		walls.append({"polygon":joint["polygon"],"bottom":0.0,"top":joint["height"]})
+	if walls.size()>MAX_WALL_VOLUMES or floors.size()>MAX_WALL_VOLUMES:
+		return null
+	var root := Node3D.new()
+	root.name = "Architecture"
+	_add_mesh(root,"Floors",floors,floor_material)
+	_add_mesh(root,"Walls",walls,wall_material)
+	return root
+
+static func _add_mesh(root: Node3D, name: String, volumes: Array[Dictionary], material: Material) -> void:
+	if volumes.is_empty():
+		return
+	var heights: Array[float] = []
+	for volume in volumes:
+		heights.append(float(volume["bottom"]))
+		heights.append(float(volume["top"]))
+	heights.sort()
+	var bands: Array[float] = []
+	for h in heights:
+		if bands.is_empty() or h-bands[-1]>EPS:
+			bands.append(h)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(material)
+	for i in range(bands.size()-1):
+		var bottom := bands[i]
+		var top := bands[i+1]
+		var mid := (bottom+top)*0.5
+		var polys: Array[PackedVector2Array] = []
+		for volume in volumes:
+			if mid>float(volume["bottom"]) and mid<float(volume["top"]):
+				polys.append(volume["polygon"])
+		if polys.is_empty():
+			continue
+		_band(st,Union.slabs(polys),bottom,top)
+	var mesh := st.commit()
+	if mesh.get_surface_count()==0:
+		return
+	var instance := MeshInstance3D.new()
+	instance.name = name
+	instance.mesh = mesh
+	root.add_child(instance)
+
+static func _band(st: SurfaceTool, slabs: Array[Dictionary], bottom: float, top: float) -> void:
+	for i in range(slabs.size()):
+		var slab: Dictionary = slabs[i]
+		var l := float(slab["left"])
+		var r := float(slab["right"])
+		for interval in slab["ranges"]:
+			var a := Vector2(l,float(interval["low"]["l"]))
+			var b := Vector2(r,float(interval["low"]["r"]))
+			var c := Vector2(r,float(interval["high"]["r"]))
+			var d := Vector2(l,float(interval["high"]["l"]))
+			_quad(st,_v(a,top),_v(b,top),_v(c,top),_v(d,top),Vector3.UP)
+			_quad(st,_v(a,bottom),_v(b,bottom),_v(c,bottom),_v(d,bottom),Vector3.DOWN)
+			var low := b-a
+			var high := c-d
+			_side(st,a,b,bottom,top,Vector3(low.y,0,-low.x).normalized())
+			_side(st,d,c,bottom,top,Vector3(-high.y,0,high.x).normalized())
+		var previous: Dictionary = slabs[i-1] if i>0 else {}
+		var following: Dictionary = slabs[i+1] if i+1<slabs.size() else {}
+		for span in Union.difference(Union.endpoint(slab,"l"),Union.endpoint(previous,"r")):
+			_side(st,Vector2(l,span.x),Vector2(l,span.y),bottom,top,Vector3.LEFT)
+		for span in Union.difference(Union.endpoint(slab,"r"),Union.endpoint(following,"l")):
+			_side(st,Vector2(r,span.x),Vector2(r,span.y),bottom,top,Vector3.RIGHT)
+
+static func _v(p: Vector2, h: float) -> Vector3:
+	return Vector3(p.x,h,p.y)
+
+static func _side(st: SurfaceTool,a: Vector2,b: Vector2,bottom: float,top: float,n: Vector3) -> void:
+	_quad(st,_v(a,bottom),_v(b,bottom),_v(b,top),_v(a,top),n)
+
+static func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,n: Vector3) -> void:
+	_triangle(st,a,b,c,n)
+	_triangle(st,a,c,d,n)
+
+static func _triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,n: Vector3) -> void:
+	var cross := (b-a).cross(c-a)
+	if cross.length_squared()<EPS*EPS:
+		return
+	# Godot front faces use clockwise winding. Keep explicit outward normals.
+	var vertices: Array[Vector3] = [a,b,c] if cross.dot(n)<0.0 else [a,c,b]
+	for p in vertices:
+		var uv := Vector2(p.x,p.z)
+		if absf(n.y)<0.5:
+			uv=Vector2(p.dot(Vector3(-n.z,0,n.x)),p.y)
+		st.set_normal(n)
+		st.set_uv(uv)
+		st.add_vertex(p)
