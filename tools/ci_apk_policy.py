@@ -21,7 +21,9 @@ CANDIDATE_AUDIT = ".github/workflows/operator-candidate-audit.yml"
 # does not change the installed bootstrap. Bind it to the verified APK
 # baseline and the exact reviewed workflow blob, not arbitrary future edits.
 PUBLIC_BRIDGE_BASE = "f3dca82df2c12627ad69bd4cfa143b3ce36cf8db"
-PUBLIC_BRIDGE_WORKFLOW = "6af6929661b9d12eff0d1eeaf208d2358814474e"
+PUBLIC_BRIDGE_WORKFLOW = "fae0bd7b202029f1f49bbe14bf7f441981122f21"
+# This exact reviewed revision also builds the library-only preview resources;
+# the existing updater, Android bootstrap and signing configuration are unchanged.
 CI_WORKFLOW = ".github/workflows/godot-ci.yml"
 
 def requires_apk(paths):
