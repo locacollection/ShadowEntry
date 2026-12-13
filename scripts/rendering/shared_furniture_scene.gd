@@ -402,14 +402,14 @@ func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2
 	for y in [-half_span - inset, half_span - jamb]:
 		var frame_bounds := Rect2(-half_wall, float(y), half_wall * 2.0, inset + jamb)
 		var jamb_mesh := _opening_box(mount, frame_bounds, 0.0, h - WallSection.thickness(h), opening_materials["frame"])
-		jamb_mesh.name = "Jamb"
-		# Narrow finish on the actual jamb, without reducing the clear span.
+		jamb_mesh.name = "JambA" if float(y) < 0.0 else "JambB"
+		# Thin render-only finish on the actual jamb; collision is unchanged.
 		var reveal_y: float = frame_bounds.end.y - 0.06 if float(y) < 0.0 else frame_bounds.position.y - 0.14
 		var reveal := _opening_box(mount, Rect2(-half_wall + 0.2, reveal_y, half_wall * 2.0 - 0.4, 0.20), 0.02, h - WallSection.thickness(h), opening_materials["reveal"])
-		reveal.name = "JambReveal"
+		reveal.name = "JambRevealA" if float(y) < 0.0 else "JambRevealB"
 		reveal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var head := _opening_box(mount, frame_bounds, h - WallSection.thickness(h), h, opening_materials["trim"])
-		head.name = "JambCap"
+		head.name = "JambCapA" if float(y) < 0.0 else "JambCapB"
 	if kind == "window":
 		var sill := _opening_box(mount, Rect2(-half_wall, start, half_wall * 2.0, end - start), 0.0, h * 0.285, opening_materials["sill"])
 		sill.name = "WindowSill"
@@ -426,7 +426,7 @@ func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2
 		var sash_width: float = minf(1.6, span * 0.1)
 		for z in [-span * 0.5, span * 0.5 - sash_width]:
 			var stile := _opening_box(pane, Rect2(-1.7, float(z), 3.4, sash_width), h * 0.32 - pane_center_y, h * 0.91 - pane_center_y, opening_materials["seal"])
-			stile.name = "SashStile"
+			stile.name = "SashStileA" if float(z) < 0.0 else "SashStileB"
 		var top_rail := _opening_box(pane, Rect2(-1.7, -span * 0.5, 3.4, span), h * 0.91 - pane_center_y, h * 0.93 - pane_center_y, opening_materials["metal"])
 		top_rail.name = "SashTop"
 		_opening_box(mount, Rect2(-3.5, (start + end) * 0.5 - 1.1, 7.0, 2.2), h * 0.30, h * 0.93, opening_materials["metal"])
@@ -445,10 +445,10 @@ func build_opening_model(parent: Node3D, id: String, center: Vector2, rotation_2
 			var face_x: float = leaf.end.x if float(side) > 0.0 else leaf.position.x
 			var plate_x: float = face_x if float(side) > 0.0 else face_x - 0.65
 			var plate := _opening_box(pivot, Rect2(plate_x, end - 10.0 - hinge.y, 0.65, 6.0), h * 0.44, h * 0.56, opening_materials["hardware"])
-			plate.name = "HandlePlate"
+			plate.name = "HandlePlateA" if float(side) < 0.0 else "HandlePlateB"
 			var grip_x: float = face_x + 0.65 if float(side) > 0.0 else face_x - 2.6
 			var grip := _opening_box(pivot, Rect2(grip_x, end - 12.0 - hinge.y, 1.95, 7.5), h * 0.49, h * 0.51, opening_materials["metal"])
-			grip.name = "HandleGrip"
+			grip.name = "HandleGripA" if float(side) < 0.0 else "HandleGripB"
 		for y in [0.22, 0.73]:
 			_opening_box(mount, Rect2(hinge.x - 1.1, hinge.y - 1.5, 2.2, 3.0), h * float(y), h * (float(y) + 0.035), opening_materials["metal"])
 	if bool(geometry.get("locked", false)):
