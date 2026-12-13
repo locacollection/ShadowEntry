@@ -1,0 +1,69 @@
+name: V2 humanoid source and rig
+on:
+  pull_request:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/characters/**'
+      - '.github/workflows/v2-character-foundation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v2-character-foundation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Acquire and audit pinned CC0 source data
+        run: python dev/production/characters/source_audit.py .work/human-source
+      - uses: actions/cache@v4
+        with:
+          path: .work/tools
+          key: se-v2-blender-4.5.3-godot-4.8-stable-v1
+      - name: Verify Blender and glTF validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work/tools
+          (cd dev/production && bash tools/download-blender.sh "$GITHUB_WORKSPACE/.work/tools/blender.tar.xz")
+          tar -xf .work/tools/blender.tar.xz -C .work
+          npm install --prefix .work/validator --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+      - name: Construct and validate the skinned technical candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/characters/build_rig_fixture.py -- "$PWD/.work/human-source" "$PWD/.work/human-review" 2>&1 | tee .work/human-rig.log
+          grep -F "V2_HUMANOID_FIXTURE" .work/human-rig.log
+          NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs .work/human-review/anatomy_fixture.glb .work/human-review/validation.json
+          python - <<'PY'
+          import json,sys,hashlib
+          from pathlib import Path
+          sys.path.insert(0,"dev/production")
+          from asset_pipeline import glb_document
+          root=Path(".work/human-review")
+          report=json.loads((root/"rig_report.json").read_text())
+          doc=glb_document(root/"anatomy_fixture.glb")
+          assert report["approval"] is False and report["sha256"]==hashlib.sha256((root/"anatomy_fixture.glb").read_bytes()).hexdigest()
+          assert len(doc.get("skins",[]))==1 and len(doc["skins"][0]["joints"])==report["bones"]
+          assert not doc.get("animations")
+          assert report["deformation_vertices"]>=50
+          assert json.loads((root/"validation.json").read_text())["issues"]["numErrors"]==0
+          for mesh in doc["meshes"]:
+              for primitive in mesh["primitives"]:
+                  assert "JOINTS_0" in primitive["attributes"] and "WEIGHTS_0" in primitive["attributes"]
+                  assert "JOINTS_1" not in primitive["attributes"]
+          print("V2_CHARACTER_RIG PASS")
+          PY
+          grep -F "V2_HUMANOID_FIXTURE" .work/human-rig.log >> "$GITHUB_STEP_SUMMARY"
