@@ -258,6 +258,63 @@ func ground_pilot(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player:
 
 # Separate experimental cycle closure from the genuine one-shot capture.
 # Reject large discrepancies rather than hiding them with an abrupt reset.
+# Diagnose contact drift in translated actor space, not a stationary walk.
+# Low-toe height is a contact proxy, not a force-plate measurement.
+func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer) -> Dictionary:
+	var library := player.get_animation_library(&"")
+	library.add_animation(&"contact_trial", clip)
+	player.stop()
+	player.clear_caches()
+	var count := 72
+	var dt := clip.length / float(count)
+	var travel: Vector3 = clip.get_meta("accad_travel", Vector3.ZERO)
+	var velocity := travel / clip.length
+	var frames: Array[Array] = []
+	var lows := [INF, INF]
+	for index in range(count + 1):
+		reset_pose(rig)
+		player.play(&"contact_trial")
+		player.seek(float(index) * dt, true)
+		rig.force_update_all_bone_transforms()
+		var toes: Array[Vector3] = []
+		for side in ["left", "right"]:
+			var toe := rig.global_transform * rig.get_bone_global_pose(int(mapping[side + "toebase"])).origin
+			toes.append(toe)
+			var slot := toes.size() - 1
+			lows[slot] = minf(lows[slot], toe.y)
+		frames.append(toes)
+	player.stop()
+	library.remove_animation(&"contact_trial")
+	player.clear_caches()
+	var report := {}
+	for side in range(2):
+		var sum_squared := 0.0
+		var peak := 0.0
+		var contact_count := 0
+		for index in range(count):
+			var a: Vector3 = frames[index][side]
+			var b: Vector3 = frames[index + 1][side]
+			if maxf(a.y, b.y) > float(lows[side]) + 0.025:
+				continue
+			var drift := b - a + velocity * dt
+			drift.y = 0.0
+			var speed := drift.length() / dt
+			sum_squared += speed * speed
+			peak = maxf(peak, speed)
+			contact_count += 1
+		var start: Vector3 = frames[0][side]
+		var next: Vector3 = frames[1][side]
+		var end: Vector3 = frames[count][side]
+		var previous: Vector3 = frames[count - 1][side]
+		var jump := ((next - start) - (end - previous)).length() / dt
+		var key := "left" if side == 0 else "right"
+		report[key] = {"low_toe_steps": contact_count, "horizontal_drift_rms_mps": sqrt(sum_squared / float(maxi(1, contact_count))), "horizontal_drift_peak_mps": peak, "seam_velocity_jump_mps": jump}
+		if contact_count < 2 or not is_finite(peak) or not is_finite(jump) or not is_finite(sum_squared):
+			return {}
+	report["mode"] = clip.get_meta("accad_pilot", {}).get("mode", "")
+	report["status"] = "diagnostic only; low-toe contact proxy, no drift correction or approval"
+	return report
+
 func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
 	var candidate := source.duplicate(true) as Animation
 	var largest_angle := 0.0
@@ -352,6 +409,14 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 		source.set_meta("accad_loop_trial", report)
 		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
 		return null
+	var contact := measure_loop_contact(candidate, rig, mapping, player)
+	if contact.is_empty():
+		report["reason"] = "contact diagnostic invalid"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	candidate.set_meta("accad_contact", contact)
+	print("ACCAD_CONTACT ", JSON.stringify(contact))
 	report["accepted"] = true
 	report["status"] = "experimental pose closure only; velocity continuity and support drift unverified"
 	source.set_meta("accad_loop_trial", report)
