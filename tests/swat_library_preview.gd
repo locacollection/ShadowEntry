@@ -147,6 +147,21 @@ func _run() -> void:
 			var clip := player.get_animation(StringName(mode))
 			var contact: Dictionary = clip.get_meta("accad_contact", {})
 			check(clip.loop_mode == Animation.LOOP_LINEAR, "Continuous comparison loops")
+			var support: Dictionary = clip.get_meta("accad_support_trial", {})
+			check(support.has("accepted") and not String(support.get("reason", "")).is_empty(), "Support trial records acceptance or rollback")
+			check(float(support.get("max_shift_m", INF)) <= 0.065, "Bounded ankle corrections")
+			if bool(support.get("accepted", false)):
+				var before_sum := 0.0
+				var after_sum := 0.0
+				for side in ["left", "right"]:
+					var before := float(support.get(side + "_before_mps", 0.0))
+					var after := float(support.get(side + "_trial_mps", INF))
+					check(after <= before * 1.02 + 0.001, "No substantial individual foot regression")
+					before_sum += before * before
+					after_sum += after * after
+				check(after_sum < before_sum * 0.98, "Same-mask support drift improves")
+				check(float(support.get("trial_floor_error_m", INF)) <= 0.035, "Corrected loop remains grounded")
+			print("SWAT_ACCAD_SUPPORT ", JSON.stringify(support))
 			for side in ["left", "right"]:
 				var metrics: Dictionary = contact.get(side, {})
 				check(int(metrics.get("low_toe_steps", 0)) >= 2, "Contact samples recorded")
