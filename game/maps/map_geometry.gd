@@ -128,7 +128,6 @@ static func junctions(data: Dictionary, allow_incomplete: bool = false) -> Array
 	return result
 
 ## Original architectural component dimensions, not reference-game measurements.
-const JAMB_M := 0.025
 const CASING_M := 0.055
 const CASING_DEPTH_M := 0.012
 const SKIRT_HEIGHT_M := 0.095
@@ -156,7 +155,7 @@ static func opening_details(data: Dictionary) -> Array[Dictionary]:
 			var height := float(opening["height_m"])
 			var end := start+width
 			var top := base+height
-			var jamb := minf(JAMB_M,minf(width,height)*0.12)
+			var jamb := Document.jamb_width(width,height)
 			var frame_depth := maxf(0.02,thickness-0.004)
 			_detail(result,id+"_jamb_l",a,direction,start+jamb*0.5,base+height*0.5,0.0,Vector3(jamb,height,frame_depth),mask,"frame")
 			_detail(result,id+"_jamb_r",a,direction,end-jamb*0.5,base+height*0.5,0.0,Vector3(jamb,height,frame_depth),mask,"frame")
