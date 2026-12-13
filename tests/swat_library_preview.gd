@@ -94,7 +94,20 @@ func _run() -> void:
 			Preview.advance_travel(mount, 0.1)
 			check(mount.position.distance_to(velocity * 0.1) < 0.001, "Preview uses measured direction and speed")
 			check(Preview.advance_travel(mount, 100.0), "Travel stops at bounded endpoint")
-			check(absf(mount.position.length() - 1.6) < 0.001 and player.speed_scale == 0.0, "No teleport or excess travel")
+			check(absf(mount.position.length() - 1.6) < 0.001 and player.current_animation == "idle" and player.speed_scale == 1.0, "Endpoint transitions to compact idle")
+			var endpoint := mount.position
+			# Exercise actual frame-by-frame blend updates, including initial
+			# AnimationPlayer evaluation and the end of the blend interval.
+			for frame in range(20):
+				player.advance(0.02)
+				rig.force_update_all_bone_transforms()
+			check(not Preview.advance_travel(mount, 1.0) and mount.position.distance_to(endpoint) < 0.001, "Idle does not move beyond endpoint")
+			var metrics: Dictionary = mount.get_meta("compact_idle_metrics", {})
+			var left := Preview.bone_role(rig, "leftfoot")
+			var right := Preview.bone_role(rig, "rightfoot")
+			if left >= 0 and right >= 0 and not metrics.is_empty():
+				var separation := Preview.world_ankle(rig, left) - Preview.world_ankle(rig, right)
+				check(separation.length() <= 0.40, "Settled stance is compact")
 			Preview.reset_travel(mount)
 			check(mount.position.is_zero_approx(), "Explicit replay resets travel")
 		browser.travel_toggle.button_pressed = false
