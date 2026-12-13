@@ -22,8 +22,13 @@ def acquire(archive,output):
         finally:
             tmp.unlink(missing_ok=True)
     if archive.stat().st_size>LIMIT: raise ValueError("Archive budget")
+    # Observed identical source pack digest in both independently completed #204 acquisitions.
+    with archive.open("rb") as f:
+        digest=hashlib.file_digest(f,"sha256").hexdigest()
+    if digest!="b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107":
+        raise ValueError("System asset pack changed; review and repin before fitting")
     output.mkdir(parents=True,exist_ok=False)
-    manifest={"schema":1,"license":"CC0-1.0","source":URL,"source_listing":"https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html","archive_sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),"status":"candidate","approval":False,"assets":{}}
+    manifest={"schema":1,"license":"CC0-1.0","source":URL,"source_listing":"https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html","archive_sha256":digest,"status":"candidate","approval":False,"assets":{}}
     with zipfile.ZipFile(archive) as z:
         for name in SELECT:
             target=output/name;target.mkdir()
