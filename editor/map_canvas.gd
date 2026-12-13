@@ -14,6 +14,8 @@ var prop_height := 0.75
 var asset_id := ""
 var selected_id := ""
 var _pointer := -2
+var _touches := {}
+var _touch_cancelled := false
 var _start := Vector2.ZERO
 var _end := Vector2.ZERO
 const ALL_CHANNELS := {"movement": true, "vision": true, "cover": true}
@@ -47,9 +49,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#16212b"))
 	var bounds := Document.rect(model.data["bounds_m"])
 	draw_rect(_box(bounds), Color("#21323d"))
-	for i in range(ceilf(bounds.position.x), floorf(bounds.end.x) + 1):
+	for i in range(ceili(bounds.position.x), floori(bounds.end.x) + 1):
 		draw_line(_screen(Vector2(i, bounds.position.y)), _screen(Vector2(i, bounds.end.y)), Color("#344753"))
-	for i in range(ceilf(bounds.position.y), floorf(bounds.end.y) + 1):
+	for i in range(ceili(bounds.position.y), floori(bounds.end.y) + 1):
 		draw_line(_screen(Vector2(bounds.position.x, i)), _screen(Vector2(bounds.end.x, i)), Color("#344753"))
 	draw_rect(_box(bounds), Color("#899ca8"), false, 1.0)
 	var font := ThemeDB.fallback_font
@@ -162,25 +164,29 @@ func _gui_input(event: InputEvent) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventScreenTouch:
-		if event.canceled:
+		if event.canceled or not event.pressed:
+			_touches.erase(event.index)
 			if _pointer == event.index:
-				cancel_gesture()
-		elif event.pressed:
-			if _pointer == -2:
+				_pointer = -2
+				if not event.canceled and not _touch_cancelled:
+					_finish(_world(event.position))
+			if _touches.is_empty():
+				_touch_cancelled = false
+		else:
+			_touches[event.index] = true
+			if _touches.size() == 1 and _pointer == -2 and not _touch_cancelled:
 				_pointer = event.index
 				_start = _world(event.position)
 				_end = _start
 			else:
+				_touch_cancelled = true
 				cancel_gesture()
-		elif _pointer == event.index:
-			_pointer = -2
-			_finish(_world(event.position))
 		accept_event()
 	elif event is InputEventScreenDrag and _pointer == event.index:
 		_end = _world(event.position)
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed and _pointer == -2:
+		if event.pressed and _pointer == -2 and _touches.is_empty():
 			_pointer = -1
 			_start = _world(event.position)
 			_end = _start
