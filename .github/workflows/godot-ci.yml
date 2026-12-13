@@ -185,12 +185,25 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-      - name: Restore development signing key
+      - name: Load protected Android signing key (trusted main only)
         if: steps.mode.outputs.build_apk == 'true'
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/shadow-entry-debug.keystore
-          key: shadow-entry-debug-signing-v1
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.SHADOW_ENTRY_ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SHADOW_ENTRY_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SHADOW_ENTRY_ANDROID_KEY_ALIAS }}
+          CERT_SHA256: ${{ secrets.SHADOW_ENTRY_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" != pull_request
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$CERT_SHA256" ]; then
+            echo "::error::Protected Android signing credentials required for a full APK. No cached or newly generated debug key will be used."
+            exit 1
+          fi
+          umask 077
+          printf "%s" "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/shadow-entry-debug.keystore"
+          test -s "$RUNNER_TEMP/shadow-entry-debug.keystore"
       - name: Prepare Android SDK and export templates
         if: steps.mode.outputs.build_apk == 'true'
         shell: bash
@@ -205,9 +218,6 @@ jobs:
           mkdir -p "$template_dir"
           cp templates-unpacked/templates/android_debug.apk "$template_dir/"
           cp templates-unpacked/templates/android_release.apk "$template_dir/"
-          if [ ! -f "$RUNNER_TEMP/shadow-entry-debug.keystore" ]; then
-            keytool -genkeypair -keystore "$RUNNER_TEMP/shadow-entry-debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Shadow Entry Development,O=Development,C=US"
-          fi
           mkdir -p "$HOME/.config/godot"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.config/godot/editor_settings-4.7.tres"
       - name: Export and verify signed debug APK
@@ -215,8 +225,9 @@ jobs:
         shell: bash
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/shadow-entry-debug.keystore
-          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: ${{ secrets.SHADOW_ENTRY_ANDROID_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: ${{ secrets.SHADOW_ENTRY_ANDROID_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT: ${{ secrets.SHADOW_ENTRY_ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
           short_sha="${GITHUB_SHA:0:7}"
@@ -227,8 +238,15 @@ jobs:
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/android-export.txt; then exit 1; fi
           test -s "$apk"
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --print-certs "$apk" | tee ci-logs/apk-signature.txt
+          actual_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ci-logs/apk-signature.txt)"
+          test -n "$actual_cert"
+          test "${actual_cert,,}" = "${EXPECTED_CERT,,}"
           printf 'commit=%s\nrun=%s\ngodot=4.7.2\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/shadow-entry-build/build-info.txt"
           (cd "$RUNNER_TEMP/shadow-entry-build" && sha256sum "ShadowEntry-$short_sha.apk" > SHA256SUMS.txt)
+      - name: Remove temporary signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/shadow-entry-debug.keystore"
       - name: Select PR pack validation
         id: pack_policy
         if: github.event_name == 'pull_request'
@@ -295,8 +313,8 @@ jobs:
           timeout 420s python3 tools/ota_delta_benchmark.py --target "$ota/update.pck" --manifest "$ota/manifest.json" --full-zip "$RUNNER_TEMP/ShadowEntry-OTA-v1.zip" --output ci-logs/ota-delta-benchmark.json --count 2 --delta-dir "$delta_dir" | tee ci-logs/ota-delta-benchmark.txt
           printf '### Incremental OTA benchmark\n' >> "$GITHUB_STEP_SUMMARY"
           cat ci-logs/ota-delta-benchmark.txt >> "$GITHUB_STEP_SUMMARY"
-      - name: Publish verified private development release
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Publish verified development release
+        if: github.repository == 'locacollection/ShadowEntry' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -304,7 +322,9 @@ jobs:
           DELTA_RESULT: ${{ steps.delta_benchmark.outcome }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          test "$GITHUB_REPOSITORY" = locacollection/ShadowEntry
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .full_name)" = "$GITHUB_REPOSITORY"
+          test "$GITHUB_REF" = refs/heads/main
           bundle="$RUNNER_TEMP/ShadowEntry-OTA-v1.zip"
           test -s "$bundle"
           files=("$bundle")
@@ -321,8 +341,8 @@ jobs:
           tag="dev-v1-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_SHA"
           # A unique tag per attempt avoids overwriting any working release.
           # gh creates a draft, uploads all assets, then publishes.
-          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --prerelease --latest=false --title "Shadow Entry DEV #$GITHUB_RUN_NUMBER" --notes "Verified main build $GITHUB_SHA; workflow $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT. Private development channel."
-          printf '### Private release\n[%s](https://github.com/%s/releases/tag/%s)\n' "$tag" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --prerelease --latest=false --title "Shadow Entry DEV #$GITHUB_RUN_NUMBER" --notes "Verified main build $GITHUB_SHA; workflow $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT. Development channel."
+          printf '### Development release\n[%s](https://github.com/%s/releases/tag/%s)\n' "$tag" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
       # Console logs remain available even when artifact storage is exhausted.
       # Diagnostic archives are optional; APK and OTA publication above remain mandatory.
       - name: Upload optional diagnostic logs
