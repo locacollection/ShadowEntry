@@ -71,12 +71,31 @@ jobs:
           print("V2_CHARACTER_RIG PASS")
           PY
           grep -F "V2_HUMANOID_FIXTURE" .work/human-rig.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore verified garment archive independently of tool cache
+        id: garment-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .work/source-cache/makehuman_system_assets_cc0.zip
+          key: se-v2-garment-b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
       - name: Retrieve official CC0 workwear and footwear
+        timeout-minutes: 4
         shell: bash
         run: |
           set -euo pipefail
           python -m unittest discover -s dev/production/tests -p test_garment_mapping.py -v
-          python dev/production/characters/garment_intake.py .work/tools/makehuman_system_assets_cc0.zip .work/garment-sources
+          mkdir -p .work/source-cache
+          if [ ! -f .work/source-cache/makehuman_system_assets_cc0.zip ] && [ -f .work/tools/makehuman_system_assets_cc0.zip ]; then
+            if echo 'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107  .work/tools/makehuman_system_assets_cc0.zip' | sha256sum -c -; then
+              cp .work/tools/makehuman_system_assets_cc0.zip .work/source-cache/
+            fi
+          fi
+          timeout 220s python -u dev/production/characters/garment_intake.py .work/source-cache/makehuman_system_assets_cc0.zip .work/garment-sources
+      - name: Save verified garment archive before renderer tests
+        if: steps.garment-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .work/source-cache/makehuman_system_assets_cc0.zip
+          key: se-v2-garment-b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
       - name: Fit licensed garments on common rig and validate GLB
         shell: bash
         run: |
