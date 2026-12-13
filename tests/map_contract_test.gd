@@ -25,7 +25,7 @@ func _run() -> void:
 	check(geometry != null, "Collision geometry built")
 	if geometry != null:
 		root.add_child(geometry)
-		check(geometry.get_child_count() == 7, "Only expected floors, wall spans, header, vision wall and prop")
+		check(geometry.get_child_count() == 10, "Expected floors, wall spans, header, three physical jamb pieces, vision wall and prop")
 		var solid := geometry.get_node_or_null("wall_a_solid_0") as StaticBody3D
 		var sight := geometry.get_node_or_null("wall_b_solid_0") as StaticBody3D
 		check(solid != null and solid.collision_layer == 7, "Independent movement, vision and cover bits")

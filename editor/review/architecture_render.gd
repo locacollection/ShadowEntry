@@ -22,13 +22,33 @@ func _run() -> void:
 		push_error("Source verification or layout failed")
 		quit(1)
 		return
-	var architecture := Architecture.build(loaded["document"],floor_mat,wall_mat)
-	if architecture==null:
+	# Original painted finishes and translucent glazing, not random per-object light hacks.
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color=Color("#d9d5ca")
+	frame_mat.roughness=0.55
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color=Color("#ddd9d0")
+	trim_mat.roughness=0.65
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.albedo_color=Color(0.70,0.83,0.89,0.20)
+	glass_mat.roughness=0.18
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color=Color("#444b50")
+	cap_mat.roughness=0.85
+	var architecture := Architecture.build(loaded["document"],floor_mat,wall_mat,cap_mat)
+	var details := Architecture.build_details(loaded["document"],frame_mat,trim_mat,glass_mat)
+	if architecture==null or details==null:
+		if architecture!=null:
+			architecture.free()
+		if details!=null:
+			details.free()
 		push_error("Architecture generation failed")
 		quit(1)
 		return
 	root.size=Vector2i(960,640)
 	root.add_child(architecture)
+	root.add_child(details)
 	var camera := Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.size=14.0

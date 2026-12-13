@@ -202,6 +202,12 @@ static func validate(data: Variant, allow_incomplete: bool = false) -> Array[Str
 				# Windows and any elevated sill remain movement obstacles.
 				if float(opening["sill_m"]) > EPS or opening["kind"] == "window":
 					blocking_spans.append(Vector2(float(opening["start_m"]), float(opening["start_m"]) + float(opening["width_m"])))
+				elif opening["kind"] == "doorway":
+					var start := float(opening["start_m"])
+					var width := float(opening["width_m"])
+					var jamb := jamb_width(width,float(opening["height_m"]))
+					blocking_spans.append(Vector2(start,start+jamb))
+					blocking_spans.append(Vector2(start+width-jamb,start+width))
 			for span in blocking_spans:
 				var near := Geometry2D.get_closest_point_to_segment(p, a + direction * span.x, a + direction * span.y)
 				if near.distance_to(p) < radius + half - EPS:
@@ -217,3 +223,7 @@ static func validate(data: Variant, allow_incomplete: bool = false) -> Array[Str
 	if accepted.is_empty() and not allow_incomplete:
 		errors.append("Map needs at least one valid spawn")
 	return errors
+
+## Shared physical frame profile; small apertures use a proportionately smaller jamb.
+static func jamb_width(width: float,height: float) -> float:
+	return minf(0.025,minf(width,height)*0.12)

@@ -62,6 +62,29 @@ func _run() -> void:
 					check(false,"Clockwise outward-facing triangle winding")
 					break
 		world.free()
+	var detailed := Geometry.opening_details(data)
+	var counts := {"frame":0,"trim":0,"glass":0}
+	for piece in detailed:
+		counts[piece["kind"]]+=1
+		var size_m: Vector3 = piece["size"]
+		check(size_m.x>0 and size_m.y>0 and size_m.z>0,"Detail geometry has positive physical dimensions")
+		if piece["kind"]=="glass":
+			check(int(piece["channels"])==0,"Glazing does not introduce opaque collision")
+	check(counts["frame"]==8 and counts["glass"]==2 and counts["trim"]>0,"Door and window reusable assemblies complete")
+	var cap := StandardMaterial3D.new()
+	var capped := Architecture.build(data,material,material,cap)
+	check(capped!=null,"Cap material build")
+	if capped!=null:
+		var wall_mesh: Mesh = capped.get_node("Walls").mesh
+		check(wall_mesh.get_surface_count()==2 and wall_mesh.surface_get_material(1)==cap,"Wall top material is separate actual geometry")
+		capped.free()
+	var detail_mesh := Architecture.build_details(data,material,material,material)
+	check(detail_mesh!=null and detail_mesh.get_child_count()==3,"Three batched detail materials")
+	if detail_mesh!=null:
+		var glaze := detail_mesh.get_node("Glazing") as MeshInstance3D
+		check(glaze.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"Glazing does not cast opaque shadows")
+		detail_mesh.free()
+	check(Architecture.build_details(data,null,material,material)==null,"No missing-material fallback")
 	var physics := Collision.build(data)
 	check(physics!=null and physics.get_child_count()>=Geometry.pieces(data).size()+joins.size(),"Collision includes shared junction geometry")
 	if physics!=null:
@@ -71,6 +94,8 @@ func _run() -> void:
 		var space := root.find_world_3d().direct_space_state
 		var q := PhysicsRayQueryParameters3D.create(Vector3(5,1,3.7),Vector3(7,1,3.7),Collision.MOVEMENT_LAYER)
 		check(space.intersect_ray(q).is_empty(),"Door opening is traversable")
+		q=PhysicsRayQueryParameters3D.create(Vector3(5,1,3.2125),Vector3(7,1,3.2125),Collision.MOVEMENT_LAYER)
+		check(not space.intersect_ray(q).is_empty(),"Physical door jamb occupies authored clearance")
 		q=PhysicsRayQueryParameters3D.create(Vector3(2.8,1.3,0.5),Vector3(2.8,1.3,1.5),Collision.MOVEMENT_LAYER)
 		check(not space.intersect_ray(q).is_empty(),"Window retains movement-only barrier")
 		q.collision_mask=Collision.VISION_LAYER

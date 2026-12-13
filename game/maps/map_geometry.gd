@@ -34,6 +34,10 @@ static func pieces(data: Dictionary, allow_incomplete: bool = false) -> Array[Di
 			if opening["kind"] == "window" and (mask & MOVEMENT_LAYER) != 0:
 				# Independent movement-only query shape; windows are not walkable.
 				_wall_piece(root, opening["id"] + "_walk_blocker", a, direction, span, sill, top - sill, thickness, MOVEMENT_LAYER, "blocker")
+	# Opening frames occupy their real physical clearance; windows already have a walk blocker.
+	for detail in opening_details(data):
+		if detail["kind"] == "frame":
+			root.append(detail)
 	for prop in data["props"]:
 		var area := Document.rect(prop["footprint_m"])
 		var height := float(prop["height_m"])
@@ -122,3 +126,82 @@ static func junctions(data: Dictionary, allow_incomplete: bool = false) -> Array
 					continue
 				result.append({"id":"joint_%s_%s_%d_%d"%[first["id"],second["id"],key.x,key.y],"polygon":clipped[0],"height":minf(float(first["height"]),float(second["height"])),"channels":int(first["mask"]) & int(second["mask"])})
 	return result
+
+## Original architectural component dimensions, not reference-game measurements.
+const CASING_M := 0.055
+const CASING_DEPTH_M := 0.012
+const SKIRT_HEIGHT_M := 0.095
+const SKIRT_DEPTH_M := 0.012
+
+## Door/window assemblies and skirting in the canonical wall-local coordinate system.
+## Casings/skirting are small cosmetic projections. Jambs and window mullions are
+## physical; glass is visual only because window movement is already blocked.
+static func opening_details(data: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for wall in data["walls"]:
+		var a := Document.point(wall["a"])
+		var b := Document.point(wall["b"])
+		var direction := (b-a).normalized()
+		var length_m := a.distance_to(b)
+		var thickness := float(wall["thickness_m"])
+		var mask := _mask(wall["channels"])
+		for opening in wall["openings"]:
+			if opening["kind"]=="passage":
+				continue
+			var id := String(opening["id"])
+			var start := float(opening["start_m"])
+			var width := float(opening["width_m"])
+			var base := float(opening["sill_m"])
+			var height := float(opening["height_m"])
+			var end := start+width
+			var top := base+height
+			var jamb := Document.jamb_width(width,height)
+			var frame_depth := maxf(0.02,thickness-0.004)
+			_detail(result,id+"_jamb_l",a,direction,start+jamb*0.5,base+height*0.5,0.0,Vector3(jamb,height,frame_depth),mask,"frame")
+			_detail(result,id+"_jamb_r",a,direction,end-jamb*0.5,base+height*0.5,0.0,Vector3(jamb,height,frame_depth),mask,"frame")
+			_detail(result,id+"_frame_top",a,direction,start+width*0.5,top-jamb*0.5,0.0,Vector3(width-2.0*jamb,jamb,frame_depth),mask,"frame")
+			if opening["kind"]=="window":
+				_detail(result,id+"_frame_bottom",a,direction,start+width*0.5,base+jamb*0.5,0.0,Vector3(width-2.0*jamb,jamb,frame_depth),mask,"frame")
+				var middle := start+width*0.5
+				_detail(result,id+"_mullion",a,direction,middle,base+height*0.5,0.0,Vector3(jamb,height-2.0*jamb,frame_depth*0.5),mask,"frame")
+				for side in [-1.0,1.0]:
+					var pane_w := (width-3.0*jamb)*0.5
+					var center := middle+float(side)*(pane_w+jamb)*0.5
+					_detail(result,id+"_pane_"+str(int(side)),a,direction,center,base+height*0.5,0.0,Vector3(pane_w,height-2.0*jamb,0.006),0,"glass")
+			# Casing is on the adjacent wall surface, not across the clear opening.
+			var casing := minf(CASING_M,minf(width,height)*0.2)
+			var left := minf(casing,start)
+			var right := minf(casing,length_m-end)
+			var upper := minf(casing,float(wall["height_m"])-top)
+			for side in [-1.0,1.0]:
+				var suffix := str(int(side))
+				var offset := float(side)*(thickness+CASING_DEPTH_M)*0.5
+				if left>Document.EPS:
+					_detail(result,id+"_casing_l_"+suffix,a,direction,start-left*0.5,base+height*0.5,offset,Vector3(left,height,CASING_DEPTH_M),0,"trim")
+				if right>Document.EPS:
+					_detail(result,id+"_casing_r_"+suffix,a,direction,end+right*0.5,base+height*0.5,offset,Vector3(right,height,CASING_DEPTH_M),0,"trim")
+				if upper>Document.EPS:
+					_detail(result,id+"_casing_top_"+suffix,a,direction,start+width*0.5+(right-left)*0.5,top+upper*0.5,offset,Vector3(width+left+right,upper,CASING_DEPTH_M),0,"trim")
+				if opening["kind"]=="window" and base>Document.EPS:
+					var lower := minf(casing,base)
+					_detail(result,id+"_casing_bottom_"+suffix,a,direction,start+width*0.5,base-lower*0.5,offset,Vector3(width,lower,CASING_DEPTH_M),0,"trim")
+		var skirt_spans := Document.wall_spans(wall)
+		for opening in wall["openings"]:
+			if float(opening["sill_m"])>=SKIRT_HEIGHT_M:
+				skirt_spans.append(Vector2(float(opening["start_m"]),float(opening["start_m"])+float(opening["width_m"])))
+		var index := 0
+		for span in skirt_spans:
+			var from := maxf(span.x,thickness*0.5)
+			var to := minf(span.y,length_m-thickness*0.5)
+			if to-from<=Document.EPS:
+				continue
+			var skirt_h := minf(SKIRT_HEIGHT_M,float(wall["height_m"]))
+			for side in [-1.0,1.0]:
+				var offset := float(side)*(thickness+SKIRT_DEPTH_M)*0.5
+				_detail(result,String(wall["id"])+"_skirt_"+str(index)+"_"+str(int(side)),a,direction,(from+to)*0.5,skirt_h*0.5,offset,Vector3(to-from,skirt_h,SKIRT_DEPTH_M),0,"trim")
+			index+=1
+	return result
+
+static func _detail(result: Array[Dictionary],id: String,a: Vector2,direction: Vector2,along: float,height: float,offset: float,dimensions: Vector3,mask: int,kind: String) -> void:
+	var p := a+direction*along+direction.orthogonal()*offset
+	_add_box(result,id,Vector3(p.x,height,p.y),dimensions,-atan2(direction.y,direction.x),mask,kind)
