@@ -203,6 +203,15 @@ func _ready() -> void:
 		var cap := WallSection.material()
 		walls.set_surface_override_material(1, cap)
 		walls.set_surface_override_material(2, cap)
+		# Derive the rim from the exact exposed faces of the joined mesh.
+		var edges: Array = []
+		for quad in wall_quads(rectangles, WALL_HEIGHT):
+			var normal: Vector3 = quad["normal"]
+			if normal == Vector3.UP:
+				continue
+			var points: Array = quad["points"]
+			edges.append([to_game(points[0]), to_game(points[1]), Vector2(normal.x, normal.z)])
+		WallSection.attach_rim(walls, edges, WALL_HEIGHT)
 		builder.build_geometry(self, furniture_override)
 		builder.build_outdoor_geometry(self, outdoor_override)
 		builder.build_zone_lights(self)
