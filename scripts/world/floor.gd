@@ -6,6 +6,7 @@ class_name TacticalFloor
 @export var floor_elevation: float = 0.0
 
 const WorldScale = preload("res://scripts/world/world_scale.gd")
+const WallSection = preload("res://scripts/rendering/wall_section_profile.gd")
 const ROOM_SIZE := WorldScale.BUILDING_METERS * WorldScale.UNITS_PER_METER
 const WALL_THICKNESS := WorldScale.WALL_METERS * WorldScale.UNITS_PER_METER
 const EnvironmentVisual = preload("res://scripts/rendering/environment_visual.gd")
@@ -452,15 +453,17 @@ func _draw_wall_surface_cell(bounds: Rect2, tint: Color) -> void:
 
 static func _append_wall_hatching(lines: PackedVector2Array, bounds: Rect2) -> void:
 	# Continuous hatch on the common top plane, cached once in floor units.
-	var first := floori((bounds.position.x + 0.55 * bounds.position.y) / 5.5)
-	var last := ceili((bounds.end.x + 0.55 * bounds.end.y) / 5.5)
+	var period: float = WallSection.HATCH_PERIOD * WorldScale.UNITS_PER_METER
+	var slope: float = WallSection.HATCH_SLOPE
+	var first := floori((bounds.position.x + slope * bounds.position.y) / period)
+	var last := ceili((bounds.end.x + slope * bounds.end.y) / period)
 	for i in range(first, last + 1):
-		var intercept := float(i) * 5.5
-		var y0 := maxf(bounds.position.y, (intercept - bounds.end.x) / 0.55)
-		var y1 := minf(bounds.end.y, (intercept - bounds.position.x) / 0.55)
+		var intercept := float(i) * period
+		var y0 := maxf(bounds.position.y, (intercept - bounds.end.x) / slope)
+		var y1 := minf(bounds.end.y, (intercept - bounds.position.x) / slope)
 		if y1 > y0:
-			lines.append(Vector2(intercept - 0.55 * y0, y0))
-			lines.append(Vector2(intercept - 0.55 * y1, y1))
+			lines.append(Vector2(intercept - slope * y0, y0))
+			lines.append(Vector2(intercept - slope * y1, y1))
 
 
 func _draw_joined_walls() -> void:
@@ -517,11 +520,11 @@ func _draw_wall_caps() -> void:
 	var shift := wall_camera_center * (1.0 - wall_projection_scale)
 	wall_cap_layer.draw_set_transform(shift, 0.0, Vector2.ONE * wall_projection_scale)
 	for bounds in base["strips"]:
-		wall_cap_layer.draw_rect(bounds, Color("#716e66"))
+		wall_cap_layer.draw_rect(bounds, WallSection.TOP)
 	var hatch: PackedVector2Array = wall_visual_cache["hatch"]
 	if hatch.size() >= 2:
-		wall_cap_layer.draw_multiline(hatch, Color("#a59e90"), 0.6, false)
+		wall_cap_layer.draw_multiline(hatch, WallSection.MARK, 0.6, false)
 	var outlines: PackedVector2Array = wall_visual_cache["outlines"]
 	if outlines.size() >= 2:
-		wall_cap_layer.draw_multiline(outlines, Color("#d9cdb8"), 1.3, false)
+		wall_cap_layer.draw_multiline(outlines, WallSection.RIM, 1.3, false)
 	wall_cap_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

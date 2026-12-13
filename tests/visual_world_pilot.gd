@@ -226,6 +226,25 @@ func _run() -> void:
 	_check(preview.pilot.has_node("ArtBuilder"), "existing detailed furniture builder used")
 	var joined := preview.pilot.get_node("JoinedWalls") as MeshInstance3D
 	_check(joined.get_surface_override_material(1) is ShaderMaterial, "cutaway cap uses architectural section material")
+	# G1.1: the exposed side band and top share the same section material.
+	var section = preload("res://scripts/rendering/wall_section_profile.gd")
+	var section_mesh: ArrayMesh = joined.mesh as ArrayMesh
+	_check(section_mesh.get_surface_count() == 3, "G1.1 joined wall has body, cap and band")
+	var top_material := joined.get_surface_override_material(1) as ShaderMaterial
+	_check(top_material == joined.get_surface_override_material(2), "G1.1 shared material on wall top and band")
+	_check(top_material.get_shader_parameter("section_color") == section.TOP and top_material.get_shader_parameter("edge_color") == section.EDGE, "G1.1 common architectural colors")
+	var band_vertices: PackedVector3Array = section_mesh.surface_get_arrays(2)[Mesh.ARRAY_VERTEX]
+	var band_min := INF
+	var band_max := -INF
+	for vertex in band_vertices:
+		band_min = minf(band_min, vertex.y)
+		band_max = maxf(band_max, vertex.y)
+	_check(is_equal_approx(band_max, Scale.WALL_CUTAWAY_METERS) and is_equal_approx(band_max - band_min, section.THICKNESS), "G1.1 physical cap band has specified thickness")
+	var body_vertices: PackedVector3Array = section_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var body_max := -INF
+	for vertex in body_vertices:
+		body_max = maxf(body_max, vertex.y)
+	_check(is_equal_approx(body_max, band_min), "G1.1 body and cap meet without overlap")
 	_check(is_equal_approx(Pilot.WALL_HEIGHT, TacticalFloor.WALL_RENDER_HEIGHT / Scale.UNITS_PER_METER) and is_equal_approx(joined.get_aabb().end.y, Scale.WALL_CUTAWAY_METERS), "Classic and playable 3D use identical architectural section height")
 	var sun := preview.pilot.get_node("SceneSun") as DirectionalLight3D
 	_check(sun.shadow_opacity < 0.7 and sun.light_energy < 0.6, "softened sunlight and shadows")
