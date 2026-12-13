@@ -22,6 +22,8 @@ var texture_preview: TextureRect
 var stage: Node3D
 var camera: Camera3D
 var swat_fill: DirectionalLight3D
+var travel_floor: MeshInstance3D
+var travel_toggle: CheckButton
 var current: Node3D
 var audio: AudioStreamPlayer
 var furniture_builder: Node
@@ -147,6 +149,9 @@ func _ready() -> void:
 	swat_fill.light_color = Color("#e5edff")
 	swat_fill.visible = false
 	world.add_child(swat_fill)
+	travel_floor = _make_travel_floor()
+	world.add_child(travel_floor)
+	travel_floor.hide()
 	texture_preview = TextureRect.new()
 	preview_area.add_child(texture_preview)
 	texture_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -169,6 +174,13 @@ func _ready() -> void:
 		probe_pose.add_item(mode)
 	probe_pose.custom_minimum_size = Vector2(120,44)
 	diagnostics.add_child(probe_pose)
+	travel_toggle = CheckButton.new()
+	travel_toggle.text = "TRAVEL"
+	travel_toggle.button_pressed = true
+	travel_toggle.custom_minimum_size.y = 44
+	diagnostics.add_child(travel_toggle)
+	travel_toggle.toggled.connect(_toggle_travel)
+	travel_toggle.hide()
 	probe_pose.item_selected.connect(_probe_select_pose)
 	probe_button = Button.new()
 	probe_button.text = "CHECK DRAW"
@@ -219,6 +231,8 @@ func _filter() -> void:
 
 func _clear_preview() -> void:
 	preview_serial += 1
+	travel_toggle.hide()
+	travel_floor.hide()
 	details.tooltip_text = ""
 	swat_fill.visible = false
 	camera.environment.ambient_light_energy = 0.65
@@ -295,13 +309,15 @@ func _select(index: int) -> void:
 			current = SwatPreview.attach(stage)
 			if current != null:
 				swat_fill.visible = true
+				travel_toggle.show()
+				travel_floor.visible = travel_toggle.button_pressed
 				camera.environment.ambient_light_energy = 0.9
 				stage.remove_child(current)
 				probe_pose.select(0)
 				probe_pose.show()
 				probe_button.show()
 				probe_result.show()
-				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact stance; grounded movement pilot." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
+				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact stance; calibrated travel preview." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
 				details.tooltip_text = SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
 				details.text += "\nFull attribution: tap CREDITS."
 		"licensed_character":
@@ -391,8 +407,11 @@ func _replay() -> void:
 		var effects = load("res://scripts/assets/effect_library.gd")
 		effects.set_emitting(current,true)
 	elif group == "swat_candidate":
+		SwatPreview.reset_travel(current)
 		SwatPreview.play(current, PROBE_POSES[probe_pose.selected])
-		probe_result.text = "Playing retargeted clip."
+		_update_camera()
+		var velocity := SwatPreview.travel_velocity(current, PROBE_POSES[probe_pose.selected])
+		probe_result.text = "Travel %.2f m/s | replay to restart" % velocity.length() if travel_toggle.button_pressed and not velocity.is_zero_approx() else "Playing in place."
 	elif group == "licensed_character":
 		var player: AnimationPlayer = LicensedCharacter.animation_player(current)
 		if player != null:
@@ -419,7 +438,9 @@ func _probe_select_pose(index: int, force_freeze: bool = false) -> void:
 		if not force_freeze and SwatPreview.transition(current, PROBE_POSES[index]):
 			probe_result.text = "Playing blended clip: " + PROBE_POSES[index]
 			return
+		SwatPreview.reset_travel(current)
 		SwatPreview.sample(current, PROBE_POSES[index], 0.35)
+		_update_camera()
 		probe_result.text = "Frozen retargeted pose: " + PROBE_POSES[index]
 		return
 	var player := LicensedCharacter.animation_player(current)
@@ -436,6 +457,7 @@ func _check_draw() -> void:
 	var serial := preview_serial
 	_probe_select_pose(probe_pose.selected, true)
 	probe_button.disabled = true
+	travel_floor.hide()
 	preview_viewport.transparent_bg = true
 	probe_result.text = "Checking rendered pixels..."
 	await RenderingServer.frame_post_draw
@@ -443,6 +465,7 @@ func _check_draw() -> void:
 	if not is_inside_tree() or serial != preview_serial:
 		return
 	var image := preview_viewport.get_texture().get_image()
+	travel_floor.visible = String(selected.get("category", "")) == "swat_candidate" and travel_toggle.button_pressed
 	preview_viewport.transparent_bg = false
 	probe_button.disabled = false
 	if image == null or image.is_empty():
@@ -465,6 +488,43 @@ func _check_draw() -> void:
 		probe_result.text = "NOT VISIBLE: no model pixels."
 	else:
 		probe_result.text = "VISIBLE: %.2f%% of sampled frame." % percent
+
+# One lightweight, fixed-world grid: 25cm spacing. No floor collision or
+# extra gameplay object. It is hidden during the model-only GPU draw test.
+func _make_travel_floor() -> MeshInstance3D:
+	var mesh := ImmediateMesh.new()
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("#75858b")
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES, material)
+	for i in range(-12, 13):
+		var x := float(i) * 0.25
+		mesh.surface_add_vertex(Vector3(x, -0.006, -3.0))
+		mesh.surface_add_vertex(Vector3(x, -0.006, 3.0))
+		mesh.surface_add_vertex(Vector3(-3.0, -0.006, x))
+		mesh.surface_add_vertex(Vector3(3.0, -0.006, x))
+	mesh.surface_end()
+	var result := MeshInstance3D.new()
+	result.mesh = mesh
+	result.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return result
+
+func _toggle_travel(enabled: bool) -> void:
+	if not is_instance_valid(current) or String(selected.get("category", "")) != "swat_candidate":
+		return
+	SwatPreview.reset_travel(current)
+	travel_floor.visible = enabled
+	_replay()
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(current) or String(selected.get("category", "")) != "swat_candidate" or not travel_toggle.button_pressed:
+		return
+	var previous := current.position
+	var finished := SwatPreview.advance_travel(current, delta)
+	if current.position != previous:
+		_update_camera()
+	if finished:
+		probe_result.text = "Travel finished (1.6 m). Tap REPLAY."
 
 func _show_credits() -> void:
 	if selected.is_empty():
@@ -496,8 +556,11 @@ func _update_camera() -> void:
 	var y := deg_to_rad(yaw)
 	var e := deg_to_rad(elevation)
 	var direction := Vector3(sin(y)*cos(e),sin(e),cos(y)*cos(e))
-	camera.position = target + direction * maxf(12.0,framing*3.0)
-	camera.look_at(target,Vector3.UP)
+	var focus := target
+	if is_instance_valid(current) and String(selected.get("category", "")) == "swat_candidate":
+		focus += current.position
+	camera.position = focus + direction * maxf(12.0,framing*3.0)
+	camera.look_at(focus,Vector3.UP)
 	camera.size = framing * zoom
 
 func _close() -> void:

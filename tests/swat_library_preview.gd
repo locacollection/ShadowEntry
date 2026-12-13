@@ -83,6 +83,22 @@ func _run() -> void:
 			check(player.current_animation == Preview.MODES[i], "Correct frozen clip")
 			browser._replay()
 			check(player.speed_scale == 1.0, "Playback enabled")
+		# Actual translated playback with a fixed reference floor, rather
+		# than evaluating a walking animation on a stationary actor.
+		check(browser.travel_toggle.button_pressed and browser.travel_floor.visible, "Travel reference enabled by default")
+		for mode in ["walk", "walk_b", "strafe_l", "strafe_r"]:
+			Preview.reset_travel(mount)
+			Preview.play(mount, mode)
+			var velocity := Preview.travel_velocity(mount, mode)
+			check(velocity.length() >= 0.05 and velocity.length() <= 2.5, "Valid calibrated travel velocity")
+			Preview.advance_travel(mount, 0.1)
+			check(mount.position.distance_to(velocity * 0.1) < 0.001, "Preview uses measured direction and speed")
+			check(Preview.advance_travel(mount, 100.0), "Travel stops at bounded endpoint")
+			check(absf(mount.position.length() - 1.6) < 0.001 and player.speed_scale == 0.0, "No teleport or excess travel")
+			Preview.reset_travel(mount)
+			check(mount.position.is_zero_approx(), "Explicit replay resets travel")
+		browser.travel_toggle.button_pressed = false
+		check(not browser.travel_floor.visible, "In-place mode hides reference grid")
 		browser._clear_preview()
 		check(not is_instance_valid(browser.current), "Preview released on selection change")
 	paused = false
