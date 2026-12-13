@@ -333,3 +333,11 @@ jobs:
           test "$(grep -c '^V2_MOTION_FRAME ' .work/native-motion-render.log)" -eq 15
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/native-motion-check.log .work/native-motion-render.log; then exit 1; fi
           grep -E '^V2_(NATIVE_MOTION|MOTION_FRAME)' .work/native-motion-render.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Classify locomotion quality without approving candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s dev/production/animations -p 'test_locomotion_quality.py' -v
+          python dev/production/animations/locomotion_quality.py .work/retarget-review | tee .work/locomotion-quality.log
+          grep -F 'V2_LOCOMOTION_QUALITY PASS reviewed=5 approved=0' .work/locomotion-quality.log
+          grep -E '^V2_LOCOMOTION_QUALITY ' .work/locomotion-quality.log >> "$GITHUB_STEP_SUMMARY"
