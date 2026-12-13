@@ -96,13 +96,22 @@ static func sample(model: Node3D, mode: String, fraction: float) -> void:
 	var clip := clip_for(player,mode)
 	if clip.is_empty():
 		return
+	# Always start from the imported scene's unmodified pose. Animation
+	# tracks need not cover every bone; procedural IK and crossfades must
+	# never become the starting pose of the next raw clip sample.
+	var rig := skeleton(model)
+	if is_instance_valid(rig):
+		if not model.has_meta("imported_base_pose"):
+			model.set_meta("imported_base_pose", capture_pose(rig))
+		var base_pose: Array[Transform3D] = model.get_meta("imported_base_pose")
+		if base_pose.size() == rig.get_bone_count():
+			for index in range(base_pose.size()):
+				rig.set_bone_pose(index, base_pose[index])
 	if player.current_animation != clip:
 		player.play(clip)
 	var animation := player.get_animation(clip)
 	player.seek(fposmod(fraction,1.0) * animation.length,true)
-	# The game samples clips manually instead of letting the AnimationPlayer
-	# clock run. Resolve bone transforms before subsequent pose queries.
-	var rig := skeleton(model)
+	# Resolve bone transforms before subsequent pose queries.
 	if is_instance_valid(rig):
 		rig.force_update_all_bone_transforms()
 
