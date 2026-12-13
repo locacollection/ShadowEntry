@@ -15,6 +15,7 @@ const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.g
 const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
 const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_details.gd")
 const ContactShadow = preload("res://scripts/rendering/operator_contact_shadow.gd")
+const DynamicShadow = preload("res://scripts/rendering/operator_dynamic_shadow.gd")
 const OperatorLighting = preload("res://scripts/rendering/operator_zone_lighting.gd")
 var actor_lights: Dictionary = {}
 var actor_light_layers: Dictionary = {}
@@ -272,6 +273,7 @@ func _set_snapshot(enabled: bool) -> void:
 			var frozen: Node3D = result.get("mount")
 			if is_instance_valid(frozen):
 				OperatorLighting.tag_meshes(frozen, int(actor_light_layers.get(id, 0)))
+				DynamicShadow.enable_model(frozen)
 			snapshots[id] = result
 	_sync()
 
@@ -347,12 +349,15 @@ func _actor_proxy(id: StringName) -> Node3D:
 	proxy.add_child(body)
 	var heading := _mesh_box(proxy, Vector3(0.32, 0.15, 0.13), Color("#b7d4c5"))
 	heading.position = Vector3(0.23, 1.25, 0)
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	heading.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bodies[id] = [body, heading]
 	var mount := Node3D.new()
 	proxy.add_child(mount)
 	var original := CharacterRig.new()
 	proxy.add_child(original)
 	original.build_world_body(mount)
+	DynamicShadow.enable_model(mount)
 	articulated[id] = original
 	articulated_mounts[id] = mount
 	var rig := LicensedCharacter.attach(proxy)
@@ -362,6 +367,7 @@ func _actor_proxy(id: StringName) -> Node3D:
 		var police_surfaces := LicensedCharacter.apply_police_materials(rig)
 		rig.set_meta("police_surfaces", police_surfaces)
 		rig.set_meta("protective_detail_surfaces", EquipmentDetails.attach(rig))
+		DynamicShadow.enable_model(rig)
 		rig_skeletons[id] = LicensedCharacter.skeleton(rig)
 		var skeleton: Skeleton3D = rig_skeletons[id]
 		if is_instance_valid(skeleton):

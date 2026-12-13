@@ -1,6 +1,7 @@
 extends Node3D
 ## Standalone visual-only fixture. No gameplay collision or input ownership.
 const Scale = preload("res://scripts/world/world_scale.gd")
+const DynamicShadow = preload("res://scripts/rendering/operator_dynamic_shadow.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
 const WALL_HEIGHT := Scale.WALL_CUTAWAY_METERS
 var live_mode := false
@@ -134,11 +135,7 @@ func _ready() -> void:
 	if detailed_art:
 		light.name = "SceneSun"
 		light.light_color = Lighting.SUN["color"]
-		light.shadow_opacity = 0.52
-		light.shadow_blur = 2.0
-		light.shadow_bias = 0.06
-		light.shadow_normal_bias = 0.35
-		light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		DynamicShadow.configure_sun(light)
 		light.directional_shadow_max_distance = 35.0
 		var fill := DirectionalLight3D.new()
 		fill.rotation_degrees = Vector3(-65, 145, 0)
