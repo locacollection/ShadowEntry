@@ -98,6 +98,8 @@ def cloth_grid(name, nx, ny, location, surface, mat, repeat, thickness):
         for li in face.loop_indices:
             p=mesh.vertices[mesh.loops[li].vertex_index].co
             uv.data[li].uv=(p.x/repeat,p.y/repeat)
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
     bpy.context.view_layer.objects.active=obj
     mod=obj.modifiers.new("Fabric thickness","SOLIDIFY"); mod.thickness=thickness
     bpy.ops.object.modifier_apply(modifier=mod.name)
@@ -185,7 +187,7 @@ def group_asset(asset_id,objects,provenance):
     output=out/(asset_id+".glb")
     bpy.ops.export_scene.gltf(filepath=str(output),export_format="GLB",use_selection=True,export_animations=False)
     report={"id":asset_id,"status":"candidate","approval":False,"dimensions_m":list(dims),"triangles":triangles,"sha256":hashlib.sha256(output.read_bytes()).hexdigest(),"provenance":provenance,"uniform_scale":1.0}
-    print("BEDROOM_ASSET",json.dumps(report,sort_keys=True),flush=True)
+    print("BEDROOM_ASSET",json.dumps({k:report[k] for k in ("id","dimensions_m","triangles","sha256")},sort_keys=True),flush=True)
     return root,dims,report
 
 bed_root,bed_dim,bed_report=group_asset("double_bed",bed,{"geometry":"Original Shadow Entry authored mesh","materials":[manifest["rough_linen"],manifest["cotton_jersey"]]})
