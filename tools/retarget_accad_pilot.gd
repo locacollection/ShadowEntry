@@ -664,7 +664,7 @@ func trial_body_motion(clip: Animation, data: Dictionary, rig: Skeleton3D, mappi
 	var indices := {}
 	for i in range(joints.size()):
 		indices[role(joints[i]["name"])] = i
-	var source_lateral := point(positions[0], {"RightUpLeg": indices["rightupleg"]}, "RightUpLeg") - point(positions[0], {"LeftUpLeg": indices["leftupleg"]}, "LeftUpLeg")
+	var source_lateral := vec(positions[0][int(indices["rightupleg"])]) - vec(positions[0][int(indices["leftupleg"])])
 	source_lateral.y = 0.0
 	source_lateral = source_lateral.normalized()
 	var alignment := anatomical_frame(rig, mapping) * Basis(source_lateral, Vector3.UP, source_lateral.cross(Vector3.UP).normalized()).inverse()
@@ -725,7 +725,9 @@ func trial_body_motion(clip: Animation, data: Dictionary, rig: Skeleton3D, mappi
 				var reference: Basis = item["reference"]
 				var conversion: Basis = item["conversion"]
 				var delta := conversion * source_local_basis(frames[k], joints, int(item["source"])) * reference.inverse() * conversion.inverse()
-				var rotation := delta.orthonormalized().get_rotation_quaternion()
+				var rotation := delta.orthonormalized().get_rotation_quaternion().normalized()
+				if rotation.w < 0.0:
+					rotation = -rotation
 				var angle := Quaternion.IDENTITY.angle_to(rotation)
 				var cap := deg_to_rad(8.0 if item["group"] == "pelvis" else 12.0)
 				var phase := float(k) / float(count)
@@ -735,11 +737,13 @@ func trial_body_motion(clip: Animation, data: Dictionary, rig: Skeleton3D, mappi
 				rig.set_bone_pose_rotation(bone, (applied * rig.get_bone_pose_rotation(bone)).normalized())
 				maximum = maxf(maximum, rad_to_deg(Quaternion.IDENTITY.angle_to(applied)))
 			rig.force_update_all_bone_transforms()
-			if include_pelvis:
+			if include_pelvis and body.has(int(mapping["hips"])) and k > 0:
 				for foot in feet:
 					var old: Transform3D = feet[foot]
 					var goal := rig.global_transform * old.origin
-					Feet.correct_chain(rig, int(foot), goal)
+					var solved := Feet.correct_chain(rig, int(foot), goal)
+					if not solved:
+						max_foot_error = maxf(max_foot_error, 1.0)
 					set_global_rotation(rig, int(foot), old.basis.orthonormalized())
 					max_foot_error = maxf(max_foot_error, (rig.global_transform * rig.get_bone_global_pose(int(foot)).origin).distance_to(goal))
 			for bone in tracks:
@@ -879,7 +883,7 @@ func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Ske
 		candidate.set_meta("accad_support_trial", support)
 		print("ACCAD_SUPPORT_TRIAL ", JSON.stringify(support))
 		if bool(support.get("accepted", false)):
-			contact = measure_loop_contact(candidate, rig, mapping, player)
+			contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
 			ground["after_max_m"] = support["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
@@ -888,7 +892,7 @@ func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Ske
 		candidate.set_meta("accad_orientation_trial", orientation)
 		print("ACCAD_ORIENTATION_TRIAL ", JSON.stringify(orientation))
 		if bool(orientation.get("accepted", false)):
-			contact = measure_loop_contact(candidate, rig, mapping, player)
+			contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
 			ground["after_max_m"] = orientation["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
@@ -897,7 +901,7 @@ func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Ske
 		candidate.set_meta("accad_body_trial", body_trial)
 		print("ACCAD_BODY_TRIAL ", JSON.stringify(body_trial))
 		if bool(body_trial.get("accepted", false)):
-			contact = measure_loop_contact(candidate, rig, mapping, player)
+			contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
 			ground["after_max_m"] = body_trial["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
@@ -906,7 +910,7 @@ func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Ske
 			candidate.set_meta("accad_heading_trial", heading)
 			print("ACCAD_HEADING_TRIAL ", JSON.stringify(heading))
 			if bool(heading.get("accepted", false)):
-				contact = measure_loop_contact(candidate, rig, mapping, player)
+				contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 	player.stop()
 	library.remove_animation(&"pilot")
 	player.clear_caches()
@@ -944,7 +948,7 @@ func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Ske
 	candidate.set_meta("accad_contact", contact)
 	print("ACCAD_CONTACT ", JSON.stringify(contact))
 	report["accepted"] = true
-	report["status"] = "experimental pose closure only; velocity continuity and support drift unverified"
+	report["status"] = "experimental closed cycle with guarded contact, orientation, body and heading trials; device acceptance pending"
 	source.set_meta("accad_loop_trial", report)
 	candidate.set_meta("accad_loop_trial", report)
 	candidate.loop_mode = Animation.LOOP_LINEAR
