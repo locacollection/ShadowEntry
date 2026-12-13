@@ -150,12 +150,15 @@ func validation_errors() -> Array[String]:
 
 ## Save only complete valid maps, to a private authoring slot, never content/.
 const SAVE_PATH := "user://map_authoring_draft.json"
-func save() -> bool:
+func save(path: String = SAVE_PATH) -> bool:
+	if not _private_slot(path):
+		error = "Invalid private draft path."
+		return false
 	var errors := validation_errors()
 	if not errors.is_empty():
 		error = "\n".join(errors)
 		return false
-	var temp := SAVE_PATH + ".tmp"
+	var temp := path + ".tmp"
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if file == null:
 		error = "Cannot open draft file."
@@ -164,15 +167,21 @@ func save() -> bool:
 	file.flush()
 	var write_error := file.get_error()
 	file.close()
-	if write_error != OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(SAVE_PATH)) != OK:
+	if write_error != OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(path)) != OK:
 		error = "Cannot save draft."
 		return false
 	error = ""
 	return true
 
-func load_saved() -> bool:
-	var loaded := Document.load_document(SAVE_PATH)
+func load_saved(path: String = SAVE_PATH) -> bool:
+	if not _private_slot(path):
+		error = "Invalid private draft path."
+		return false
+	var loaded := Document.load_document(path)
 	if not loaded["ok"]:
 		error = "\n".join(loaded["errors"])
 		return false
 	return _commit(loaded["document"])
+
+static func _private_slot(path: String) -> bool:
+	return path.begins_with("user://map_authoring_") and path.ends_with(".json") and not path.substr(7).contains("/") and not path.contains("..") and not path.contains("\\")
