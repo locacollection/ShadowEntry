@@ -21,17 +21,25 @@ echo '810af788a0053a41a55098dfeca7e1e81c0ee3dc0266b71d44fdb3b3b232ea78  mobile-b
 printf 'config_version=5\n[application]\nconfig/name="SWAT library fixture"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$fixture/project.godot"
 cp "$out/mobile-balanced.glb" "$fixture/"
 cp assets/characters/licensed/soldier.glb "$fixture/"
-cp tools/retarget_swat_candidate.gd "$fixture/"
+cp tools/{retarget_swat_candidate,retarget_accad_pilot}.gd "$fixture/"
 cp scripts/rendering/{skeletal_compatibility,cpu_skin_diagnostic,skeletal_foot_placement}.gd "$fixture/scripts/rendering/"
 timeout 180s godot --headless --path "$fixture" --editor --import > "$work/import.txt" 2>&1 || { tail -n 100 "$work/import.txt"; exit 1; }
 timeout 240s godot --headless --path "$fixture" --script res://retarget_swat_candidate.gd 2>&1 | tee "$work/retarget.txt"
 grep -F 'SWAT_RETARGET_RESULT failures=0' "$work/retarget.txt"
 if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$work/import.txt" "$work/retarget.txt"; then exit 1; fi
+python3 -m pip install --only-binary=:all: numpy==2.2.6
+python3 tools/extract_accad_cycles.py --output "$work/accad-cycles" | tee "$work/accad-source.txt"
+grep -F 'ACCAD_CYCLE_PASS 2' "$work/accad-source.txt"
+timeout 240s godot --headless --path "$fixture" --script res://retarget_accad_pilot.gd -- "$work/accad-cycles" 2>&1 | tee "$work/accad-target.txt"
+grep -F 'ACCAD_TARGET_RESULT failures=0' "$work/accad-target.txt"
+if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$work/accad-target.txt"; then exit 1; fi
 dest="$workspace/assets/characters/swat_preview"
 mkdir -p "$dest"
-cp "$out/mobile-balanced.glb" "$fixture/retargeted_swat_library.res" "$dest/"
+cp "$out/mobile-balanced.glb" "$fixture/retargeted_swat_library.res" "$fixture/accad_target_pilot.res" "$dest/"
 cp "$out/source-license.txt" "$dest/CREDITS.txt"
 printf '\nShadow Entry modifications: texture resizing, mesh simplification, normalized preview scale and animation retargeting.\n' >> "$dest/CREDITS.txt"
 cat "$workspace/assets/characters/licensed/CREDITS.txt" >> "$dest/CREDITS.txt"
+cat "$work/accad-cycles/CREDITS.txt" >> "$dest/CREDITS.txt"
+test -s "$dest/accad_target_pilot.res"
 test -s "$dest/retargeted_swat_library.res"
 echo "SWAT_LIBRARY_ASSETS_READY"
