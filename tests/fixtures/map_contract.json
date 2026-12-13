@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "id": "map_contract_fixture",
+  "title": "Technical map fixture, not production",
+  "bounds_m": [
+    0,
+    0,
+    8,
+    6
+  ],
+  "rooms": [
+    {
+      "id": "room_a",
+      "rect_m": [
+        0.2,
+        0.2,
+        4,
+        5.8
+      ]
+    },
+    {
+      "id": "room_b",
+      "rect_m": [
+        4,
+        0.2,
+        7.8,
+        5.8
+      ]
+    }
+  ],
+  "walls": [
+    {
+      "id": "wall_a",
+      "a": [
+        4,
+        0.2
+      ],
+      "b": [
+        4,
+        5.8
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": [
+        {
+          "id": "door_a",
+          "kind": "doorway",
+          "start_m": 2,
+          "width_m": 1,
+          "height_m": 2.1,
+          "sill_m": 0
+        }
+      ]
+    },
+    {
+      "id": "wall_b",
+      "a": [
+        0.3,
+        0.3
+      ],
+      "b": [
+        3.7,
+        0.3
+      ],
+      "thickness_m": 0.15,
+      "height_m": 2.6,
+      "channels": {
+        "movement": false,
+        "vision": true,
+        "cover": false
+      },
+      "openings": []
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_a",
+      "asset_id": "fixture_only",
+      "footprint_m": [
+        1,
+        1,
+        2,
+        2
+      ],
+      "height_m": 0.8,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      }
+    }
+  ],
+  "spawns": [
+    {
+      "id": "spawn_a",
+      "room_id": "room_a",
+      "position_m": [
+        3,
+        3
+      ],
+      "radius_m": 0.3,
+      "facing_deg": 0
+    },
+    {
+      "id": "spawn_b",
+      "room_id": "room_b",
+      "position_m": [
+        5,
+        3
+      ],
+      "radius_m": 0.3,
+      "facing_deg": 180
+    }
+  ]
+}

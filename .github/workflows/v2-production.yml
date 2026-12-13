@@ -10,6 +10,10 @@ on:
       - '.github/workflows/v2-production.yml'
       - 'project.godot'
       - 'scenes/**'
+      - 'app/**'
+      - 'game/**'
+      - 'content/**'
+      - 'tests/**'
 permissions:
   contents: read
 concurrency:
@@ -74,6 +78,8 @@ jobs:
           test -s .work/godot-fixture/model.glb.import
           "$godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee .work/fixture/project-import.log
           "$godot" --headless --path "$GITHUB_WORKSPACE" --quit-after 30 2>&1 | tee .work/fixture/startup.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/map_contract_test.gd 2>&1 | tee .work/fixture/map-test.log
+          grep -F "V2_MAP_CONTRACT failures=0" .work/fixture/map-test.log
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/*.log; then exit 1; fi
       - name: Compact review evidence
         if: always()
