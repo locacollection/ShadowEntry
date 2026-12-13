@@ -256,6 +256,102 @@ func ground_pilot(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player:
 	print("ACCAD_GROUND ", JSON.stringify(result))
 	return after <= 0.035 and after <= before + 0.001
 
+# Separate experimental cycle closure from the genuine one-shot capture.
+# Reject large discrepancies rather than hiding them with an abrupt reset.
+func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
+	var candidate := source.duplicate(true) as Animation
+	var largest_angle := 0.0
+	var largest_position := 0.0
+	var hips: int = mapping["hips"]
+	var parent := rig.get_bone_parent(hips)
+	var parent_basis := rig.global_transform.basis
+	if parent >= 0:
+		parent_basis *= rig.get_bone_global_pose(parent).basis
+	for track in range(candidate.get_track_count()):
+		var count := candidate.track_get_key_count(track)
+		if count < 2:
+			return null
+		if candidate.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			var first: Quaternion = candidate.track_get_key_value(track, 0)
+			var last: Quaternion = candidate.track_get_key_value(track, count - 1)
+			largest_angle = maxf(largest_angle, rad_to_deg(first.angle_to(last)))
+		elif candidate.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			var first: Vector3 = candidate.track_get_key_value(track, 0)
+			var last: Vector3 = candidate.track_get_key_value(track, count - 1)
+			largest_position = maxf(largest_position, (parent_basis * (last - first)).length())
+	var report := {"max_raw_rotation_deg": largest_angle, "max_raw_pelvis_seam_m": largest_position, "accepted": false}
+	if largest_angle > 35.0 or largest_position > 0.07:
+		report["reason"] = "source endpoint mismatch outside correction budget"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	# Blend both ends toward a common midpoint, with a smooth falloff over
+	# 20% of each end. Mid-cycle samples retain their recorded values.
+	for track in range(candidate.get_track_count()):
+		var count := candidate.track_get_key_count(track)
+		var kind := candidate.track_get_type(track)
+		var first: Variant = candidate.track_get_key_value(track, 0)
+		var last: Variant = candidate.track_get_key_value(track, count - 1)
+		var midpoint: Variant
+		if kind == Animation.TYPE_ROTATION_3D:
+			midpoint = (first as Quaternion).slerp(last, 0.5).normalized()
+		elif kind == Animation.TYPE_POSITION_3D:
+			midpoint = (first as Vector3).lerp(last, 0.5)
+		else:
+			return null
+		for index in range(count):
+			var phase := candidate.track_get_key_time(track, index) / candidate.length
+			var edge := minf(phase, 1.0 - phase)
+			var weight := 1.0 - smoothstep(0.0, 0.2, edge)
+			if weight <= 0.0:
+				continue
+			var original: Variant = candidate.track_get_key_value(track, index)
+			var corrected: Variant
+			if kind == Animation.TYPE_ROTATION_3D:
+				corrected = (original as Quaternion).slerp(midpoint, weight).normalized()
+			else:
+				corrected = (original as Vector3).lerp(midpoint, weight)
+			candidate.track_set_key_value(track, index, corrected)
+	var library := player.get_animation_library(&"")
+	library.add_animation(&"pilot", candidate)
+	var grounded := ground_pilot(candidate, rig, mapping, player, model, mount)
+	player.stop()
+	library.remove_animation(&"pilot")
+	player.clear_caches()
+	if not grounded:
+		report["reason"] = "loop correction failed floor tolerance"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	var final_seam := 0.0
+	for track in range(candidate.get_track_count()):
+		var count := candidate.track_get_key_count(track)
+		if candidate.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			var first: Vector3 = candidate.track_get_key_value(track, 0)
+			var last: Vector3 = candidate.track_get_key_value(track, count - 1)
+			final_seam = maxf(final_seam, (parent_basis * (last - first)).length())
+		elif candidate.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			var first: Quaternion = candidate.track_get_key_value(track, 0)
+			var last: Quaternion = candidate.track_get_key_value(track, count - 1)
+			if first.angle_to(last) > deg_to_rad(0.1):
+				report["reason"] = "rotation endpoint did not close"
+				source.set_meta("accad_loop_trial", report)
+				print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+				return null
+	report["closed_pelvis_seam_m"] = final_seam
+	if final_seam > 0.002:
+		report["reason"] = "grounded pelvis endpoint did not close"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	report["accepted"] = true
+	report["status"] = "experimental pose closure only; velocity continuity and support drift unverified"
+	source.set_meta("accad_loop_trial", report)
+	candidate.set_meta("accad_loop_trial", report)
+	candidate.loop_mode = Animation.LOOP_LINEAR
+	print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+	return candidate
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() < 1 or args.size() > 2:
@@ -310,6 +406,7 @@ func _run() -> void:
 	player.root_node = NodePath("..")
 	player.add_animation_library(&"", baseline)
 	var output := AnimationLibrary.new()
+	var loop_output := AnimationLibrary.new()
 	for mode in ["walk", "walk_b"]:
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0].path_join(mode + ".json")))
 		if not parsed is Dictionary:
@@ -331,6 +428,10 @@ func _run() -> void:
 			player.stop()
 			baseline.remove_animation(&"pilot")
 			player.clear_caches()
+			if output.has_animation(StringName(mode)):
+				var loop := try_loop(clip, rig, mapping, player, model, mount)
+				if loop != null:
+					loop_output.add_animation(StringName(mode), loop)
 	if output.get_animation_list().size() != 2:
 		fail("Expected two target pilot clips")
 	if errors.is_empty():
@@ -341,6 +442,15 @@ func _run() -> void:
 			var reloaded := load(output_path) as AnimationLibrary
 			if reloaded == null or reloaded.get_animation_list().size() != 2:
 				fail("Pilot roundtrip failed")
+	if errors.is_empty() and not loop_output.get_animation_list().is_empty():
+		var loop_path := "res://" + String(profile["output"]).trim_suffix(".res") + "_loops.res"
+		if loop_path == "res://" + String(profile["stance_library"]) or ResourceSaver.save(loop_output, loop_path) != OK:
+			fail("Could not save isolated loop experiment")
+		else:
+			var reloaded := load(loop_path) as AnimationLibrary
+			if reloaded == null or reloaded.get_animation_list().size() != loop_output.get_animation_list().size():
+				fail("Loop experiment roundtrip failed")
+	print("ACCAD_PROFILE_RESULT ", JSON.stringify({"character_id": profile["character_id"], "stance_id": profile["stance_id"], "height_m": profile["height_m"], "single_cycles": output.get_animation_list().size(), "loop_candidates": loop_output.get_animation_list().size()}))
 	print("ACCAD_TARGET_RESULT failures=", errors.size())
 	mount.free()
 	quit(0 if errors.is_empty() else 1)
