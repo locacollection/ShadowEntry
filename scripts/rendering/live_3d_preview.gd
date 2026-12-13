@@ -106,7 +106,7 @@ func setup(game) -> void:
 	render_status = Label.new()
 	render_status.add_theme_font_size_override("font_size", 12)
 	render_status.clip_text = true
-	render_status.text = "Model: articulated"
+	render_status.text = "Model: skin pending"
 	column.add_child(render_status)
 	full_toggle = CheckButton.new()
 	full_toggle.text = "Playable 3D view"
