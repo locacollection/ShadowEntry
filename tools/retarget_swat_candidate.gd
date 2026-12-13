@@ -2,6 +2,7 @@ extends SceneTree
 # Offline candidate experiment: bake the existing licensed locomotion onto the
 # replacement skeleton. Do not install or change any live game resources.
 const Compatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
+const Feet = preload("res://scripts/rendering/skeletal_foot_placement.gd")
 const CLIPS := {"idle": "ready_idle", "walk": "mocap_walk_F", "walk_b": "mocap_walk_B", "strafe_l": "mocap_walk_L", "strafe_r": "mocap_walk_R"}
 const REQUIRED := ["hips", "spine", "head", "leftupleg", "leftleg", "leftfoot", "rightupleg", "rightleg", "rightfoot", "leftarm", "leftforearm", "lefthand", "rightarm", "rightforearm", "righthand"]
 const HEIGHT := 1.80
@@ -214,6 +215,195 @@ func ground_locomotion(player: AnimationPlayer, target: Skeleton3D, model: Node3
 	print("SWAT_GROUND ", JSON.stringify({"mode": mode, "before_max_m": before, "after_max_m": after, "max_correction_m": max_offset}))
 	return {"mode": mode, "before_max_m": before, "after_max_m": after}
 
+# In-place motion is not stationary-foot motion. Estimate the constant
+# horizontal travel that best cancels the low-foot motion, then correct
+# only residual contact drift, not the intended backward support sweep.
+const SUPPORT_LIMIT := 0.06
+const SUPPORT_RADIUS := 5
+
+func support_samples(player: AnimationPlayer, rig: Skeleton3D, mode: String, clip: Animation, feet: Array[int], toes: Array[int]) -> Array[Dictionary]:
+	var samples: Array[Dictionary] = []
+	for step in range(GROUND_SAMPLES):
+		reset_pose(rig)
+		player.play(StringName(mode))
+		player.seek(clip.length * float(step) / float(GROUND_SAMPLES), true)
+		rig.force_update_all_bone_transforms()
+		var points: Array[Vector3] = []
+		var heights: Array[float] = []
+		for side in range(2):
+			var ankle := rig.global_transform * rig.get_bone_global_pose(feet[side]).origin
+			var toe := rig.global_transform * rig.get_bone_global_pose(toes[side]).origin
+			points.append(ankle)
+			heights.append(toe.y)
+		samples.append({"points": points, "heights": heights})
+	return samples
+
+func support_weights(samples: Array[Dictionary]) -> Array[Vector2]:
+	var lows := Vector2(INF, INF)
+	for sample_value in samples:
+		var heights: Array = sample_value["heights"]
+		lows.x = minf(lows.x, float(heights[0]))
+		lows.y = minf(lows.y, float(heights[1]))
+	var result: Array[Vector2] = []
+	for sample_value in samples:
+		var heights: Array = sample_value["heights"]
+		result.append(Vector2(
+			1.0 - smoothstep(0.018, 0.055, float(heights[0]) - lows.x),
+			1.0 - smoothstep(0.018, 0.055, float(heights[1]) - lows.y)))
+	return result
+
+func horizontal(point: Vector3) -> Vector2:
+	return Vector2(point.x, point.z)
+
+func fit_support_velocity(samples: Array[Dictionary], weights: Array[Vector2], dt: float) -> Vector2:
+	var sum := Vector2.ZERO
+	var total := 0.0
+	for i in range(samples.size()):
+		var next := (i + 1) % samples.size()
+		for side in range(2):
+			var weight := minf(weights[i][side], weights[next][side])
+			var a: Vector3 = samples[i]["points"][side]
+			var b: Vector3 = samples[next]["points"][side]
+			sum -= (horizontal(b) - horizontal(a)) * weight / dt
+			total += weight
+	return sum / total if total >= 4.0 else Vector2.ZERO
+
+func support_drift(samples: Array[Dictionary], weights: Array[Vector2], velocity: Vector2, dt: float) -> float:
+	var total := 0.0
+	var sum := 0.0
+	for i in range(samples.size()):
+		var next := (i + 1) % samples.size()
+		for side in range(2):
+			var weight := minf(weights[i][side], weights[next][side])
+			var a: Vector3 = samples[i]["points"][side]
+			var b: Vector3 = samples[next]["points"][side]
+			var residual := horizontal(b) - horizontal(a) + velocity * dt
+			sum += residual.length_squared() * weight
+			total += weight
+	return sqrt(sum / maxf(total, 0.00001))
+
+func support_offset(samples: Array[Dictionary], weights: Array[Vector2], index: int, side: int, velocity: Vector2, dt: float) -> Vector2:
+	var center: Vector3 = samples[index]["points"][side]
+	var sum := Vector2.ZERO
+	var total := 0.0
+	for direction in [-1, 1]:
+		for distance in range(1, SUPPORT_RADIUS + 1):
+			var delta: int = distance * direction
+			var other := posmod(index + delta, samples.size())
+			# Never average across a swing interval.
+			var weight := weights[other][side]
+			if weight < 0.2:
+				break
+			var point: Vector3 = samples[other]["points"][side]
+			var residual := horizontal(point) - horizontal(center) + velocity * float(delta) * dt
+			var influence := weight * (1.0 - float(distance) / float(SUPPORT_RADIUS + 1))
+			sum += residual * influence
+			total += influence
+	if total <= 0.00001:
+		return Vector2.ZERO
+	return (sum / total).limit_length(SUPPORT_LIMIT) * weights[index][side]
+
+func refine_support(player: AnimationPlayer, rig: Skeleton3D, model: Node3D, mount: Node3D, map: Dictionary, mode: String, original: Animation) -> Dictionary:
+	var foot_indices: Array[int] = [int(map["leftfoot"]), int(map["rightfoot"])]
+	if not map.has("lefttoebase") or not map.has("righttoebase"):
+		return {"mode": mode, "accepted": false, "reason": "missing toe roles"}
+	var toe_indices: Array[int] = [int(map["lefttoebase"]), int(map["righttoebase"])]
+	var baseline := support_samples(player, rig, mode, original, foot_indices, toe_indices)
+	var weights := support_weights(baseline)
+	var dt := original.length / float(GROUND_SAMPLES)
+	var velocity := fit_support_velocity(baseline, weights, dt)
+	var before := support_drift(baseline, weights, velocity, dt)
+	var result := {"mode": mode, "accepted": false, "travel_x": velocity.x, "travel_z": velocity.y,
+		"speed_mps": velocity.length(), "before_step_rms_m": before, "after_step_rms_m": before, "max_shift_m": 0.0}
+	if not velocity.is_finite() or velocity.length() < 0.05 or velocity.length() > 2.5 or before < 0.0001:
+		result["reason"] = "insufficient reliable support motion"
+		return result
+	var trial := original.duplicate(true) as Animation
+	var tracks := {}
+	var frames := {}
+	for foot in foot_indices:
+		var bone := foot
+		for _link in range(3):
+			var suffix := ":" + String(rig.get_bone_name(bone))
+			for track in range(trial.get_track_count()):
+				if trial.track_get_type(track) == Animation.TYPE_ROTATION_3D and String(trial.track_get_path(track)).ends_with(suffix):
+					tracks[bone] = track
+					frames[bone] = []
+					break
+			bone = rig.get_bone_parent(bone)
+	if tracks.size() != 6:
+		result["reason"] = "missing leg rotation tracks"
+		return result
+	var max_shift := 0.0
+	for i in range(GROUND_SAMPLES):
+		reset_pose(rig)
+		player.play(StringName(mode))
+		player.seek(original.length * float(i) / float(GROUND_SAMPLES), true)
+		rig.force_update_all_bone_transforms()
+		for side in range(2):
+			var foot := foot_indices[side]
+			var offset := support_offset(baseline, weights, i, side, velocity, dt)
+			if offset.length() < 0.0001:
+				continue
+			var old_point := rig.global_transform * rig.get_bone_global_pose(foot).origin
+			var goal := old_point + Vector3(offset.x, 0.0, offset.y)
+			var saved: Array[Quaternion] = []
+			var chain: Array[int] = [foot, rig.get_bone_parent(foot), rig.get_bone_parent(rig.get_bone_parent(foot))]
+			for bone in chain:
+				saved.append(rig.get_bone_pose_rotation(bone))
+			var solved := Feet.correct_chain(rig, foot, goal)
+			var actual := rig.global_transform * rig.get_bone_global_pose(foot).origin
+			if not solved or actual.distance_to(goal) > 0.012 or absf(actual.y - old_point.y) > 0.006 or actual.distance_to(old_point) > SUPPORT_LIMIT + 0.005:
+				for k in range(chain.size()):
+					rig.set_bone_pose_rotation(chain[k], saved[k])
+				rig.force_update_all_bone_transforms()
+			else:
+				max_shift = maxf(max_shift, actual.distance_to(old_point))
+		for bone in tracks:
+			frames[bone].append(rig.get_bone_pose_rotation(int(bone)))
+	for bone in tracks:
+		var track: int = tracks[bone]
+		while trial.track_get_key_count(track) > 0:
+			trial.track_remove_key(track, trial.track_get_key_count(track) - 1)
+		for i in range(GROUND_SAMPLES + 1):
+			trial.rotation_track_insert_key(track, original.length * float(i) / float(GROUND_SAMPLES), frames[bone][i % GROUND_SAMPLES])
+	var library := player.get_animation_library(&"")
+	player.stop()
+	library.remove_animation(StringName(mode))
+	library.add_animation(StringName(mode), trial)
+	player.clear_caches()
+	var corrected := support_samples(player, rig, mode, trial, foot_indices, toe_indices)
+	var after := support_drift(corrected, weights, velocity, dt)
+	var ground_error := 0.0
+	var valid := true
+	for step in range(GROUND_SAMPLES * 2):
+		reset_pose(rig)
+		player.play(StringName(mode))
+		player.seek(trial.length * float(step) / float(GROUND_SAMPLES * 2), true)
+		rig.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom):
+			valid = false
+			break
+		ground_error = maxf(ground_error, absf(bottom))
+		for bone in range(rig.get_bone_count()):
+			if bone != int(map["hips"]) and rig.get_bone_pose_position(bone).distance_to(rig.get_bone_rest(bone).origin) > 0.0001:
+				valid = false
+	result["trial_step_rms_m"] = after
+	result["trial_ground_error_m"] = ground_error
+	result["max_shift_m"] = max_shift
+	if valid and ground_error <= GROUND_TOLERANCE and after < before * 0.995 and max_shift > 0.0001:
+		result["accepted"] = true
+		result["after_step_rms_m"] = after
+		trial.set_meta("support_calibration", result)
+	else:
+		player.stop()
+		library.remove_animation(StringName(mode))
+		library.add_animation(StringName(mode), original)
+		player.clear_caches()
+		result["reason"] = "trial did not improve drift within grounding and limb limits"
+	return result
+
 func _run() -> void:
 	var mount := Node3D.new()
 	root.add_child(mount)
@@ -330,13 +520,23 @@ func _run() -> void:
 			grounding.append(result)
 	if grounding.size() != 4:
 		fail("Expected four grounded directional clips")
+	var support: Array[Dictionary] = []
+	for mode in CLIPS:
+		if mode == "idle" or not player.has_animation(StringName(mode)):
+			continue
+		var result := refine_support(player, target, model, mount, target_roles, String(mode), player.get_animation(StringName(mode)))
+		player.get_animation(StringName(mode)).set_meta("support_calibration", result)
+		support.append(result)
+		print("SWAT_SUPPORT ", JSON.stringify(result))
+	if support.size() != 4:
+		fail("Expected support calibration for all four movement clips")
 	var path := "res://retargeted_swat_library.res"
 	if ResourceSaver.save(library, path) != OK:
 		fail("Could not save offline animation library")
 	var reloaded := load(path) as AnimationLibrary
 	if reloaded == null or reloaded.get_animation_list().size() != CLIPS.size():
 		fail("Retarget library roundtrip failed")
-	print("SWAT_RETARGET ", JSON.stringify({"reference_height": fit.size.y, "reference_ground": fit.position.y, "normalization_scale": factor, "matched_bones": pairs.size(), "clips": report, "grounding": grounding, "status": "grounded preview pilot; horizontal foot lock and device acceptance pending"}))
+	print("SWAT_RETARGET ", JSON.stringify({"reference_height": fit.size.y, "reference_ground": fit.position.y, "normalization_scale": factor, "matched_bones": pairs.size(), "clips": report, "grounding": grounding, "support": support, "status": "grounded preview with guarded horizontal drift trials; device acceptance pending"}))
 	print("SWAT_RETARGET_RESULT failures=", errors.size())
 	mount.free()
 	quit(0 if errors.is_empty() else 1)
