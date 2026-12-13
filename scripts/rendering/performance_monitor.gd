@@ -53,7 +53,7 @@ func current_mode() -> String:
 	var preview = host.live_3d_preview
 	if not is_instance_valid(preview) or not preview.renderer_active():
 		return "Original"
-	var actors_label := "CPU pose" if preview.snapshot_enabled else (("Skeletal" if preview.primary_gameplay else "Skeletal test") if preview.skeletal_enabled else "Articulated")
+	var actors_label := "CPU pose" if preview.snapshot_enabled else ("Skeletal raw" if preview.raw_pose_diagnostic else ("Skeletal" if preview.primary_gameplay else "Skeletal test"))
 	if preview.opaque_diagnostic:
 		actors_label += " / opaque"
 	return ("Playable 3D" if preview.full_screen else "3D inset") + " / " + actors_label
