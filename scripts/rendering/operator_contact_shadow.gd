@@ -3,11 +3,11 @@ extends RefCounted
 # lights, physics bodies or per-frame allocations. Shared by all actors.
 const SIZE := Vector2(0.68, 0.54)
 const RECEIVER_OFFSET := 0.018
-const MAX_OPACITY := 0.34
+const MAX_OPACITY := 0.39
 const SHADOW_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
-uniform float strength : hint_range(0.0, 1.0) = 0.34;
+uniform float strength : hint_range(0.0, 1.0) = 0.39;
 void fragment() {
 	vec2 p = (UV - vec2(0.5)) * 2.0;
 	float radius = length(p);
