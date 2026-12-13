@@ -7,3 +7,5 @@
 *.jks
 .env
 __pycache__/
+.work/*
+!.work/.gdignore
