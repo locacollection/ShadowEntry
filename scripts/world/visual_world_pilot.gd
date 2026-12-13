@@ -1,6 +1,7 @@
 extends Node3D
 ## Standalone visual-only fixture. No gameplay collision or input ownership.
 const Scale = preload("res://scripts/world/world_scale.gd")
+const WallSection = preload("res://scripts/rendering/wall_section_profile.gd")
 const DynamicShadow = preload("res://scripts/rendering/operator_dynamic_shadow.gd")
 const Layout = preload("res://scripts/world/interior_layout.gd")
 const WALL_HEIGHT := Scale.WALL_CUTAWAY_METERS
@@ -79,18 +80,28 @@ static func _material(color: Color) -> StandardMaterial3D:
 	material.roughness = 0.9
 	return material
 
-static func build_walls(rectangles: Array[Rect2]) -> ArrayMesh:
+static func build_walls(rectangles: Array[Rect2], detailed: bool = false) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var quads := wall_quads(rectangles, WALL_HEIGHT)
-	for cap in [false, true]:
+	var band_base := WALL_HEIGHT - WallSection.thickness(WALL_HEIGHT)
+	# Surface order stays body, top, then the exposed vertical cap band.
+	for surface in range(3 if detailed else 2):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var count := 0
 		for q in quads:
 			var n: Vector3 = q["normal"]
-			if (n == Vector3.UP) != cap:
+			if (n == Vector3.UP) != (surface == 1):
 				continue
-			var p: Array = q["points"]
+			var p: Array = q["points"].duplicate()
+			if detailed and surface != 1:
+				for vertex_index in range(p.size()):
+					var vertex: Vector3 = p[vertex_index]
+					if surface == 0:
+						vertex.y = minf(vertex.y, band_base)
+					else:
+						vertex.y = maxf(vertex.y, band_base)
+					p[vertex_index] = vertex
 			var a: Vector3 = p[0]
 			var b: Vector3 = p[1]
 			var c: Vector3 = p[2]
@@ -103,7 +114,7 @@ static func build_walls(rectangles: Array[Rect2]) -> ArrayMesh:
 				st.add_vertex(p[index])
 				count += 1
 		if count > 0:
-			st.set_material(_material(Color("#c4b9a6") if cap else Color("#80776a")))
+			st.set_material(_material(Color("#c4b9a6") if surface == 1 else Color("#80776a")))
 			st.commit(mesh)
 	return mesh
 
@@ -178,7 +189,7 @@ func _ready() -> void:
 		rectangles.append(spec["bounds"])
 	var walls := MeshInstance3D.new()
 	walls.name = "JoinedWalls"
-	walls.mesh = build_walls(rectangles)
+	walls.mesh = build_walls(rectangles, detailed_art)
 	add_child(walls)
 	if detailed_art:
 		var side := walls.mesh.surface_get_material(0) as StandardMaterial3D
@@ -189,11 +200,9 @@ func _ready() -> void:
 		side.uv1_scale = Vector3.ONE * 0.5
 		side.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		builder._apply_surface_maps(side, "interior_plaster", 0.28)
-		var cap := ShaderMaterial.new()
-		cap.shader = FurnitureBuilder.WALL_SECTION_SHADER
-		cap.set_shader_parameter("section_color", Art.WALL_TOP)
-		cap.set_shader_parameter("mark_color", Art.WALL_MARK)
+		var cap := WallSection.material()
 		walls.set_surface_override_material(1, cap)
+		walls.set_surface_override_material(2, cap)
 		builder.build_geometry(self, furniture_override)
 		builder.build_outdoor_geometry(self, outdoor_override)
 		builder.build_zone_lights(self)
