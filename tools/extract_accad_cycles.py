@@ -146,6 +146,16 @@ def select_cycle(meta,names,pos,rot,kind):
             heading_consistency = float(np.min(lateral @ lateral[0]))
             if heading_consistency < .94:
                 continue
+            # Verify the recorded travel direction against the average
+            # horizontal toe heading, independent of world axis orientation.
+            toes = ((lt[a:b+1]-left[a:b+1])+(rt[a:b+1]-right[a:b+1]))[:,[0,2]]
+            mean_toe = toes.mean(axis=0)
+            toe_norm = np.linalg.norm(mean_toe)
+            if toe_norm < .01:
+                continue
+            direction_cos = float(mean_toe @ forward / toe_norm)
+            if (kind == "walk" and direction_cos < .5) or (kind == "walk_b" and direction_cos > -.5):
+                continue
             # Root-relative ankle/toe agreement and opposite-foot swing
             # exclude a stopped take or a half-step posing as a full cycle.
             limbs = [names[n] for n in ("LeftLeg","RightLeg","LeftFoot","RightFoot","LeftToeBase","RightToeBase")]
@@ -157,10 +167,14 @@ def select_cycle(meta,names,pos,rot,kind):
             speed = travel/duration
             if not .25 <= speed <= 3.5:
                 continue
-            ranked.append((seam+.1*(1-travel/path), a,b,dict(duration=duration,travel_leg_lengths=float(travel),speed_leg_lengths_per_second=float(speed),straightness=float(travel/path),seam_rms_leg_lengths=seam,heading_consistency=heading_consistency)))
+            ranked.append((seam+.1*(1-travel/path), a,b,dict(duration=duration,travel_leg_lengths=float(travel),speed_leg_lengths_per_second=float(speed),straightness=float(travel/path),seam_rms_leg_lengths=seam,heading_consistency=heading_consistency,travel_heading_cosine=direction_cos)))
     return min(ranked,key=lambda x:x[0]) if ranked else None
 
 def main(out):
+    assert classify_straight("Male2_B2_Walk.bvh") == "walk"
+    assert classify_straight("Male2_B5_WalkBackwards.bvh") == "walk_b"
+    assert classify_straight("Male1_B10_WalkTurnLeft45.bvh") is None
+    assert classify_straight("Male1_B5_WalkBackToStand.bvh") is None
     out.mkdir(parents=True,exist_ok=True)
     page = download(SOURCE,4*1024*1024).decode("utf-8",errors="replace")
     if "Open Motion Project" not in page or "creativecommons.org/licenses/by/3.0" not in page:
