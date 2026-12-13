@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - tools/audit_free_operator.py
+      - tools/acquire_accad_locomotion.py
       - tools/package_free_operator.py
       - tools/optimize_free_operator.mjs
       - tools/validate_swat_candidate.gd
@@ -95,4 +96,22 @@ jobs:
         with:
           name: swat-candidate-preview
           path: ${{ runner.temp }}/swat-candidate/
+          retention-days: 7
+  independent-mocap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acquire and inspect independent university BVH takes
+        run: |
+          set -o pipefail
+          python3 tools/acquire_accad_locomotion.py --output "$RUNNER_TEMP/accad-mocap" | tee accad-audit.txt
+          cat accad-audit.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain original candidate takes and source manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: accad-mocap-candidates
+          path: ${{ runner.temp }}/accad-mocap/
           retention-days: 7
