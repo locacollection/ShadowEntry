@@ -234,6 +234,8 @@ func _pose_modes() -> Array:
 	if is_instance_valid(current) and String(selected.get("category", "")) == "swat_candidate" and bool(current.get_meta("accad_comparison_ready", false)):
 		modes.append_array(SwatPreview.ACCAD_MODES)
 		modes.append_array(current.get_meta("accad_loop_modes", []))
+		if current.get_meta("accad_loop_modes", []).size() == 2:
+			modes.append("direction_sequence")
 	return modes
 
 func _refresh_pose_options() -> void:
@@ -248,6 +250,8 @@ func _refresh_pose_options() -> void:
 			label = "ACCAD forward loop (test)"
 		elif mode == "accad_loop_walk_b":
 			label = "ACCAD backward loop (test)"
+		elif mode == "direction_sequence":
+			label = "4-way movement test"
 		probe_pose.add_item(label)
 	probe_pose.select(0)
 
@@ -430,6 +434,13 @@ func _replay() -> void:
 		effects.set_emitting(current,true)
 	elif group == "swat_candidate":
 		SwatPreview.reset_travel(current)
+		if _pose_modes()[probe_pose.selected] == "direction_sequence":
+			if SwatPreview.start_direction_sequence(current):
+				probe_result.text = SwatPreview.direction_sequence_label(current)
+			else:
+				probe_result.text = "Four-direction test unavailable."
+			_update_camera()
+			return
 		SwatPreview.play(current, _pose_modes()[probe_pose.selected])
 		_update_camera()
 		var velocity := SwatPreview.travel_velocity(current, _pose_modes()[probe_pose.selected])
@@ -457,6 +468,15 @@ func _probe_select_pose(index: int, force_freeze: bool = false) -> void:
 	if index < 0 or index >= _pose_modes().size():
 		return
 	if String(selected.get("category","")) == "swat_candidate":
+		if _pose_modes()[index] == "direction_sequence":
+			SwatPreview.reset_travel(current)
+			SwatPreview.sample(current, "idle", 0.0)
+			_update_camera()
+			probe_result.text = "Tap REPLAY for the four-direction test."
+			return
+		if SwatPreview.direction_sequence_active(current):
+			SwatPreview.reset_travel(current)
+			SwatPreview.sample(current, "idle", 0.0)
 		if not force_freeze and float(current.get_meta("travel_distance", 0.0)) < 1.5999 and SwatPreview.transition(current, _pose_modes()[index]):
 			probe_result.text = "Playing blended clip: " + _pose_modes()[index]
 			return
@@ -539,7 +559,16 @@ func _toggle_travel(enabled: bool) -> void:
 	_replay()
 
 func _process(delta: float) -> void:
-	if not is_instance_valid(current) or String(selected.get("category", "")) != "swat_candidate" or not travel_toggle.button_pressed:
+	if not is_instance_valid(current) or String(selected.get("category", "")) != "swat_candidate":
+		return
+	if SwatPreview.direction_sequence_active(current):
+		var before := current.position
+		var complete := SwatPreview.advance_direction_sequence(current, delta, travel_toggle.button_pressed)
+		if current.position != before:
+			_update_camera()
+		probe_result.text = "4-way test complete. Tap REPLAY." if complete else SwatPreview.direction_sequence_label(current)
+		return
+	if not travel_toggle.button_pressed:
 		return
 	var previous := current.position
 	var finished := SwatPreview.advance_travel(current, delta)
