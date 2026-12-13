@@ -56,17 +56,37 @@ def select_files(kind, files, resolution):
         root = files["gltf"][resolution]["gltf"]
         name = urlsplit(root["url"]).path.rsplit("/",1)[-1]
         safe_path(name)
-        deps = root.get("include", {})
+        deps = root.get("include", root.get("includes", {}))
         if not isinstance(deps,dict) or not deps or name in deps or not name.endswith(".gltf"):
             raise ValueError("missing or ambiguous model dependencies")
         return name, {name: root, **deps}
     if kind == "material":
+        # Provider API channel labels differ from image filename suffixes.
+        # Preserve semantic roles and require the actual requested resolution.
+        normalized = {name.casefold(): value for name, value in files.items()}
         result = {}
-        for semantic, key in (("albedo","diff"),("normal_gl","nor_gl"),("roughness","rough")):
-            result[semantic+".jpg"] = files[key][resolution]["jpg"]
-        for semantic,key in (("ao","ao"),("metallic","metal")):
-            if key in files and resolution in files[key] and "jpg" in files[key][resolution]:
-                result[semantic+".jpg"] = files[key][resolution]["jpg"]
+        channels = (
+            ("albedo", ("diffuse", "diff", "albedo"), True),
+            ("normal_gl", ("nor_gl", "normal_gl"), True),
+            ("roughness", ("rough", "roughness"), True),
+            ("ao", ("ao", "ambient_occlusion", "ambient occlusion"), False),
+            ("metallic", ("metal", "metallic", "metalness"), False),
+        )
+        for semantic, aliases, required in channels:
+            record = None
+            for alias in aliases:
+                entry = normalized.get(alias)
+                if not isinstance(entry, dict):
+                    continue
+                tier = entry.get(resolution)
+                if isinstance(tier, dict) and isinstance(tier.get("jpg"), dict):
+                    record = tier["jpg"]
+                    break
+            if record is None:
+                if required:
+                    raise ValueError(f"Missing required {resolution} JPG channel {semantic}; available API labels: {sorted(files)}")
+                continue
+            result[semantic+".jpg"] = record
         return None,result
     raise ValueError("unsupported asset kind")
 
@@ -125,7 +145,11 @@ def acquire(asset,kind,resolution,out):
         raise ValueError("provider type mismatch")
     if not meta.get("authors"):
         raise ValueError("missing author provenance")
-    root,entries=select_files(kind,api("files/"+asset),resolution)
+    files=api("files/"+asset)
+    try:
+        root,entries=select_files(kind,files,resolution)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ValueError(f"{asset}: cannot resolve {kind} source files: {exc}") from exc
     total=validate_entries(entries)
     out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
