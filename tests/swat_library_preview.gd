@@ -162,6 +162,16 @@ func _run() -> void:
 				check(after_sum < before_sum * 0.98, "Same-mask support drift improves")
 				check(float(support.get("trial_floor_error_m", INF)) <= 0.035, "Corrected loop remains grounded")
 			print("SWAT_ACCAD_SUPPORT ", JSON.stringify(support))
+			var orientation: Dictionary = clip.get_meta("accad_orientation_trial", {})
+			check(orientation.has("accepted") and not String(orientation.get("reason", "")).is_empty(), "Foot orientation trial records acceptance or rollback")
+			check(float(orientation.get("max_ankle_twist_deg", INF)) <= 12.001, "Ankle twist correction bounded")
+			check(float(orientation.get("max_toe_pitch_deg", INF)) <= 10.001, "Toe pitch correction bounded")
+			if bool(orientation.get("accepted", false)):
+				check(float(orientation.get("orientation_trial_rms_deg", INF)) < float(orientation.get("orientation_before_rms_deg", 0.0)), "Captured orientation fit improves")
+				check(float(orientation.get("trial_floor_error_m", INF)) <= 0.035, "Foot orientation preserves grounding")
+				for side in ["left", "right"]:
+					check(float(orientation.get(side + "_trial_mps", INF)) <= float(orientation.get(side + "_before_mps", 0.0)) * 1.02 + 0.001, "Orientation does not substantially worsen support drift")
+			print("SWAT_ACCAD_ORIENTATION ", JSON.stringify(orientation))
 			for side in ["left", "right"]:
 				var metrics: Dictionary = contact.get(side, {})
 				check(int(metrics.get("low_toe_steps", 0)) >= 2, "Contact samples recorded")
