@@ -48,6 +48,13 @@ cp "$out/source-license.txt" "$dest/CREDITS.txt"
 printf '\nShadow Entry modifications: texture resizing, mesh simplification, normalized preview scale and animation retargeting.\n' >> "$dest/CREDITS.txt"
 cat "$workspace/assets/characters/licensed/CREDITS.txt" >> "$dest/CREDITS.txt"
 cat "$work/accad-cycles/CREDITS.txt" >> "$dest/CREDITS.txt"
+# Keep the original single cycles and ship closed loops as separately
+# labelled experimental comparisons, never as gameplay animations.
+if [ -s "$fixture/accad_target_pilot_loops.res" ]; then
+  cp "$fixture/accad_target_pilot_loops.res" "$dest/"
+else
+  rm -f "$dest/accad_target_pilot_loops.res"
+fi
 test -s "$dest/accad_target_pilot.res"
 test -s "$dest/retargeted_swat_library.res"
 echo "SWAT_LIBRARY_ASSETS_READY"
