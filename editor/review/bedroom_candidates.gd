@@ -42,10 +42,12 @@ static func load_candidates(directory: String) -> Dictionary:
 ## Bounds in the root's local coordinate system, including imported transforms.
 static func _collect_bounds(node: Node, parent: Transform3D, points: Array[Vector3]) -> void:
 	var transform := parent
-	if node is Node3D:
-		transform=parent*node.transform
-	if node is MeshInstance3D and node.mesh!=null:
-		var bounds := node.mesh.get_aabb()
+	var spatial := node as Node3D
+	if spatial != null:
+		transform=parent*spatial.transform
+	var instance := node as MeshInstance3D
+	if instance != null and instance.mesh != null:
+		var bounds: AABB = instance.mesh.get_aabb()
 		for index in range(8):
 			points.append(transform*bounds.get_endpoint(index))
 	for child in node.get_children():
