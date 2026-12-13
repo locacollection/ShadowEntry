@@ -21,6 +21,7 @@ var preview_serial := 0
 var texture_preview: TextureRect
 var stage: Node3D
 var camera: Camera3D
+var swat_fill: DirectionalLight3D
 var current: Node3D
 var audio: AudioStreamPlayer
 var furniture_builder: Node
@@ -140,6 +141,12 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-50,-40,0)
 	sun.light_energy = 1.0
 	world.add_child(sun)
+	swat_fill = DirectionalLight3D.new()
+	swat_fill.rotation_degrees = Vector3(-28, 145, 0)
+	swat_fill.light_energy = 0.65
+	swat_fill.light_color = Color("#e5edff")
+	swat_fill.visible = false
+	world.add_child(swat_fill)
 	texture_preview = TextureRect.new()
 	preview_area.add_child(texture_preview)
 	texture_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -213,6 +220,8 @@ func _filter() -> void:
 func _clear_preview() -> void:
 	preview_serial += 1
 	details.tooltip_text = ""
+	swat_fill.visible = false
+	camera.environment.ambient_light_energy = 0.65
 	probe_pose.hide()
 	probe_button.hide()
 	probe_button.disabled = false
@@ -285,12 +294,14 @@ func _select(index: int) -> void:
 		"swat_candidate":
 			current = SwatPreview.attach(stage)
 			if current != null:
+				swat_fill.visible = true
+				camera.environment.ambient_light_energy = 0.9
 				stage.remove_child(current)
 				probe_pose.select(0)
 				probe_pose.show()
 				probe_button.show()
 				probe_result.show()
-				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact standing pose; walking contact pending." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
+				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact stance; grounded movement pilot." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
 				details.tooltip_text = SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
 				details.text += "\nFull attribution: tap CREDITS."
 		"licensed_character":
@@ -399,12 +410,15 @@ func _replay() -> void:
 				player.play(clip)
 
 # A fixed sampled pose makes the two material variants comparable.
-func _probe_select_pose(index: int) -> void:
+func _probe_select_pose(index: int, force_freeze: bool = false) -> void:
 	if not is_instance_valid(current) or String(selected.get("category","")) not in ["licensed_character", "swat_candidate"]:
 		return
 	if index < 0 or index >= PROBE_POSES.size():
 		return
 	if String(selected.get("category","")) == "swat_candidate":
+		if not force_freeze and SwatPreview.transition(current, PROBE_POSES[index]):
+			probe_result.text = "Playing blended clip: " + PROBE_POSES[index]
+			return
 		SwatPreview.sample(current, PROBE_POSES[index], 0.35)
 		probe_result.text = "Frozen retargeted pose: " + PROBE_POSES[index]
 		return
@@ -420,7 +434,7 @@ func _check_draw() -> void:
 	if not is_instance_valid(current) or String(selected.get("category","")) not in ["licensed_character", "swat_candidate"]:
 		return
 	var serial := preview_serial
-	_probe_select_pose(probe_pose.selected)
+	_probe_select_pose(probe_pose.selected, true)
 	probe_button.disabled = true
 	preview_viewport.transparent_bg = true
 	probe_result.text = "Checking rendered pixels..."

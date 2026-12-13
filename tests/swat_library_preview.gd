@@ -1,6 +1,7 @@
 extends SceneTree
 const Preview = preload("res://scripts/assets/swat_candidate_preview.gd")
 const Browser = preload("res://scripts/assets/asset_browser.gd")
+const Compatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -31,6 +32,40 @@ func _run() -> void:
 			check(absf(posed.position.y) <= 0.09, "Compact idle grounded mesh")
 		var player := Preview.player_of(mount)
 		check(player != null and player.get_animation_list().size() == 5, "Five clips available on actual preview")
+		var rig := mount.get_meta("preview_rig") as Skeleton3D
+		var model := player.get_parent() as Node3D
+		var hips := Preview.bone_role(rig, "hips")
+		check(hips >= 0, "Pelvis role resolved")
+		for mode in ["walk", "walk_b", "strafe_l", "strafe_r"]:
+			var animation := player.get_animation(StringName(mode))
+			var position_tracks := 0
+			for track in range(animation.get_track_count()):
+				if animation.track_get_type(track) == Animation.TYPE_POSITION_3D:
+					position_tracks += 1
+					check(String(animation.track_get_path(track)).ends_with(":" + String(rig.get_bone_name(hips))), "Only pelvis position is animated")
+					check(animation.track_get_key_count(track) == 49, "Grounding includes closed loop endpoint")
+			check(position_tracks == 1, "Locomotion includes a single grounding track")
+			for phase in [0.0, 0.13, 0.37, 0.63, 0.87]:
+				Preview.sample(mount, mode, float(phase))
+				var report := Compatibility.pose_snapshot(model, mount, false)
+				var frozen := report["mount"] as Node3D
+				check(bool(report["usable"]) and is_instance_valid(frozen), "Grounded preview skinned mesh")
+				if is_instance_valid(frozen):
+					var bottom := INF
+					for node in frozen.find_children("*", "MeshInstance3D", true, false):
+						var part := node as MeshInstance3D
+						var mesh := part.mesh as ArrayMesh
+						var to_mount := mount.global_transform.affine_inverse() * part.global_transform
+						for surface in range(mesh.get_surface_count()):
+							var vertices: PackedVector3Array = mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+							for vertex in vertices:
+								bottom = minf(bottom, (to_mount * vertex).y)
+					frozen.free()
+					check(absf(bottom) <= 0.035, "Preview locomotion lowest skinned vertex near ground: " + mode + " " + str(bottom))
+		Preview.play(mount, "idle")
+		check(Preview.transition(mount, "walk") and player.current_animation == "walk" and player.speed_scale == 1.0, "Blend from standing to walking")
+		browser._probe_select_pose(0, true)
+		check(player.speed_scale == 0.0, "Explicit frozen pose stops blending")
 		for i in range(Preview.MODES.size()):
 			browser.probe_pose.select(i)
 			browser._probe_select_pose(i)

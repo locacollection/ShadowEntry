@@ -232,6 +232,7 @@ static func sample(mount: Node3D, mode: String, fraction: float) -> void:
 	if player == null or not player.has_animation(StringName(mode)):
 		return
 	var rig := mount.get_meta("preview_rig", null) as Skeleton3D
+	player.stop()
 	if rig != null:
 		reset_rest(rig)
 	player.speed_scale = 0.0
@@ -246,3 +247,14 @@ static func play(mount: Node3D, mode: String) -> void:
 		return
 	sample(mount, mode, 0.0)
 	player.speed_scale = 1.0
+
+
+# Switch running preview clips without resetting the pose between them.
+# All five local clips supply pelvis position keys and skeleton rotations.
+static func transition(mount: Node3D, mode: String) -> bool:
+	var player := player_of(mount)
+	if player == null or not player.has_animation(StringName(mode)) or not player.is_playing() or player.speed_scale <= 0.0:
+		return false
+	if player.current_animation != mode:
+		player.play(StringName(mode), 0.16)
+	return true
