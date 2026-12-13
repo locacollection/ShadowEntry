@@ -3,6 +3,85 @@ extends "res://retarget_swat_candidate.gd"
 # upper-body pose is retained; no production animation resources are replaced.
 const SEGMENTS := [["LeftUpLeg", "LeftLeg"], ["LeftLeg", "LeftFoot"], ["LeftFoot", "LeftToeBase"], ["RightUpLeg", "RightLeg"], ["RightLeg", "RightFoot"], ["RightFoot", "RightToeBase"]]
 
+# Profile-specific inputs are separate from the normalized recorded motion.
+# An alternate model must supply its own compatible stance library.
+const DEFAULT_PROFILE := {"character_id": "swat_operator", "stance_id": "standing_ready", "model": "mobile-balanced.glb", "stance_library": "retargeted_swat_library.res", "stance_clip": "idle", "height_m": 1.80, "output": "accad_target_pilot.res", "bone_aliases": {}}
+
+func read_profile(args: PackedStringArray) -> Dictionary:
+	var profile := DEFAULT_PROFILE.duplicate(true)
+	if args.size() == 2:
+		var supplied: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[1]))
+		if not supplied is Dictionary:
+			fail("Invalid character/stance profile JSON")
+			return {}
+		# Require a complete identity and asset binding rather than silently
+		# borrowing the SWAT stance for a different character.
+		for key in DEFAULT_PROFILE:
+			if not supplied.has(key):
+				fail("Missing character/stance profile field " + key)
+				return {}
+			profile[key] = supplied[key]
+	for key in ["character_id", "stance_id", "model", "stance_library", "stance_clip", "output"]:
+		if not profile[key] is String or String(profile[key]).strip_edges().is_empty():
+			fail("Invalid profile string " + key)
+			return {}
+	for key in ["model", "stance_library", "output"]:
+		var file := String(profile[key])
+		if file.contains("/") or file.contains("\\") or file.contains(".."):
+			fail("Profile paths must be fixture-local filenames")
+			return {}
+	if not (profile["height_m"] is float or profile["height_m"] is int) or not is_finite(float(profile["height_m"])) or float(profile["height_m"]) < 1.2 or float(profile["height_m"]) > 2.2:
+		fail("Invalid profile target height")
+		return {}
+	if not profile["bone_aliases"] is Dictionary:
+		fail("Invalid profile bone mapping")
+		return {}
+	if not String(profile["model"]).ends_with(".glb") or not String(profile["stance_library"]).ends_with(".res") or not String(profile["output"]).ends_with(".res") or profile["output"] == profile["stance_library"]:
+		fail("Invalid model/library format or output collision")
+		return {}
+	return profile
+
+func profile_roles(rig: Skeleton3D, aliases: Dictionary) -> Dictionary:
+	var found := {}
+	for i in range(rig.get_bone_count()):
+		var key := role(rig.get_bone_name(i))
+		if aliases.has(key):
+			continue
+		if found.has(key):
+			fail("Ambiguous rig role " + key)
+		found[key] = i
+	for key in aliases:
+		if not aliases[key] is String or not key is String:
+			fail("Invalid role alias")
+			continue
+		var index := rig.find_bone(String(aliases[key]))
+		if index < 0:
+			fail("Profile bone missing: " + String(key))
+			continue
+		found[key] = index
+	var assigned := {}
+	for key in REQUIRED + ["lefttoebase", "righttoebase"]:
+		if not found.has(key):
+			fail("Missing profile bone role " + key)
+		elif assigned.has(found[key]):
+			fail("Two required roles map to the same bone")
+		else:
+			assigned[found[key]] = true
+	return found
+
+func validate_stance(stance: Animation, rig: Skeleton3D, target_path: NodePath) -> bool:
+	if stance == null or stance.length <= 0.0:
+		return false
+	var prefix := String(target_path) + ":"
+	var rotations := 0
+	for track in range(stance.get_track_count()):
+		var path := String(stance.track_get_path(track))
+		if not path.begins_with(prefix) or rig.find_bone(path.trim_prefix(prefix)) < 0:
+			return false
+		if stance.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			rotations += 1
+	return rotations >= 15
+
 func vec(raw: Array) -> Vector3:
 	return Vector3(float(raw[0]), float(raw[1]), float(raw[2]))
 
@@ -23,7 +102,7 @@ func aim_segment(rig: Skeleton3D, bone: int, child: int, direction: Vector3) -> 
 	rig.force_update_all_bone_transforms()
 	return (rig.get_bone_global_pose(child).origin - rig.get_bone_global_pose(bone).origin).normalized().dot(direction)
 
-func bake_accad(data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, target_path: NodePath, model: Node3D, mount: Node3D) -> Animation:
+func bake_accad(data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, target_path: NodePath, model: Node3D, mount: Node3D, profile: Dictionary) -> Animation:
 	var frames: Array = data["positions_leg_lengths"]
 	var joints: Array = data["joints"]
 	var indices := {}
@@ -80,7 +159,7 @@ func bake_accad(data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: 
 		var frame: Array = frames[step]
 		var fraction := float(step) / float(frames.size() - 1)
 		reset_pose(rig)
-		player.play(&"idle")
+		player.play(StringName(profile["stance_clip"]))
 		player.seek(0.0, true)
 		rig.force_update_all_bone_transforms()
 		var pelvis := alignment * (point(frame, indices, "Hips") - start - horizontal_travel * fraction) * leg
@@ -119,6 +198,10 @@ func bake_accad(data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: 
 		return null
 	var travel := rig.global_transform.basis * (alignment * horizontal_travel * leg)
 	var report := {"mode": data["mode"], "source_sha256": data["source_sha256"], "frames": frames.size(), "duration": clip.length, "min_segment_direction_dot": lowest_dot, "pelvis_y_span_rig_units": pelvis_max - pelvis_min, "floor_min_m": floor_min, "floor_max_m": floor_max, "travel_m": str(travel), "source_metrics": data["metrics"], "status": "direction fidelity only; twist, contact, looping and device acceptance pending"}
+	report["character_id"] = profile["character_id"]
+	report["stance_id"] = profile["stance_id"]
+	report["target_height_m"] = profile["height_m"]
+	report["stance_clip"] = profile["stance_clip"]
 	clip.set_meta("accad_pilot", report)
 	clip.set_meta("accad_travel", Vector3(travel.x, 0.0, travel.z))
 	print("ACCAD_TARGET ", JSON.stringify(report))
@@ -173,17 +256,125 @@ func ground_pilot(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player:
 	print("ACCAD_GROUND ", JSON.stringify(result))
 	return after <= 0.035 and after <= before + 0.001
 
+# Separate experimental cycle closure from the genuine one-shot capture.
+# Reject large discrepancies rather than hiding them with an abrupt reset.
+func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
+	var candidate := source.duplicate(true) as Animation
+	var largest_angle := 0.0
+	var largest_position := 0.0
+	var hips: int = mapping["hips"]
+	var parent := rig.get_bone_parent(hips)
+	var parent_basis := rig.global_transform.basis
+	if parent >= 0:
+		parent_basis *= rig.get_bone_global_pose(parent).basis
+	for track in range(candidate.get_track_count()):
+		var count := candidate.track_get_key_count(track)
+		if count < 2:
+			return null
+		if candidate.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			var first: Quaternion = candidate.track_get_key_value(track, 0)
+			var last: Quaternion = candidate.track_get_key_value(track, count - 1)
+			largest_angle = maxf(largest_angle, rad_to_deg(first.angle_to(last)))
+		elif candidate.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			var first: Vector3 = candidate.track_get_key_value(track, 0)
+			var last: Vector3 = candidate.track_get_key_value(track, count - 1)
+			largest_position = maxf(largest_position, (parent_basis * (last - first)).length())
+	var report := {"mode": source.get_meta("accad_pilot", {}).get("mode", ""), "max_raw_rotation_deg": largest_angle, "max_raw_pelvis_seam_m": largest_position, "accepted": false}
+	if largest_angle > 35.0 or largest_position > 0.07:
+		report["reason"] = "source endpoint mismatch outside correction budget"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	# Blend both ends toward a common midpoint, with a smooth falloff over
+	# 20% of each end. Mid-cycle samples retain their recorded values.
+	for track in range(candidate.get_track_count()):
+		var count := candidate.track_get_key_count(track)
+		var kind := candidate.track_get_type(track)
+		var first: Variant = candidate.track_get_key_value(track, 0)
+		var last: Variant = candidate.track_get_key_value(track, count - 1)
+		var midpoint: Variant
+		if kind == Animation.TYPE_ROTATION_3D:
+			var first_rotation: Quaternion = first
+			var last_rotation: Quaternion = last
+			midpoint = first_rotation.slerp(last_rotation, 0.5).normalized()
+		elif kind == Animation.TYPE_POSITION_3D:
+			var first_position: Vector3 = first
+			var last_position: Vector3 = last
+			midpoint = first_position.lerp(last_position, 0.5)
+		else:
+			return null
+		for index in range(count):
+			var phase := candidate.track_get_key_time(track, index) / candidate.length
+			var edge := minf(phase, 1.0 - phase)
+			var weight := 1.0 - smoothstep(0.0, 0.2, edge)
+			if weight <= 0.0:
+				continue
+			var original: Variant = candidate.track_get_key_value(track, index)
+			var corrected: Variant
+			if kind == Animation.TYPE_ROTATION_3D:
+				var rotation: Quaternion = original
+				var target_rotation: Quaternion = midpoint
+				corrected = rotation.slerp(target_rotation, weight).normalized()
+			else:
+				var position: Vector3 = original
+				var target_position: Vector3 = midpoint
+				corrected = position.lerp(target_position, weight)
+			candidate.track_set_key_value(track, index, corrected)
+	var library := player.get_animation_library(&"")
+	library.add_animation(&"pilot", candidate)
+	var grounded := ground_pilot(candidate, rig, mapping, player, model, mount)
+	player.stop()
+	library.remove_animation(&"pilot")
+	player.clear_caches()
+	if not grounded:
+		report["reason"] = "loop correction failed floor tolerance"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	var final_seam := 0.0
+	for track in range(candidate.get_track_count()):
+		var count := candidate.track_get_key_count(track)
+		if candidate.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			var first: Vector3 = candidate.track_get_key_value(track, 0)
+			var last: Vector3 = candidate.track_get_key_value(track, count - 1)
+			final_seam = maxf(final_seam, (parent_basis * (last - first)).length())
+		elif candidate.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			var first: Quaternion = candidate.track_get_key_value(track, 0)
+			var last: Quaternion = candidate.track_get_key_value(track, count - 1)
+			if first.angle_to(last) > deg_to_rad(0.1):
+				report["reason"] = "rotation endpoint did not close"
+				source.set_meta("accad_loop_trial", report)
+				print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+				return null
+	report["closed_pelvis_seam_m"] = final_seam
+	if final_seam > 0.002:
+		report["reason"] = "grounded pelvis endpoint did not close"
+		source.set_meta("accad_loop_trial", report)
+		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+		return null
+	report["accepted"] = true
+	report["status"] = "experimental pose closure only; velocity continuity and support drift unverified"
+	source.set_meta("accad_loop_trial", report)
+	candidate.set_meta("accad_loop_trial", report)
+	candidate.loop_mode = Animation.LOOP_LINEAR
+	print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
+	return candidate
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 1:
-		fail("Provide extracted cycles directory")
+	if args.size() < 1 or args.size() > 2:
+		fail("Provide extracted cycles directory and optional character/stance profile JSON")
+		quit(1)
+		return
+	var profile := read_profile(args)
+	if profile.is_empty():
 		quit(1)
 		return
 	var mount := Node3D.new()
 	root.add_child(mount)
 	var wrapper := Node3D.new()
 	mount.add_child(wrapper)
-	var model := instantiate_asset("mobile-balanced.glb", wrapper)
+	var model := instantiate_asset(String(profile["model"]), wrapper)
 	if model == null:
 		quit(1)
 		return
@@ -192,10 +383,7 @@ func _run() -> void:
 		fail("Expected one target skeleton")
 		quit(1)
 		return
-	var mapping := roles(rig)
-	for name in REQUIRED:
-		if not mapping.has(name):
-			fail("Missing target role " + name)
+	var mapping := profile_roles(rig, profile["bone_aliases"])
 	if not errors.is_empty():
 		quit(1)
 		return
@@ -212,12 +400,13 @@ func _run() -> void:
 		fail("Invalid target bounds")
 		quit(1)
 		return
-	var factor := HEIGHT / bounds.size.y
+	var factor := float(profile["height_m"]) / bounds.size.y
 	wrapper.scale = Vector3.ONE * factor
 	wrapper.position = -Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z) * factor
-	var baseline := load("res://retargeted_swat_library.res") as AnimationLibrary
-	if baseline == null or not baseline.has_animation(&"idle"):
-		fail("Missing verified compact idle")
+	var baseline := load("res://" + String(profile["stance_library"])) as AnimationLibrary
+	var stance := StringName(profile["stance_clip"])
+	if baseline == null or not baseline.has_animation(stance) or baseline.has_animation(&"pilot") or not validate_stance(baseline.get_animation(stance), rig, model.get_path_to(rig)):
+		fail("Missing or incompatible profile-specific stance")
 		quit(1)
 		return
 	var player := AnimationPlayer.new()
@@ -225,6 +414,7 @@ func _run() -> void:
 	player.root_node = NodePath("..")
 	player.add_animation_library(&"", baseline)
 	var output := AnimationLibrary.new()
+	var loop_output := AnimationLibrary.new()
 	for mode in ["walk", "walk_b"]:
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0].path_join(mode + ".json")))
 		if not parsed is Dictionary:
@@ -234,7 +424,7 @@ func _run() -> void:
 		if data.get("mode") != mode:
 			fail("Wrong mode " + mode)
 			continue
-		var clip := bake_accad(data, rig, mapping, player, model.get_path_to(rig), model, mount)
+		var clip := bake_accad(data, rig, mapping, player, model.get_path_to(rig), model, mount, profile)
 		if clip != null:
 			# Named library would change the playback key; temporarily use the
 			# existing local library and remove the diagnostic clip afterward.
@@ -246,15 +436,29 @@ func _run() -> void:
 			player.stop()
 			baseline.remove_animation(&"pilot")
 			player.clear_caches()
+			if output.has_animation(StringName(mode)):
+				var loop := try_loop(clip, rig, mapping, player, model, mount)
+				if loop != null:
+					loop_output.add_animation(StringName(mode), loop)
 	if output.get_animation_list().size() != 2:
 		fail("Expected two target pilot clips")
 	if errors.is_empty():
-		if ResourceSaver.save(output, "res://accad_target_pilot.res") != OK:
+		var output_path := "res://" + String(profile["output"])
+		if ResourceSaver.save(output, output_path) != OK:
 			fail("Could not save pilot")
 		else:
-			var reloaded := load("res://accad_target_pilot.res") as AnimationLibrary
+			var reloaded := load(output_path) as AnimationLibrary
 			if reloaded == null or reloaded.get_animation_list().size() != 2:
 				fail("Pilot roundtrip failed")
+	if errors.is_empty() and not loop_output.get_animation_list().is_empty():
+		var loop_path := "res://" + String(profile["output"]).trim_suffix(".res") + "_loops.res"
+		if loop_path == "res://" + String(profile["stance_library"]) or ResourceSaver.save(loop_output, loop_path) != OK:
+			fail("Could not save isolated loop experiment")
+		else:
+			var reloaded := load(loop_path) as AnimationLibrary
+			if reloaded == null or reloaded.get_animation_list().size() != loop_output.get_animation_list().size():
+				fail("Loop experiment roundtrip failed")
+	print("ACCAD_PROFILE_RESULT ", JSON.stringify({"character_id": profile["character_id"], "stance_id": profile["stance_id"], "height_m": profile["height_m"], "single_cycles": output.get_animation_list().size(), "loop_candidates": loop_output.get_animation_list().size()}))
 	print("ACCAD_TARGET_RESULT failures=", errors.size())
 	mount.free()
 	quit(0 if errors.is_empty() else 1)

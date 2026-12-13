@@ -122,6 +122,13 @@ func _run() -> void:
 			check(clip.loop_mode == Animation.LOOP_NONE, "Unvalidated seam remains single-cycle")
 			check(float(ground.get("after_max_m", INF)) <= 0.035, "Recorded clip grounding verified")
 			check(clip.has_meta("accad_pilot"), "Recorded source provenance retained")
+			var profile: Dictionary = clip.get_meta("accad_pilot", {})
+			check(profile.get("character_id", "") == "swat_operator" and profile.get("stance_id", "") == "standing_ready", "Packaged clip identifies its character and stance")
+			check(absf(float(profile.get("target_height_m", 0.0)) - 1.8) < 0.001, "Packaged profile height retained")
+			var loop_trial: Dictionary = clip.get_meta("accad_loop_trial", {})
+			check(loop_trial.has("accepted") and loop_trial.has("max_raw_rotation_deg"), "Loop seam experiment measured independently of original clip")
+			if bool(loop_trial.get("accepted", false)):
+				check(float(loop_trial.get("closed_pelvis_seam_m", INF)) <= 0.002, "Accepted experimental loop closes pelvis seam")
 			browser.probe_pose.select(Preview.MODES.size() + index)
 			browser._probe_select_pose(browser.probe_pose.selected, true)
 			check(player.current_animation == mode and player.speed_scale == 0.0, "Recorded frozen pose selectable")
