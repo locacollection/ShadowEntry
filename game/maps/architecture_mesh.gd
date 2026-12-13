@@ -105,11 +105,18 @@ static func _triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,n: Vector
 	if cross.length_squared()<EPS*EPS:
 		return
 	# Godot front faces use clockwise winding. Keep explicit outward normals.
-	var vertices: Array[Vector3] = [a,b,c] if cross.dot(n)<0.0 else [a,c,b]
-	for p in vertices:
-		var uv := Vector2(p.x,p.z)
-		if absf(n.y)<0.5:
-			uv=Vector2(p.dot(Vector3(-n.z,0,n.x)),p.y)
-		st.set_normal(n)
-		st.set_uv(uv)
-		st.add_vertex(p)
+	_vertex(st,a,n)
+	if cross.dot(n)<0.0:
+		_vertex(st,b,n)
+		_vertex(st,c,n)
+	else:
+		_vertex(st,c,n)
+		_vertex(st,b,n)
+
+static func _vertex(st: SurfaceTool,p: Vector3,n: Vector3) -> void:
+	var uv := Vector2(p.x,p.z)
+	if absf(n.y)<0.5:
+		uv=Vector2(p.dot(Vector3(-n.z,0,n.x)),p.y)
+	st.set_normal(n)
+	st.set_uv(uv)
+	st.add_vertex(p)
