@@ -279,7 +279,7 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 			var first: Vector3 = candidate.track_get_key_value(track, 0)
 			var last: Vector3 = candidate.track_get_key_value(track, count - 1)
 			largest_position = maxf(largest_position, (parent_basis * (last - first)).length())
-	var report := {"max_raw_rotation_deg": largest_angle, "max_raw_pelvis_seam_m": largest_position, "accepted": false}
+	var report := {"mode": source.get_meta("accad_pilot", {}).get("mode", ""), "max_raw_rotation_deg": largest_angle, "max_raw_pelvis_seam_m": largest_position, "accepted": false}
 	if largest_angle > 35.0 or largest_position > 0.07:
 		report["reason"] = "source endpoint mismatch outside correction budget"
 		source.set_meta("accad_loop_trial", report)
@@ -294,9 +294,13 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 		var last: Variant = candidate.track_get_key_value(track, count - 1)
 		var midpoint: Variant
 		if kind == Animation.TYPE_ROTATION_3D:
-			midpoint = (first as Quaternion).slerp(last, 0.5).normalized()
+			var first_rotation: Quaternion = first
+			var last_rotation: Quaternion = last
+			midpoint = first_rotation.slerp(last_rotation, 0.5).normalized()
 		elif kind == Animation.TYPE_POSITION_3D:
-			midpoint = (first as Vector3).lerp(last, 0.5)
+			var first_position: Vector3 = first
+			var last_position: Vector3 = last
+			midpoint = first_position.lerp(last_position, 0.5)
 		else:
 			return null
 		for index in range(count):
@@ -308,9 +312,13 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 			var original: Variant = candidate.track_get_key_value(track, index)
 			var corrected: Variant
 			if kind == Animation.TYPE_ROTATION_3D:
-				corrected = (original as Quaternion).slerp(midpoint, weight).normalized()
+				var rotation: Quaternion = original
+				var target_rotation: Quaternion = midpoint
+				corrected = rotation.slerp(target_rotation, weight).normalized()
 			else:
-				corrected = (original as Vector3).lerp(midpoint, weight)
+				var position: Vector3 = original
+				var target_position: Vector3 = midpoint
+				corrected = position.lerp(target_position, weight)
 			candidate.track_set_key_value(track, index, corrected)
 	var library := player.get_animation_library(&"")
 	library.add_animation(&"pilot", candidate)
