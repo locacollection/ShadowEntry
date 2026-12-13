@@ -1,0 +1,216 @@
+{
+  "schema": 1,
+  "id": "lighting_review",
+  "title": "Indoor and outdoor lighting review",
+  "bounds_m": [
+    -1,
+    -1,
+    16,
+    9
+  ],
+  "rooms": [
+    {
+      "id": "bedroom",
+      "rect_m": [
+        1,
+        1,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "hall",
+      "rect_m": [
+        6,
+        1,
+        11,
+        7
+      ]
+    },
+    {
+      "id": "terrace",
+      "rect_m": [
+        11,
+        1,
+        15,
+        7
+      ]
+    }
+  ],
+  "walls": [
+    {
+      "id": "north_bed",
+      "a": [
+        1,
+        1
+      ],
+      "b": [
+        6,
+        1
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": [
+        {
+          "id": "window_a",
+          "kind": "window",
+          "start_m": 1.5,
+          "width_m": 1.5,
+          "height_m": 1,
+          "sill_m": 0.9
+        }
+      ]
+    },
+    {
+      "id": "north_hall",
+      "a": [
+        6,
+        1
+      ],
+      "b": [
+        11,
+        1
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": []
+    },
+    {
+      "id": "east",
+      "a": [
+        11,
+        1
+      ],
+      "b": [
+        11,
+        7
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": []
+    },
+    {
+      "id": "south_hall",
+      "a": [
+        11,
+        7
+      ],
+      "b": [
+        6,
+        7
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": []
+    },
+    {
+      "id": "south_bed",
+      "a": [
+        6,
+        7
+      ],
+      "b": [
+        1,
+        7
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": []
+    },
+    {
+      "id": "west",
+      "a": [
+        1,
+        7
+      ],
+      "b": [
+        1,
+        1
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": []
+    },
+    {
+      "id": "partition",
+      "a": [
+        6,
+        1
+      ],
+      "b": [
+        6,
+        7
+      ],
+      "thickness_m": 0.2,
+      "height_m": 2.6,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": true
+      },
+      "openings": [
+        {
+          "id": "door_a",
+          "kind": "doorway",
+          "start_m": 2.2,
+          "width_m": 1,
+          "height_m": 2.1,
+          "sill_m": 0
+        }
+      ]
+    }
+  ],
+  "props": [],
+  "spawns": [
+    {
+      "id": "spawn_a",
+      "room_id": "bedroom",
+      "position_m": [
+        3,
+        4
+      ],
+      "radius_m": 0.3,
+      "facing_deg": 0
+    },
+    {
+      "id": "spawn_b",
+      "room_id": "hall",
+      "position_m": [
+        8,
+        4
+      ],
+      "radius_m": 0.3,
+      "facing_deg": 180
+    }
+  ]
+}
