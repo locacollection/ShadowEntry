@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - tools/audit_free_operator.py
+      - tools/package_free_operator.py
       - .github/workflows/operator-candidate-audit.yml
   workflow_dispatch:
 
@@ -12,7 +13,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Verify candidate provenance and inspect original glTF
@@ -20,3 +21,18 @@ jobs:
           set -o pipefail
           python3 tools/audit_free_operator.py | tee operator-audit.txt
           cat operator-audit.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Install pinned image processing dependency
+        run: python3 -m pip install Pillow==11.3.0
+      - name: Acquire complete candidate and build standalone preview
+        run: |
+          set -o pipefail
+          python3 tools/package_free_operator.py --output "$RUNNER_TEMP/swat-candidate" | tee operator-package.txt
+          tail -n 1 operator-package.txt >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/swat-candidate/source-license.txt"
+      - name: Retain preview GLB and provenance manifest
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: swat-candidate-preview
+          path: ${{ runner.temp }}/swat-candidate/
+          retention-days: 7
