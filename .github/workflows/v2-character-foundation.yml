@@ -4,6 +4,7 @@ on:
     branches: [restart/v2]
     paths:
       - 'dev/production/characters/**'
+      - 'dev/production/tests/test_garment_mapping.py'
       - '.github/workflows/v2-character-foundation.yml'
   workflow_dispatch:
 permissions:
@@ -14,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,3 +68,39 @@ jobs:
           print("V2_CHARACTER_RIG PASS")
           PY
           grep -F "V2_HUMANOID_FIXTURE" .work/human-rig.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Retrieve official CC0 workwear and footwear
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s dev/production/tests -p test_garment_mapping.py -v
+          python dev/production/characters/garment_intake.py .work/tools/makehuman_system_assets_cc0.zip .work/garment-sources
+      - name: Fit licensed garments on common rig and validate GLB
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/characters/build_clothed_candidate.py -- "$PWD/.work/human-source" "$PWD/.work/garment-sources" "$PWD/.work/clothed-review" 2>&1 | tee .work/clothed-rig.log
+          grep -F "V2_CLOTHED_CANDIDATE" .work/clothed-rig.log
+          NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs .work/clothed-review/clothed_candidate.glb .work/clothed-review/validation.json
+          python - <<'PY'
+          import json,sys,hashlib
+          from pathlib import Path
+          sys.path.insert(0,"dev/production")
+          from asset_pipeline import glb_document
+          root=Path(".work/clothed-review")
+          report=json.loads((root/"clothed_report.json").read_text())
+          doc=glb_document(root/"clothed_candidate.glb")
+          assert report["approval"] is False and report["police_uniform_approved"] is False
+          assert report["sha256"]==hashlib.sha256((root/"clothed_candidate.glb").read_bytes()).hexdigest()
+          assert len(report["garments"])==2 and len(doc.get("skins",[]))>=1
+          assert len(doc.get("images",[]))>=2 and not doc.get("animations")
+          assert json.loads((root/"validation.json").read_text())["issues"]["numErrors"]==0
+          nodes={n.get("name") for n in doc["nodes"]}
+          assert {"HeadSocket","TorsoSocket","WaistSocket","LeftHandSocket","RightHandSocket"}<=nodes
+          for mesh in doc["meshes"]:
+              for primitive in mesh["primitives"]:
+                  assert "JOINTS_0" in primitive["attributes"] and "WEIGHTS_0" in primitive["attributes"]
+                  assert "JOINTS_1" not in primitive["attributes"]
+          print("V2_GARMENT_FITTING PASS")
+          PY
+          grep -F "V2_CLOTHED_CANDIDATE" .work/clothed-rig.log >> "$GITHUB_STEP_SUMMARY"
