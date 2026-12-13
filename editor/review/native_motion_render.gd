@@ -132,6 +132,19 @@ func _review_clip(dir: String, row: Dictionary, reference: Skeleton3D, camera: C
 		for d in distances:
 			avg+=d
 		contact[name]={"low_height_samples":distances.size(),"mean_horizontal_speed_mps":avg/maxi(1,distances.size()),"height_min_m":minimum_y[name],"height_max_m":maximum_y[name],"peak_step_m":peak_step[name]}
+	# Preserve actual native world trajectories for source/bake/import comparison.
+	var trace := {}
+	for name in foot_ids:
+		var rows: Array = []
+		for p: Vector3 in foot_samples[name]:
+			rows.append([p.x,p.y,p.z])
+		trace[name]=rows
+	var trace_file := FileAccess.open(dir.path_join(id+"-native-trace.json"),FileAccess.WRITE)
+	if trace_file==null:
+		check(false,"Cannot save native foot trace: "+id)
+	else:
+		trace_file.store_string(JSON.stringify({"id":id,"fps":30,"feet":trace}))
+		trace_file.close()
 	# Capture three separate poses from the actual imported animation.
 	for phase in [0.0,0.33,0.66]:
 		player.seek(clip.length*float(phase),true)
