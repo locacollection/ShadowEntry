@@ -233,6 +233,7 @@ func _pose_modes() -> Array:
 	var modes := PROBE_POSES.duplicate()
 	if is_instance_valid(current) and String(selected.get("category", "")) == "swat_candidate" and bool(current.get_meta("accad_comparison_ready", false)):
 		modes.append_array(SwatPreview.ACCAD_MODES)
+		modes.append_array(current.get_meta("accad_loop_modes", []))
 	return modes
 
 func _refresh_pose_options() -> void:
@@ -243,6 +244,10 @@ func _refresh_pose_options() -> void:
 			label = "ACCAD forward"
 		elif mode == "accad_walk_b":
 			label = "ACCAD backward"
+		elif mode == "accad_loop_walk":
+			label = "ACCAD forward loop (test)"
+		elif mode == "accad_loop_walk_b":
+			label = "ACCAD backward loop (test)"
 		probe_pose.add_item(label)
 	probe_pose.select(0)
 
@@ -336,7 +341,7 @@ func _select(index: int) -> void:
 				probe_result.show()
 				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact stance; calibrated travel preview." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
 				details.tooltip_text = SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE + "\n" + SwatPreview.ACCAD_CREDIT
-				details.text += "\nACCAD options: recorded single-cycle comparison (not final). Full attribution: tap CREDITS."
+				details.text += "\nACCAD options: recorded single cycles and experimental loops. Not approved for gameplay. Full attribution: tap CREDITS."
 		"licensed_character":
 			stage.add_child(Node3D.new())
 			var mount := stage.get_child(stage.get_child_count() - 1) as Node3D
