@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "license": "CC0-1.0",
+  "original_archive_sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+  "original_source": "https://files2.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+  "mirror": {
+    "repo": "simgine/simgine",
+    "commit": "e844ea153ec6b9aab3faca5c775debb9e7b87d23",
+    "base_path": "characters/visuals/make_human/items/clothes"
+  },
+  "hash_reference": "https://github.com/Shaostoul/Humanity/blob/feb0a73f5eceef844bee1e99490f3a6dd536e61f/assets/models/characters/makehuman/LOOK-SOURCE.md",
+  "assets": {
+    "male_worksuit01": {
+      "male_worksuit01.mhclo": {
+        "sha256": "77561689f0e9eb13537f67e0582ce4e8b93fc7291ea87f57fd86b38b9114d4e1",
+        "git_blob": "f2ec27685d856b8f9a62aaad2d9043972c6af7cb"
+      },
+      "male_worksuit01.mhmat": {
+        "sha256": "9af03afa0f8cf2d24b4fceb0bd0e3c400ae0975b402e0ea491a33fa32c3b560b",
+        "git_blob": "948b0c884194d2318e6d319e1fd9ec96905e2216"
+      },
+      "male_worksuit01.obj": {
+        "sha256": "d8ef4bf71aa6bd386958921c17e0eed263ef63abc8b50a2c8be6d482f6e1d3f7",
+        "git_blob": "3edfec10398d7566b2b5f153ad0b51d4f91d9196"
+      },
+      "male_worksuit01_ao.png": {
+        "sha256": "1ed5f23c5efab316b98a295e1be7905009e61603657577eb922b4d1c99c46810",
+        "git_blob": "a9b0df46a5ababfd57a7498ca57214a7119d3e35"
+      },
+      "male_worksuit01_diffuse.png": {
+        "sha256": "4b59b50f7a8a0325c33e86e29f160f59b2385a6f413fccc88287a1c951c39901",
+        "git_blob": "0b3cef05a7d98ba57ac817d56e151a1f8e8f8394"
+      },
+      "male_worksuit01_normal.png": {
+        "sha256": "53f51fd31ec6760c26d377b250bfcdde84be46953f4c72821892b76d13055073",
+        "git_blob": "a1dfe18a4751107cfd8d25329211d5a6369025b0"
+      }
+    },
+    "shoes05": {
+      "shoes05.mhclo": {
+        "sha256": "75fc467264b085d7a05ce0c9b5628bb364b246392c59524c556fa09f92b6cb16",
+        "git_blob": "fcdd652b2e35462a33ddb824b66dd93cc0a66bca"
+      },
+      "shoes05.mhmat": {
+        "sha256": "e59a9cc4d4c9a56cf9025beb26ca549986c97065cdb675d4f59bd9c5a27dbe8d",
+        "git_blob": "51d411e7f1c354b55ec391aebaed24605e8b2f03"
+      },
+      "shoes05.obj": {
+        "sha256": "5726aabac42ff489998d0a769545dea013961bbb71b9c6024d75170181a98818",
+        "git_blob": "bc9a522bff292aec2d7a9a8cab49369e809d4bb8"
+      },
+      "shoes05_diffuse.png": {
+        "sha256": "7fe5ea2600f6578cdf017da3392ae13aedabea8e8cc1dd6302a8f57e8fb7e5af",
+        "git_blob": "a58ef4d72f6bf57c24a80e82dc95a9611a2f8a6d"
+      }
+    }
+  }
+}
