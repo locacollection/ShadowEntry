@@ -120,8 +120,58 @@ func bake_accad(data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: 
 	var travel := rig.global_transform.basis * (alignment * horizontal_travel * leg)
 	var report := {"mode": data["mode"], "source_sha256": data["source_sha256"], "frames": frames.size(), "duration": clip.length, "min_segment_direction_dot": lowest_dot, "pelvis_y_span_rig_units": pelvis_max - pelvis_min, "floor_min_m": floor_min, "floor_max_m": floor_max, "travel_m": str(travel), "source_metrics": data["metrics"], "status": "direction fidelity only; twist, contact, looping and device acceptance pending"}
 	clip.set_meta("accad_pilot", report)
+	clip.set_meta("accad_travel", Vector3(travel.x, 0.0, travel.z))
 	print("ACCAD_TARGET ", JSON.stringify(report))
 	return clip
+
+# Preserve measured pelvis motion, correcting only its vertical floor error.
+# Use the existing pelvis position track rather than adding a competing track.
+func ground_pilot(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> bool:
+	var hips: int = mapping["hips"]
+	var track := -1
+	for i in range(clip.get_track_count()):
+		if clip.track_get_type(i) == Animation.TYPE_POSITION_3D:
+			track = i
+	if track < 0:
+		return false
+	var key_count := clip.track_get_key_count(track)
+	var offsets: Array[Vector3] = []
+	var before := 0.0
+	player.stop()
+	player.clear_caches()
+	for i in range(key_count):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(clip.track_get_key_time(track, i), true)
+		rig.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom) or absf(bottom) > 0.12:
+			return false
+		before = maxf(before, absf(bottom))
+		var parent := rig.get_bone_parent(hips)
+		var parent_basis := rig.global_transform.basis
+		if parent >= 0:
+			parent_basis *= rig.get_bone_global_pose(parent).basis
+		var original: Vector3 = clip.track_get_key_value(track, i)
+		offsets.append(original + parent_basis.inverse() * Vector3(0.0, -bottom, 0.0))
+	for i in range(key_count):
+		clip.track_set_key_value(track, i, offsets[i])
+	player.stop()
+	player.clear_caches()
+	var after := 0.0
+	for i in range((key_count - 1) * 2 + 1):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(clip.length * float(i) / float((key_count - 1) * 2), true)
+		rig.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom):
+			return false
+		after = maxf(after, absf(bottom))
+	var result := {"before_max_m": before, "after_max_m": after, "samples": (key_count - 1) * 2 + 1}
+	clip.set_meta("accad_grounding", result)
+	print("ACCAD_GROUND ", JSON.stringify(result))
+	return after <= 0.035 and after <= before + 0.001
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -186,7 +236,16 @@ func _run() -> void:
 			continue
 		var clip := bake_accad(data, rig, mapping, player, model.get_path_to(rig), model, mount)
 		if clip != null:
-			output.add_animation(StringName(mode), clip)
+			# Named library would change the playback key; temporarily use the
+			# existing local library and remove the diagnostic clip afterward.
+			baseline.add_animation(&"pilot", clip)
+			if ground_pilot(clip, rig, mapping, player, model, mount):
+				output.add_animation(StringName(mode), clip)
+			else:
+				fail("ACCAD floor correction failed: " + mode)
+			player.stop()
+			baseline.remove_animation(&"pilot")
+			player.clear_caches()
 	if output.get_animation_list().size() != 2:
 		fail("Expected two target pilot clips")
 	if errors.is_empty():

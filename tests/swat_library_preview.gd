@@ -31,7 +31,9 @@ func _run() -> void:
 			var posed: AABB = metrics["bounds"]
 			check(absf(posed.position.y) <= 0.09, "Compact idle grounded mesh")
 		var player := Preview.player_of(mount)
-		check(player != null and player.get_animation_list().size() == 5, "Five clips available on actual preview")
+		check(player != null and player.get_animation_list().size() == 7, "Five original and two ACCAD clips available on actual preview")
+		check(bool(mount.get_meta("accad_comparison_ready", false)), "Recorded comparison library attached")
+		check(browser.probe_pose.item_count == 7, "Comparison options exposed in actual asset browser")
 		var rig := mount.get_meta("preview_rig") as Skeleton3D
 		var model := player.get_parent() as Node3D
 		var hips := Preview.bone_role(rig, "hips")
@@ -110,6 +112,27 @@ func _run() -> void:
 				check(separation.length() <= 0.40, "Settled stance is compact")
 			Preview.reset_travel(mount)
 			check(mount.position.is_zero_approx(), "Explicit replay resets travel")
+		for index in range(Preview.ACCAD_MODES.size()):
+			var mode: String = Preview.ACCAD_MODES[index]
+			check(player.has_animation(StringName(mode)), "Packaged recorded clip " + mode)
+			if not player.has_animation(StringName(mode)):
+				continue
+			var clip := player.get_animation(StringName(mode))
+			var ground: Dictionary = clip.get_meta("accad_grounding", {})
+			check(clip.loop_mode == Animation.LOOP_NONE, "Unvalidated seam remains single-cycle")
+			check(float(ground.get("after_max_m", INF)) <= 0.035, "Recorded clip grounding verified")
+			check(clip.has_meta("accad_pilot"), "Recorded source provenance retained")
+			browser.probe_pose.select(Preview.MODES.size() + index)
+			browser._probe_select_pose(browser.probe_pose.selected, true)
+			check(player.current_animation == mode and player.speed_scale == 0.0, "Recorded frozen pose selectable")
+			browser._replay()
+			var speed := Preview.travel_velocity(mount, mode)
+			check(speed.length() > 0.05 and speed.length() <= 2.5, "Recorded travel velocity")
+			Preview.advance_travel(mount, 0.1)
+			check(mount.position.distance_to(speed * 0.1) < 0.001, "Recorded clip translated by measured displacement")
+			check(Preview.advance_travel(mount, clip.length), "Recorded demonstration stops after one cycle")
+			check(mount.position.distance_to(speed * clip.length) < 0.001 and player.current_animation == "idle", "Recorded endpoint and idle transition")
+			Preview.reset_travel(mount)
 		browser.travel_toggle.button_pressed = false
 		check(not browser.travel_floor.visible, "In-place mode hides reference grid")
 		browser._clear_preview()

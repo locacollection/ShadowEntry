@@ -229,6 +229,23 @@ func _filter() -> void:
 	else:
 		details.text = "No matching assets."
 
+func _pose_modes() -> Array:
+	var modes := PROBE_POSES.duplicate()
+	if is_instance_valid(current) and String(selected.get("category", "")) == "swat_candidate" and bool(current.get_meta("accad_comparison_ready", false)):
+		modes.append_array(SwatPreview.ACCAD_MODES)
+	return modes
+
+func _refresh_pose_options() -> void:
+	probe_pose.clear()
+	for mode in _pose_modes():
+		var label := String(mode)
+		if mode == "accad_walk":
+			label = "ACCAD forward"
+		elif mode == "accad_walk_b":
+			label = "ACCAD backward"
+		probe_pose.add_item(label)
+	probe_pose.select(0)
+
 func _clear_preview() -> void:
 	preview_serial += 1
 	travel_toggle.hide()
@@ -313,13 +330,13 @@ func _select(index: int) -> void:
 				travel_floor.visible = travel_toggle.button_pressed
 				camera.environment.ambient_light_energy = 0.9
 				stage.remove_child(current)
-				probe_pose.select(0)
+				_refresh_pose_options()
 				probe_pose.show()
 				probe_button.show()
 				probe_result.show()
 				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact stance; calibrated travel preview." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
-				details.tooltip_text = SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
-				details.text += "\nFull attribution: tap CREDITS."
+				details.tooltip_text = SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE + "\n" + SwatPreview.ACCAD_CREDIT
+				details.text += "\nACCAD options: recorded single-cycle comparison (not final). Full attribution: tap CREDITS."
 		"licensed_character":
 			stage.add_child(Node3D.new())
 			var mount := stage.get_child(stage.get_child_count() - 1) as Node3D
@@ -333,7 +350,7 @@ func _select(index: int) -> void:
 					shader_probe.imported_character = model
 					shader_probe._apply_imported_materials()
 				details.text += "\n" + LicensedCharacter.CREDIT + "\n" + LicensedCharacter.SOURCE
-				probe_pose.select(0)
+				_refresh_pose_options()
 				probe_pose.show()
 				probe_button.show()
 				probe_result.show()
@@ -408,14 +425,14 @@ func _replay() -> void:
 		effects.set_emitting(current,true)
 	elif group == "swat_candidate":
 		SwatPreview.reset_travel(current)
-		SwatPreview.play(current, PROBE_POSES[probe_pose.selected])
+		SwatPreview.play(current, _pose_modes()[probe_pose.selected])
 		_update_camera()
-		var velocity := SwatPreview.travel_velocity(current, PROBE_POSES[probe_pose.selected])
+		var velocity := SwatPreview.travel_velocity(current, _pose_modes()[probe_pose.selected])
 		probe_result.text = "Travel %.2f m/s | replay to restart" % velocity.length() if travel_toggle.button_pressed and not velocity.is_zero_approx() else "Playing in place."
 	elif group == "licensed_character":
 		var player: AnimationPlayer = LicensedCharacter.animation_player(current)
 		if player != null:
-			var clip: StringName = LicensedCharacter.clip_for(player,PROBE_POSES[probe_pose.selected])
+			var clip: StringName = LicensedCharacter.clip_for(player,_pose_modes()[probe_pose.selected])
 			player.speed_scale = 1.0
 			player.stop()
 			player.play(clip)
@@ -432,22 +449,22 @@ func _replay() -> void:
 func _probe_select_pose(index: int, force_freeze: bool = false) -> void:
 	if not is_instance_valid(current) or String(selected.get("category","")) not in ["licensed_character", "swat_candidate"]:
 		return
-	if index < 0 or index >= PROBE_POSES.size():
+	if index < 0 or index >= _pose_modes().size():
 		return
 	if String(selected.get("category","")) == "swat_candidate":
-		if not force_freeze and float(current.get_meta("travel_distance", 0.0)) < 1.5999 and SwatPreview.transition(current, PROBE_POSES[index]):
-			probe_result.text = "Playing blended clip: " + PROBE_POSES[index]
+		if not force_freeze and float(current.get_meta("travel_distance", 0.0)) < 1.5999 and SwatPreview.transition(current, _pose_modes()[index]):
+			probe_result.text = "Playing blended clip: " + _pose_modes()[index]
 			return
 		SwatPreview.reset_travel(current)
-		SwatPreview.sample(current, PROBE_POSES[index], 0.35)
+		SwatPreview.sample(current, _pose_modes()[index], 0.35)
 		_update_camera()
-		probe_result.text = "Frozen retargeted pose: " + PROBE_POSES[index]
+		probe_result.text = "Frozen retargeted pose: " + _pose_modes()[index]
 		return
 	var player := LicensedCharacter.animation_player(current)
 	if player != null:
 		player.speed_scale = 0.0
-		LicensedCharacter.sample(current,PROBE_POSES[index],0.35)
-		probe_result.text = "Frozen pose: " + PROBE_POSES[index]
+		LicensedCharacter.sample(current,_pose_modes()[index],0.35)
+		probe_result.text = "Frozen pose: " + _pose_modes()[index]
 
 # Explicit GPU readback, never on the gameplay frame loop.
 # Transparent background makes nonzero alpha a direct visibility signal.
@@ -524,7 +541,7 @@ func _process(delta: float) -> void:
 	if current.position != previous:
 		_update_camera()
 	if finished:
-		probe_result.text = "Travel finished (1.6 m). Settling to idle. Tap REPLAY."
+		probe_result.text = "Travel finished (%.2f m). Settling to idle. Tap REPLAY." % float(current.get_meta("travel_distance", 0.0))
 
 func _show_credits() -> void:
 	if selected.is_empty():
