@@ -154,6 +154,7 @@ func _ready() -> void:
 	_button(actions,"ZOOM +",_change_zoom.bind(0.8))
 	_button(actions,"ZOOM -",_change_zoom.bind(1.25))
 	_button(actions,"REPLAY / PLAY",_replay)
+	_button(actions,"CREDITS",_show_credits)
 	var diagnostics := HBoxContainer.new()
 	right.add_child(diagnostics)
 	probe_pose = OptionButton.new()
@@ -211,6 +212,7 @@ func _filter() -> void:
 
 func _clear_preview() -> void:
 	preview_serial += 1
+	details.tooltip_text = ""
 	probe_pose.hide()
 	probe_button.hide()
 	probe_button.disabled = false
@@ -288,7 +290,9 @@ func _select(index: int) -> void:
 				probe_pose.show()
 				probe_button.show()
 				probe_result.show()
-				details.text += "\n1.80 m reference height | 43,699 triangles | Five retargeted clips. Ground contact not yet corrected.\n" + SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
+				details.text += "\n1.80 m | 43,699 triangles | " + ("Compact standing pose; walking contact pending." if bool(current.get_meta("compact_idle_ready", false)) else "Original idle; compact pose unavailable.")
+				details.tooltip_text = SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
+				details.text += "\nFull attribution: tap CREDITS."
 		"licensed_character":
 			stage.add_child(Node3D.new())
 			var mount := stage.get_child(stage.get_child_count() - 1) as Node3D
@@ -344,7 +348,8 @@ func _select(index: int) -> void:
 	zoom = 1.0
 	_update_camera()
 	if group == "swat_candidate":
-		elevation = 35.0
+		elevation = 22.0
+		framing = maxf(framing, 2.8)
 		_update_camera()
 		_probe_select_pose(0)
 	elif group == "licensed_character":
@@ -447,12 +452,26 @@ func _check_draw() -> void:
 	else:
 		probe_result.text = "VISIBLE: %.2f%% of sampled frame." % percent
 
+func _show_credits() -> void:
+	if selected.is_empty():
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "Asset attribution"
+	dialog.dialog_text = String(selected.get("author", "")) + " | " + String(selected.get("license", ""))
+	if String(selected.get("category", "")) == "swat_candidate":
+		dialog.dialog_text = SwatPreview.CREDIT + "\n\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
+	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(700, 280))
+
 func _rotate() -> void:
 	yaw = fposmod(yaw + 45.0,360.0)
 	_update_camera()
 
 func _toggle_angle() -> void:
-	elevation = 88.0 if elevation < 80.0 else 55.0
+	elevation = 88.0 if elevation < 80.0 else (22.0 if String(selected.get("category", "")) == "swat_candidate" else 55.0)
 	_update_camera()
 
 func _change_zoom(factor: float) -> void:

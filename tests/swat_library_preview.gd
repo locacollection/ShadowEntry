@@ -22,6 +22,13 @@ func _run() -> void:
 	if is_instance_valid(mount):
 		var bounds: AABB = mount.get_meta("reference_bounds")
 		check(absf(bounds.size.y - 1.8) <= 0.015 and absf(bounds.position.y) <= 0.015, "Baked rest scale and ground")
+		check(bool(mount.get_meta("compact_idle_ready", false)), "Candidate-specific compact idle must pass geometry checks")
+		if bool(mount.get_meta("compact_idle_ready", false)):
+			var metrics: Dictionary = mount.get_meta("compact_idle_metrics")
+			check(float(metrics["width"]) >= 0.20 and float(metrics["width"]) <= 0.34, "Compact idle ankle separation")
+			check(float(metrics["stagger"]) <= 0.17, "Compact idle fore-aft separation")
+			var posed: AABB = metrics["bounds"]
+			check(absf(posed.position.y) <= 0.09, "Compact idle grounded mesh")
 		var player := Preview.player_of(mount)
 		check(player != null and player.get_animation_list().size() == 5, "Five clips available on actual preview")
 		for i in range(Preview.MODES.size()):

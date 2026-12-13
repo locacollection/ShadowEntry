@@ -1,6 +1,9 @@
 extends RefCounted
 # Library-only, artist-authored candidate. No gameplay actor references.
 const Compatibility = preload("res://scripts/rendering/skeletal_compatibility.gd")
+const Feet = preload("res://scripts/rendering/skeletal_foot_placement.gd")
+const IDLE_WIDTH := 0.27
+const IDLE_STAGGER := 0.10
 const MODEL := "res://assets/characters/swat_preview/mobile-balanced.glb"
 const LIBRARY := "res://assets/characters/swat_preview/retargeted_swat_library.res"
 const HEIGHT := 1.80
@@ -33,6 +36,110 @@ static func rest_bounds(model: Node3D, parent: Node3D) -> AABB:
 		if box.has_volume() and box.position.is_finite() and box.size.is_finite():
 			bounds = bounds.merge(box)
 	return bounds
+
+# Candidate-specific standing pose. Keep the upper-body animation, but
+# rebuild the lower body from the artist rig's rest pose.
+static func bone_role(rig: Skeleton3D, wanted: String) -> int:
+	var suffix := RegEx.new()
+	suffix.compile("_[0-9]+$")
+	for i in range(rig.get_bone_count()):
+		var key := suffix.sub(String(rig.get_bone_name(i)).to_lower(), "").replace("mixamorig", "").replace("_", "").replace(":", "")
+		if key == wanted:
+			return i
+	return -1
+
+static func world_ankle(rig: Skeleton3D, bone: int) -> Vector3:
+	return rig.global_transform * rig.get_bone_global_pose(bone).origin
+
+static func neutral_boot(rig: Skeleton3D, bone: int) -> void:
+	var parent := rig.get_bone_parent(bone)
+	if parent < 0:
+		return
+	var rest_basis := rig.get_bone_global_rest(bone).basis.orthonormalized()
+	var parent_basis := rig.get_bone_global_pose(parent).basis.orthonormalized()
+	rig.set_bone_pose_rotation(bone, (parent_basis.inverse() * rest_basis).get_rotation_quaternion())
+	rig.force_update_all_bone_transforms()
+
+static func compact_idle(rig: Skeleton3D, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
+	var left := bone_role(rig, "leftfoot")
+	var right := bone_role(rig, "rightfoot")
+	var hips := bone_role(rig, "hips")
+	var left_toe := bone_role(rig, "lefttoebase")
+	var right_toe := bone_role(rig, "righttoebase")
+	if mini(mini(left, right), mini(hips, mini(left_toe, right_toe))) < 0:
+		return null
+	reset_rest(rig)
+	var rest_l := world_ankle(rig, left)
+	var rest_r := world_ankle(rig, right)
+	var lateral := rest_r - rest_l
+	lateral.y = 0.0
+	lateral = lateral.normalized()
+	var forward := (world_ankle(rig, left_toe) - rest_l + world_ankle(rig, right_toe) - rest_r) * 0.5
+	forward.y = 0.0
+	forward -= lateral * forward.dot(lateral)
+	forward = forward.normalized()
+	if forward.length_squared() < 0.9 or lateral.length_squared() < 0.9:
+		return null
+	player.speed_scale = 0.0
+	player.play(&"idle")
+	player.seek(0.0, true)
+	rig.set_bone_pose(hips, rig.get_bone_rest(hips))
+	for foot in [left, right]:
+		var bone: int = foot
+		for _step in range(3):
+			rig.set_bone_pose(bone, rig.get_bone_rest(bone))
+			bone = rig.get_bone_parent(bone)
+	for toe in [left_toe, right_toe]:
+		rig.set_bone_pose(toe, rig.get_bone_rest(toe))
+	rig.force_update_all_bone_transforms()
+	var midpoint := (rest_l + rest_r) * 0.5
+	var goal_l := midpoint - lateral * IDLE_WIDTH * 0.5 + forward * IDLE_STAGGER * 0.5
+	var goal_r := midpoint + lateral * IDLE_WIDTH * 0.5 - forward * IDLE_STAGGER * 0.5
+	goal_l.y = rest_l.y
+	goal_r.y = rest_r.y
+	var parent := rig.get_bone_parent(hips)
+	var parent_basis := rig.global_transform.basis
+	if parent >= 0:
+		parent_basis *= rig.get_bone_global_pose(parent).basis
+	rig.set_bone_pose_position(hips, rig.get_bone_rest(hips).origin + parent_basis.inverse() * Vector3(0.0, -0.035, 0.0))
+	rig.force_update_all_bone_transforms()
+	if not Feet.correct_chain(rig, left, goal_l, forward) or not Feet.correct_chain(rig, right, goal_r, forward):
+		return null
+	neutral_boot(rig, left)
+	neutral_boot(rig, right)
+	var actual_l := world_ankle(rig, left)
+	var actual_r := world_ankle(rig, right)
+	var width := absf((actual_r - actual_l).dot(lateral))
+	var stagger := absf((actual_r - actual_l).dot(forward))
+	if actual_l.distance_to(goal_l) > 0.035 or actual_r.distance_to(goal_r) > 0.035:
+		return null
+	if width < 0.20 or width > 0.34 or stagger > 0.17:
+		return null
+	var baked := Compatibility.pose_snapshot(model, mount, false)
+	if is_instance_valid(baked["mount"]):
+		baked["mount"].free()
+	var bounds: AABB = baked["bounds"]
+	if not bool(baked["usable"]) or bounds.size.y < 1.45 or bounds.size.y > 1.90 or absf(bounds.position.y) > 0.09:
+		return null
+	var clip := Animation.new()
+	clip.length = 1.0
+	clip.loop_mode = Animation.LOOP_LINEAR
+	var path := String(model.get_path_to(rig)) + ":"
+	for i in range(rig.get_bone_count()):
+		var rotation := rig.get_bone_pose_rotation(i)
+		if not rotation.is_finite():
+			return null
+		var track := clip.add_track(Animation.TYPE_ROTATION_3D)
+		clip.track_set_path(track, NodePath(path + String(rig.get_bone_name(i))))
+		clip.rotation_track_insert_key(track, 0.0, rotation)
+		clip.rotation_track_insert_key(track, 1.0, rotation)
+	var position_track := clip.add_track(Animation.TYPE_POSITION_3D)
+	clip.track_set_path(position_track, NodePath(path + String(rig.get_bone_name(hips))))
+	clip.position_track_insert_key(position_track, 0.0, rig.get_bone_pose_position(hips))
+	clip.position_track_insert_key(position_track, 1.0, rig.get_bone_pose_position(hips))
+	mount.set_meta("compact_idle_metrics", {"width": width, "stagger": stagger, "bounds": bounds})
+	print("SWAT_COMPACT_IDLE width=", width, " stagger=", stagger, " bounds=", bounds)
+	return clip
 
 static func attach(parent: Node3D) -> Node3D:
 	if not available():
@@ -97,6 +204,19 @@ static func attach(parent: Node3D) -> Node3D:
 			if not track_path.begins_with(expected_path) or rig.find_bone(track_path.trim_prefix(expected_path)) < 0:
 				mount.free()
 				return null
+	# Keep the original resource immutable. Only the preview uses this clip.
+	var corrected := compact_idle(rig, player, model, mount)
+	if corrected == null:
+		push_warning("SWAT compact idle did not meet acceptance bounds; showing original for comparison.")
+		mount.set_meta("compact_idle_ready", false)
+	else:
+		var local_library := AnimationLibrary.new()
+		for mode in MODES:
+			local_library.add_animation(StringName(mode), corrected if mode == "idle" else library.get_animation(StringName(mode)))
+		player.stop()
+		player.remove_animation_library(&"")
+		player.add_animation_library(&"", local_library)
+		mount.set_meta("compact_idle_ready", true)
 	mount.set_meta("preview_player", player)
 	mount.set_meta("preview_rig", rig)
 	mount.set_meta("reference_bounds", fit)
