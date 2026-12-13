@@ -1,0 +1,26 @@
+[
+  {
+    "asset_id": "double_bed",
+    "room_id": "bedroom",
+    "center_m": [
+      3.5,
+      2.3
+    ]
+  },
+  {
+    "asset_id": "painted_wooden_nightstand",
+    "room_id": "bedroom",
+    "center_m": [
+      1.9,
+      1.65
+    ]
+  },
+  {
+    "asset_id": "painted_wooden_cabinet",
+    "room_id": "bedroom",
+    "center_m": [
+      4.75,
+      6.2
+    ]
+  }
+]

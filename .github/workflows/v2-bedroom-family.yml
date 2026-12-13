@@ -4,6 +4,11 @@ on:
     branches: [restart/v2]
     paths:
       - 'dev/production/bedroom/**'
+      - 'editor/review/bedroom_candidates.gd'
+      - 'editor/review/bedroom_placements.json'
+      - 'editor/review/combined_bedroom_render.gd'
+      - 'game/maps/**'
+      - 'game/environment/**'
       - 'dev/production/tests/test_bedroom_sources.py'
       - '.github/workflows/v2-bedroom-family.yml'
   workflow_dispatch:
@@ -82,6 +87,38 @@ jobs:
               assert body[:8]==b"\x89PNG\r\n\x1a\n" and hashlib.sha256(body).hexdigest()==digest
           print("V2_BEDROOM_VALIDATION PASS")
           PY
+      - name: Verify exact Godot renderer and review combined native world
+        shell: bash
+        run: |
+          set -euo pipefail
+          release=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          filename=Godot_v4.8-stable_linux.x86_64.zip
+          verifier="$GITHUB_WORKSPACE/dev/production/tools/verify_release_checksum.py"
+          cd .work/tools
+          curl -fL --retry 3 --connect-timeout 20 --max-time 90 -o godot-checksums.txt "$release/SHA512-SUMS.txt"
+          if ! python3 "$verifier" godot.zip godot-checksums.txt "$filename" sha512; then
+            rm -f godot.zip
+            curl -fL --retry 3 --connect-timeout 20 --max-time 300 -o godot.zip "$release/$filename"
+          fi
+          python3 "$verifier" godot.zip godot-checksums.txt "$filename" sha512
+          unzip -oq godot.zip -d ../godot
+          chmod +x ../godot/Godot_v4.8-stable_linux.x86_64
+          cd ../..
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          "$godot" --version | grep -E '^4\.8\.stable(\.|$)'
+          "$godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee .work/combined-import.log
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/combined-import.log; then exit 1; fi
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          export SE_BEDROOM_SOURCES="$PWD/.work/bedroom-sources"
+          export SE_BEDROOM_REVIEW="$PWD/.work/bedroom-review"
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/combined_bedroom_render.gd 2>&1 | tee .work/combined-render.log
+          grep -F "V2_COMBINED_BEDROOM PASS" .work/combined-render.log
+          test "$(grep -c '^V2_COMBINED_FRAME ' .work/combined-render.log)" -eq 3
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/combined-render.log; then exit 1; fi
+          grep -E '^V2_COMBINED_(FRAME|BEDROOM)' .work/combined-render.log >> "$GITHUB_STEP_SUMMARY"
       - name: Report room candidate evidence
         if: always()
         shell: bash
