@@ -38,6 +38,17 @@ func _run() -> void:
 		check(hips >= 0, "Pelvis role resolved")
 		for mode in ["walk", "walk_b", "strafe_l", "strafe_r"]:
 			var animation := player.get_animation(StringName(mode))
+			check(animation.has_meta("support_calibration"), "Packaged clip carries support calibration result")
+			var calibration: Dictionary = animation.get_meta("support_calibration", {})
+			check(String(calibration.get("mode", "")) == mode, "Support calibration matches selected clip")
+			var accepted := bool(calibration.get("accepted", false))
+			if accepted:
+				check(float(calibration.get("after_step_rms_m", INF)) < float(calibration.get("before_step_rms_m", 0.0)), "Accepted support correction reduces measured drift")
+				check(float(calibration.get("max_shift_m", INF)) <= 0.065, "Support correction stays bounded")
+				check(float(calibration.get("trial_ground_error_m", INF)) <= 0.035, "Accepted correction preserves mesh grounding")
+			else:
+				check(not String(calibration.get("reason", "")).is_empty(), "Rejected support correction has explicit reason")
+			print("SWAT_LIBRARY_SUPPORT ", JSON.stringify(calibration))
 			var position_tracks := 0
 			for track in range(animation.get_track_count()):
 				if animation.track_get_type(track) == Animation.TYPE_POSITION_3D:
