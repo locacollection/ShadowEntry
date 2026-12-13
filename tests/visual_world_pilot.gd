@@ -549,6 +549,34 @@ func _run() -> void:
 				var corrected_idle := Licensed.capture_pose(isolation_rig)
 				for bone in range(base_idle.size()):
 					_check(base_idle[bone].origin.is_equal_approx(corrected_idle[bone].origin) and base_idle[bone].basis.get_scale().is_equal_approx(corrected_idle[bone].basis.get_scale()), "G2.2 actual idle correction preserves bone dimensions")
+		# Validate the replacement on the actual imported skeletal asset.
+		var standing_api = preload("res://scripts/rendering/calibrated_standing_pose.gd")
+		Licensed.sample(imported, "idle", 0.0)
+		var standing_source := Licensed.capture_pose(isolation_rig)
+		var standing_root := imported.global_transform
+		var calibrated_ok: bool = standing_api.apply(imported, isolation_rig, l_index, r_index, idle_posture.resolve(isolation_rig))
+		_check(calibrated_ok, "calibrated standing pose must solve on actual imported rig")
+		if calibrated_ok:
+			var standing_result := Licensed.capture_pose(isolation_rig)
+			var standing_delta: Vector3 = standing_api.ankle(isolation_rig, r_index) - standing_api.ankle(isolation_rig, l_index)
+			_check(absf(absf(standing_delta.dot(imported.global_transform.basis.z.normalized())) - standing_api.WIDTH) <= standing_api.TARGET_ERROR * 2.0, "actual calibrated stance has compact lateral separation")
+			_check(absf(absf(standing_delta.dot(imported.global_transform.basis.x.normalized())) - standing_api.STAGGER) <= standing_api.TARGET_ERROR * 2.0, "actual calibrated stance has compact fore-aft separation")
+			for bone in range(standing_result.size()):
+				_check(standing_source[bone].origin.is_equal_approx(standing_result[bone].origin) and standing_source[bone].basis.get_scale().is_equal_approx(standing_result[bone].basis.get_scale()), "calibrated pose preserves bone dimensions")
+			_check(imported.global_transform.is_equal_approx(standing_root), "calibrated pose does not move or resize actor")
+			var standing_mesh := SkinCompatibility.pose_snapshot(imported, proxy)
+			_check(bool(standing_mesh["usable"]), "calibrated standing mesh has valid human-sized bounds")
+			if is_instance_valid(standing_mesh["mount"]):
+				standing_mesh["mount"].free()
+			Licensed.sample(imported, "walk", 0.25)
+			_check(standing_api.apply(imported, isolation_rig, l_index, r_index, idle_posture.resolve(isolation_rig)), "cached calibrated pose restores after locomotion")
+			var standing_repeat := Licensed.capture_pose(isolation_rig)
+			for bone in range(standing_result.size()):
+				_check(standing_repeat[bone].is_equal_approx(standing_result[bone]), "calibrated pose is repeatable")
+			Licensed.sample(imported, "idle", 0.0)
+			var raw_again := Licensed.capture_pose(isolation_rig)
+			for bone in range(standing_source.size()):
+				_check(raw_again[bone].is_equal_approx(standing_source[bone]), "raw diagnostic retains original source animation")
 		var stride_report := Licensed.calibrate_strides(imported)
 		_check(stride_report.size() == 4, "F3.2 all four imported locomotion clips have measurable foot bones")
 		for clip_mode in stride_report:
