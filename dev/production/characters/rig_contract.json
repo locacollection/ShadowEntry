@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "se_humanoid_v1",
+  "rig_source": "MPFB game_engine",
+  "root": "Root",
+  "required_bones": [
+    "Root",
+    "pelvis",
+    "spine_01",
+    "spine_02",
+    "spine_03",
+    "neck_01",
+    "head",
+    "clavicle_l",
+    "clavicle_r",
+    "upperarm_l",
+    "upperarm_r",
+    "lowerarm_l",
+    "lowerarm_r",
+    "hand_l",
+    "hand_r",
+    "thigh_l",
+    "thigh_r",
+    "calf_l",
+    "calf_r",
+    "foot_l",
+    "foot_r",
+    "ball_l",
+    "ball_r"
+  ],
+  "height_m": [
+    1.5,
+    2.05
+  ],
+  "limits": {
+    "bones": 64,
+    "triangles": 40000,
+    "influences": 4,
+    "max_dropped_weight": 0.04
+  },
+  "stances": [
+    "standing",
+    "crouched"
+  ],
+  "locomotion": [
+    "idle",
+    "walk_forward",
+    "walk_backward",
+    "strafe_left",
+    "strafe_right",
+    "start",
+    "stop",
+    "turn_left",
+    "turn_right"
+  ],
+  "motion_policy": {
+    "in_place": true,
+    "root_scale_animated": false,
+    "independent_facing": true,
+    "foot_contact_review": true,
+    "nominal_speed_per_clip": true,
+    "allow_synthetic_gameplay_cycles": false
+  },
+  "attachment_bones": {
+    "head": "head",
+    "torso": "spine_03",
+    "left_hand": "hand_l",
+    "right_hand": "hand_r",
+    "waist": "pelvis"
+  },
+  "approval": "technical_candidate_only"
+}
