@@ -1,0 +1,17 @@
+# V2 environment lighting
+
+The environment document binds to the original map ID. Every authored room is explicitly indoor or outdoor; indoor regions define roof height and a future sound-zone ID. Profiles validate day and night lighting, position, color, energy, direction, range, cone angle, attenuation and a maximum of two active local shadow-casting lights. Native point/spot lights and a directional light use one coherent global ambient environment per preset. No per-object lights are used to disguise material defects. Region queries are deterministic, independent of render visibility, and are not an AI perception implementation.
+
+Interior roofs are actual shadow-only meshes: they should occlude illumination without covering the top-down view. Exterior regions have no roof. A separate original indoor/outdoor review layout extends the architecture benchmark with an exposed terrace. The day profile has no compensating artificial lights; night uses two authored room lights. The values are original provisional review choices, not physically calibrated lux or DK2-derived values.
+
+CI retains all previous gates and adds profile validation, region membership, shadow budgets, native-light/roof assertions and an actual Compatibility renderer capture with verified photographic floor and wall materials. A roof-off control tests whether removing roof occluders increases illumination in sampled pixels; day/night images must be nonblank and visibly different by a numeric sample threshold. The test is a technical rendering check, not visual approval or proof of physically accurate lighting. It uses the existing downloaded source maps and does not upload artifacts. Device screenshots, GPU frame-time, light leakage, exposure, material response and aesthetic review are still required.
+
+## Direct DK2 evidence (2026-12-13)
+
+Reopened private extracted map source in Dropbox: Termux-ChatGPT/results/DK2-Selected-Files/assets/data/maps/interior_courtyard_house.xml (118536 bytes; build provenance unverified). Observed separate ambient-light entities explicitly marked indoor and outdoor, an outdoor directional-light entity, a point-light definition with range and box-limiting fields, and multiple roof entities. These are serialized authored map declarations, not recovered rendering algorithms. This is stronger evidence than filename-only searches for light and roof resources. No proprietary values, geometry, textures or implementation copied into V2.
+
+Design implications: independent environmental region classification and local light definitions are justified; future work should add spatially distinct indoor/outdoor ambient response and bounded local illumination if the target renderer supports them reliably. V2 currently uses global ambient per preset, actual roof shadows and bounded-distance point/spot lights; it does not yet implement independent spatial ambient profiles or box-clipped local lights. No claims about DK2 shadow filtering or light transport.
+
+## Outstanding gates
+
+PR #199 architectural detailing passed and was awaiting merge when this independent branch was created. This review uses the common #198 architecture API and does not modify the detailing files. Integrate detailed assemblies and final approved room assets for a combined visual review after both branches merge. No interactive doors, roof polygons beyond room rectangles, authored lamps, sound playback, dynamic time progression, finished production lighting, Android package or release.
