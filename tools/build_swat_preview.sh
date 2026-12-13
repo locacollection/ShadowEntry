@@ -22,7 +22,7 @@ printf 'config_version=5\n[application]\nconfig/name="SWAT library fixture"\n[re
 cp "$out/mobile-balanced.glb" "$fixture/"
 cp assets/characters/licensed/soldier.glb "$fixture/"
 cp tools/retarget_swat_candidate.gd "$fixture/"
-cp scripts/rendering/{skeletal_compatibility,cpu_skin_diagnostic}.gd "$fixture/scripts/rendering/"
+cp scripts/rendering/{skeletal_compatibility,cpu_skin_diagnostic,skeletal_foot_placement}.gd "$fixture/scripts/rendering/"
 timeout 180s godot --headless --path "$fixture" --editor --import > "$work/import.txt" 2>&1 || { tail -n 100 "$work/import.txt"; exit 1; }
 timeout 240s godot --headless --path "$fixture" --script res://retarget_swat_candidate.gd 2>&1 | tee "$work/retarget.txt"
 grep -F 'SWAT_RETARGET_RESULT failures=0' "$work/retarget.txt"
