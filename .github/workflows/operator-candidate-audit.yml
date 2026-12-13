@@ -5,6 +5,7 @@ on:
       - tools/audit_free_operator.py
       - tools/acquire_accad_locomotion.py
       - tools/extract_accad_cycles.py
+      - tools/retarget_accad_pilot.gd
       - tools/package_free_operator.py
       - tools/optimize_free_operator.mjs
       - tools/validate_swat_candidate.gd
@@ -91,6 +92,25 @@ jobs:
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$RUNNER_TEMP/swat-candidate/donor-import.txt" "$RUNNER_TEMP/swat-candidate/retarget-validation.txt"; then exit 1; fi
           cp "$project/retargeted_swat_library.res" "$RUNNER_TEMP/swat-candidate/"
           grep '^SWAT_RETARGET ' "$RUNNER_TEMP/swat-candidate/retarget-validation.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retarget measured ACCAD lower-body directions on isolated SWAT rig
+        run: |
+          set -euo pipefail
+          python3 -m pip install --only-binary=:all: numpy==2.2.6
+          cycles="$RUNNER_TEMP/accad-target-cycles"
+          python3 tools/extract_accad_cycles.py --output "$cycles" | tee accad-target-source.txt
+          grep -F 'ACCAD_CYCLE_PASS 2' accad-target-source.txt
+          project="$RUNNER_TEMP/swat-godot-fixture"
+          godot="$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64"
+          cp tools/retarget_accad_pilot.gd "$project/"
+          timeout 240s "$godot" --headless --path "$project" --script res://retarget_accad_pilot.gd -- "$cycles" 2>&1 | tee "$RUNNER_TEMP/swat-candidate/accad-target-validation.txt"
+          grep -F 'ACCAD_TARGET_RESULT failures=0' "$RUNNER_TEMP/swat-candidate/accad-target-validation.txt"
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$RUNNER_TEMP/swat-candidate/accad-target-validation.txt"; then exit 1; fi
+          cp "$project/accad_target_pilot.res" "$RUNNER_TEMP/swat-candidate/"
+          cp "$cycles/CREDITS.txt" "$RUNNER_TEMP/swat-candidate/accad-pilot-credits.txt"
+          grep '^ACCAD_TARGET ' "$RUNNER_TEMP/swat-candidate/accad-target-validation.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain preview GLB and provenance manifest
         uses: actions/upload-artifact@v4
         continue-on-error: true
