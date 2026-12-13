@@ -18,6 +18,31 @@ class IntakeTests(unittest.TestCase):
         self.assertIsNone(root)
         self.assertEqual(set(entries),{"albedo.jpg","normal_gl.jpg","roughness.jpg","ao.jpg"})
         self.assertEqual(a.validate_entries(entries),400)
+    def test_provider_channel_labels(self):
+        f={k:{"1k":{"jpg":row(k+".jpg")}} for k in ("Diffuse","nor_gl","Rough","AO")}
+        _,entries=a.select_files("material",f,"1k")
+        self.assertEqual(entries["albedo.jpg"],f["Diffuse"]["1k"]["jpg"])
+        self.assertEqual(entries["roughness.jpg"],f["Rough"]["1k"]["jpg"])
+        self.assertEqual(entries["normal_gl.jpg"],f["nor_gl"]["1k"]["jpg"])
+        self.assertEqual(entries["ao.jpg"],f["AO"]["1k"]["jpg"])
+        self.assertEqual(a.validate_entries(entries),400)
+    def test_missing_required_channel_fails_closed(self):
+        f={k:{"1k":{"jpg":row(k+".jpg")}} for k in ("Diffuse","Rough")}
+        with self.assertRaisesRegex(ValueError,"normal_gl"):
+            a.select_files("material",f,"1k")
+        f["nor_dx"]={"1k":{"jpg":row()}}
+        with self.assertRaisesRegex(ValueError,"normal_gl"):
+            a.select_files("material",f,"1k")
+    def test_missing_resolution_fails_closed(self):
+        f={k:{"2k":{"jpg":row(k+".jpg")}} for k in ("Diffuse","nor_gl","Rough")}
+        with self.assertRaisesRegex(ValueError,"albedo"):
+            a.select_files("material",f,"1k")
+    def test_model_includes_alias(self):
+        root=row("asset.gltf")
+        root["includes"]={"textures/a.jpg":row(),"asset.bin":row("asset.bin")}
+        name,entries=a.select_files("model",{"gltf":{"1k":{"gltf":root}}},"1k")
+        self.assertEqual(name,"asset.gltf")
+        self.assertEqual(len(entries),3)
     def test_model_dependencies(self):
         root=row("asset.gltf")
         root["include"]={"textures/a.jpg":row(),"asset.bin":row("asset.bin")}
