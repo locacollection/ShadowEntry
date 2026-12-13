@@ -22,6 +22,10 @@ CANDIDATE_AUDIT = ".github/workflows/operator-candidate-audit.yml"
 # baseline and the exact reviewed workflow blob, not arbitrary future edits.
 PUBLIC_BRIDGE_BASE = "f3dca82df2c12627ad69bd4cfa143b3ce36cf8db"
 PUBLIC_BRIDGE_WORKFLOW = "fae0bd7b202029f1f49bbe14bf7f441981122f21"
+# PR #186 adds only setup-python 3.12 before the offline asset bake.
+# The exact prior reviewed workflow and signed baseline remain the anchors.
+ACCAD_PREVIEW_WORKFLOW = "3aea7b81dc207deae0a3de54b0e61c7437cf844d"
+REVIEWED_OTA_WORKFLOWS = {PUBLIC_BRIDGE_WORKFLOW, ACCAD_PREVIEW_WORKFLOW}
 # This exact reviewed revision also builds the library-only preview resources;
 # the existing updater, Android bootstrap and signing configuration are unchanged.
 CI_WORKFLOW = ".github/workflows/godot-ci.yml"
@@ -33,7 +37,7 @@ def requires_apk(paths):
 
 def reviewed_public_bridge(paths, base, workflow_blob, repo):
     if (repo != "locacollection/ShadowEntry" or base != PUBLIC_BRIDGE_BASE
-            or workflow_blob != PUBLIC_BRIDGE_WORKFLOW or CI_WORKFLOW not in paths):
+            or workflow_blob not in REVIEWED_OTA_WORKFLOWS or CI_WORKFLOW not in paths):
         return False
     return not requires_apk([p for p in paths if p != CI_WORKFLOW])
 
@@ -94,7 +98,7 @@ def decide():
             if CI_WORKFLOW in changes:
                 workflow_blob = cmd("git", "rev-parse", head + ":" + CI_WORKFLOW)
                 if reviewed_public_bridge(changes, base, workflow_blob, os.environ["GITHUB_REPOSITORY"]):
-                    return False, "Reviewed public release migration; installed APK bootstrap unchanged"
+                    return False, "Reviewed resource-build workflow; installed APK bootstrap unchanged"
             return True, "APK-sensitive change since last successful APK " + base[:7]
         return False, "Resource-only changes since last successful APK " + base[:7]
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
@@ -113,6 +117,13 @@ def self_test():
     bridge = [CI_WORKFLOW, CANDIDATE_AUDIT, "tools/ota_delta_benchmark.py"]
     assert reviewed_public_bridge(bridge, PUBLIC_BRIDGE_BASE, PUBLIC_BRIDGE_WORKFLOW, "locacollection/ShadowEntry")
     assert not reviewed_public_bridge(bridge + ["scripts/update/developer_updates.gd"], PUBLIC_BRIDGE_BASE, PUBLIC_BRIDGE_WORKFLOW, "locacollection/ShadowEntry")
+    accad = bridge + ["tools/build_swat_preview.sh", "tools/retarget_accad_pilot.gd", "scripts/assets/swat_candidate_preview.gd"]
+    assert reviewed_public_bridge(accad, PUBLIC_BRIDGE_BASE, ACCAD_PREVIEW_WORKFLOW, "locacollection/ShadowEntry")
+    for native in ("scripts/update/developer_updates.gd", "project.godot", "export_presets.cfg", "android/build.gradle", ".github/workflows/other.yml", "assets/plugin.aar"):
+        assert not reviewed_public_bridge(accad + [native], PUBLIC_BRIDGE_BASE, ACCAD_PREVIEW_WORKFLOW, "locacollection/ShadowEntry"), native
+    assert not reviewed_public_bridge(accad, "0" * 40, ACCAD_PREVIEW_WORKFLOW, "locacollection/ShadowEntry")
+    assert not reviewed_public_bridge(accad, PUBLIC_BRIDGE_BASE, ACCAD_PREVIEW_WORKFLOW, "other/ShadowEntry")
+    assert not reviewed_public_bridge(accad, PUBLIC_BRIDGE_BASE, "0" * 40, "locacollection/ShadowEntry")
     assert not reviewed_public_bridge(bridge, PUBLIC_BRIDGE_BASE, "0" * 40, "locacollection/ShadowEntry")
     assert not reviewed_public_bridge(bridge, "0" * 40, PUBLIC_BRIDGE_WORKFLOW, "locacollection/ShadowEntry")
     assert not reviewed_public_bridge(bridge, PUBLIC_BRIDGE_BASE, PUBLIC_BRIDGE_WORKFLOW, "other/ShadowEntry")
