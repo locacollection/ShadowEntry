@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "provider": "MakeHuman Community / MPFB",
+  "repo": "makehumancommunity/mpfb2",
+  "commit": "0bf1118c5918b60c6f86c7ad7f05fa3cf1012613",
+  "license": "CC0-1.0",
+  "files": {
+    "base.obj": {
+      "path": "src/mpfb/data/3dobjs/base.obj",
+      "blob": "d26635e9326e3cca30778fd7b9c00062b03cce09"
+    },
+    "rig.json": {
+      "path": "src/mpfb/data/rigs/standard/rig.game_engine.json",
+      "blob": "e0903a1bc1ed7aae1516b1a8d0fe3085bbc6e5f0"
+    },
+    "weights.json": {
+      "path": "src/mpfb/data/rigs/standard/weights.game_engine.json",
+      "blob": "c9366e4bfe5d1af69c66ebdf4065874b996af6b1"
+    },
+    "LICENSE.ASSETS.md": {
+      "path": "LICENSE.ASSETS.md",
+      "blob": "f3ede1fc3318f8d794e2cb51924186c62f02f71a"
+    },
+    "LICENSE.md": {
+      "path": "LICENSE.md",
+      "blob": "88cf832acc18dd64fd27ff2efb84625718bf2201"
+    }
+  }
+}
