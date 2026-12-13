@@ -2,6 +2,7 @@ extends CanvasLayer
 # A0.9: isolated developer asset browser. Only the selected asset is instantiated.
 const Catalog = preload("res://scripts/assets/asset_catalog.gd")
 const LicensedCharacter = preload("res://scripts/assets/licensed_character.gd")
+const SwatPreview = preload("res://scripts/assets/swat_candidate_preview.gd")
 const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 const PROBE_POSES := ["idle","walk","walk_b","strafe_l","strafe_r"]
 const FURNITURE = {"sofa":Vector2(0.95,2.15),"table":Vector2(1.45,0.85),"chair":Vector2(0.5,0.5),"bed":Vector2(1.55,2.05),"cabinet":Vector2(1.0,0.45),"counter":Vector2(1.65,0.65)}
@@ -37,6 +38,8 @@ func _ready() -> void:
 	was_paused = get_tree().paused
 	get_tree().paused = true
 	entries = Catalog.entries()
+	if SwatPreview.available():
+		entries.push_front({"id":"licensed.swat_operator.preview","type":"skeletal_model","category":"swat_candidate","event":"retargeted","author":"Mateusz Woliński / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"LIBRARY ONLY - visual approval pending","path":SwatPreview.MODEL})
 	entries.append({"id":"licensed.operator_bamen.native","type":"skeletal_model","category":"licensed_character","event":"native_material","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: original materials","path":"res://scripts/assets/licensed_character.gd"})
 	entries.append({"id":"licensed.operator_bamen.depth_shader","type":"skeletal_model","category":"licensed_character","event":"depth_shader","author":"BAMEN / Quaternius / 100STYLE","license":"CC BY 4.0 / CC0","review":"GPU test: gameplay shader, no occluders","path":"res://scripts/assets/licensed_character.gd"})
 	for key in ["outdoor_shrub", "outdoor_tree", "outdoor_bench"]:
@@ -277,6 +280,15 @@ func _select(index: int) -> void:
 			else:
 				mount.free()
 		"vehicle": current = Catalog.build_vehicle(asset_id)
+		"swat_candidate":
+			current = SwatPreview.attach(stage)
+			if current != null:
+				stage.remove_child(current)
+				probe_pose.select(0)
+				probe_pose.show()
+				probe_button.show()
+				probe_result.show()
+				details.text += "\n1.80 m reference height | 43,699 triangles | Five retargeted clips. Ground contact not yet corrected.\n" + SwatPreview.CREDIT + "\n" + SwatPreview.SOURCE + "\n" + SwatPreview.MOTION_SOURCE + "\n" + SwatPreview.LICENSE
 		"licensed_character":
 			stage.add_child(Node3D.new())
 			var mount := stage.get_child(stage.get_child_count() - 1) as Node3D
@@ -321,7 +333,7 @@ func _select(index: int) -> void:
 		details.text += "\nPreview unavailable."
 		return
 	stage.add_child(current)
-	var bounds := _mesh_bounds(current)
+	var bounds: AABB = current.get_meta("reference_bounds") if group == "swat_candidate" else _mesh_bounds(current)
 	if bounds.size.length() > 0.01:
 		target = bounds.get_center()
 		framing = maxf(1.0,bounds.size.length() * 1.35)
@@ -331,7 +343,11 @@ func _select(index: int) -> void:
 	details.text += "\nApprox. mesh bounds: %.2f × %.2f × %.2f m" % [bounds.size.x,bounds.size.y,bounds.size.z] if group != "effect" else "\nEffect preview; outdoors enabled."
 	zoom = 1.0
 	_update_camera()
-	if group == "licensed_character":
+	if group == "swat_candidate":
+		elevation = 35.0
+		_update_camera()
+		_probe_select_pose(0)
+	elif group == "licensed_character":
 		_probe_select_pose(0)
 	else:
 		_replay()
@@ -358,6 +374,9 @@ func _replay() -> void:
 	if group == "effect":
 		var effects = load("res://scripts/assets/effect_library.gd")
 		effects.set_emitting(current,true)
+	elif group == "swat_candidate":
+		SwatPreview.play(current, PROBE_POSES[probe_pose.selected])
+		probe_result.text = "Playing retargeted clip."
 	elif group == "licensed_character":
 		var player: AnimationPlayer = LicensedCharacter.animation_player(current)
 		if player != null:
@@ -376,9 +395,13 @@ func _replay() -> void:
 
 # A fixed sampled pose makes the two material variants comparable.
 func _probe_select_pose(index: int) -> void:
-	if not is_instance_valid(current) or String(selected.get("category","")) != "licensed_character":
+	if not is_instance_valid(current) or String(selected.get("category","")) not in ["licensed_character", "swat_candidate"]:
 		return
 	if index < 0 or index >= PROBE_POSES.size():
+		return
+	if String(selected.get("category","")) == "swat_candidate":
+		SwatPreview.sample(current, PROBE_POSES[index], 0.35)
+		probe_result.text = "Frozen retargeted pose: " + PROBE_POSES[index]
 		return
 	var player := LicensedCharacter.animation_player(current)
 	if player != null:
@@ -389,7 +412,7 @@ func _probe_select_pose(index: int) -> void:
 # Explicit GPU readback, never on the gameplay frame loop.
 # Transparent background makes nonzero alpha a direct visibility signal.
 func _check_draw() -> void:
-	if not is_instance_valid(current) or String(selected.get("category","")) != "licensed_character":
+	if not is_instance_valid(current) or String(selected.get("category","")) not in ["licensed_character", "swat_candidate"]:
 		return
 	var serial := preview_serial
 	_probe_select_pose(probe_pose.selected)
