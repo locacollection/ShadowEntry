@@ -35,7 +35,7 @@ grep -F 'ACCAD_TARGET_RESULT failures=0' "$work/accad-target.txt"
 if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$work/accad-target.txt"; then exit 1; fi
 # A second configuration on the same rig verifies profile-controlled
 # normalization without claiming that another character has been approved.
-printf '%s\n' '{"character_id":"fixture_short_operator","stance_id":"fixture_standing_ready","model":"mobile-balanced.glb","stance_library":"retargeted_swat_library.res","stance_clip":"idle","height_m":1.65,"output":"accad_profile_fixture.res","bone_aliases":{}}' > "$work/character-profile.json"
+printf '%s\n' '{"character_id":"fixture_short_operator","stance_id":"fixture_restrained_motion","model":"mobile-balanced.glb","stance_library":"retargeted_swat_library.res","stance_clip":"idle","height_m":1.65,"output":"accad_profile_fixture.res","bone_aliases":{},"motion":{"pelvis":0.3,"torso":0.35,"head":0.1,"arms":0.0}}' > "$work/character-profile.json"
 timeout 240s godot --headless --path "$fixture" --script res://retarget_accad_pilot.gd -- "$work/accad-cycles" "$work/character-profile.json" 2>&1 | tee "$work/accad-profile.txt"
 grep -F 'ACCAD_TARGET_RESULT failures=0' "$work/accad-profile.txt"
 grep -F 'ACCAD_PROFILE_RESULT ' "$work/accad-profile.txt" | grep -F '"height_m":1.65' | grep -F '"character_id":"fixture_short_operator"'

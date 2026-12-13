@@ -172,6 +172,17 @@ func _run() -> void:
 				for side in ["left", "right"]:
 					check(float(orientation.get(side + "_trial_mps", INF)) <= float(orientation.get(side + "_before_mps", 0.0)) * 1.02 + 0.001, "Orientation does not substantially worsen support drift")
 			print("SWAT_ACCAD_ORIENTATION ", JSON.stringify(orientation))
+			var body_trial: Dictionary = clip.get_meta("accad_body_trial", {})
+			var heading: Dictionary = clip.get_meta("accad_heading_trial", {})
+			check(body_trial.has("accepted") and not String(body_trial.get("reason", "")).is_empty(), "Body overlay trial is documented")
+			check(heading.has("accepted") and not String(heading.get("reason", "")).is_empty(), "Straight heading trial is documented")
+			check(float(body_trial.get("max_delta_deg", INF)) <= 12.001, "Stance overlay rotation budget")
+			if bool(body_trial.get("accepted", false)):
+				check(float(body_trial.get("max_foot_error_m", INF)) <= 0.012 and float(body_trial.get("trial_floor_error_m", INF)) <= 0.035, "Body motion retains foot and floor limits")
+			if bool(heading.get("accepted", false)):
+				check(float(heading.get("after_lateral_m", INF)) <= 0.001, "Straight travel lateral component eliminated")
+			print("SWAT_ACCAD_BODY ", JSON.stringify(body_trial))
+			print("SWAT_ACCAD_HEADING ", JSON.stringify(heading))
 			for side in ["left", "right"]:
 				var metrics: Dictionary = contact.get(side, {})
 				check(int(metrics.get("low_toe_steps", 0)) >= 2, "Contact samples recorded")

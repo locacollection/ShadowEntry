@@ -7,6 +7,9 @@ const SEGMENTS := [["LeftUpLeg", "LeftLeg"], ["LeftLeg", "LeftFoot"], ["LeftFoot
 # An alternate model must supply its own compatible stance library.
 const DEFAULT_PROFILE := {"character_id": "swat_operator", "stance_id": "standing_ready", "model": "mobile-balanced.glb", "stance_library": "retargeted_swat_library.res", "stance_clip": "idle", "height_m": 1.80, "output": "accad_target_pilot.res", "bone_aliases": {}}
 
+# Stance overlay amplitudes control motion, not the character's dimensions.
+# Arms remain restrained by default for an equipment-ready pose.
+const MOTION_DEFAULTS := {"pelvis": 0.55, "torso": 0.60, "head": 0.25, "arms": 0.12}
 func read_profile(args: PackedStringArray) -> Dictionary:
 	var profile := DEFAULT_PROFILE.duplicate(true)
 	if args.size() == 2:
@@ -39,6 +42,19 @@ func read_profile(args: PackedStringArray) -> Dictionary:
 	if not String(profile["model"]).ends_with(".glb") or not String(profile["stance_library"]).ends_with(".res") or not String(profile["output"]).ends_with(".res") or profile["output"] == profile["stance_library"]:
 		fail("Invalid model/library format or output collision")
 		return {}
+	profile["motion"] = MOTION_DEFAULTS.duplicate()
+	if args.size() == 2:
+		var settings: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[1]))
+		if settings.has("motion"):
+			if not settings["motion"] is Dictionary:
+				fail("Invalid stance motion settings")
+				return {}
+			for key in settings["motion"]:
+				var value: Variant = settings["motion"][key]
+				if not MOTION_DEFAULTS.has(key) or not (value is float or value is int) or not is_finite(float(value)) or float(value) < 0.0 or float(value) > 1.0:
+					fail("Invalid stance motion amplitude")
+					return {}
+				profile["motion"][key] = float(value)
 	return profile
 
 func profile_roles(rig: Skeleton3D, aliases: Dictionary) -> Dictionary:
@@ -611,7 +627,192 @@ func trial_foot_orientation(clip: Animation, data: Dictionary, rig: Skeleton3D, 
 	player.clear_caches()
 	return result
 
-func try_loop(source: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
+# A phase-relative rotation overlay retains the authored stance's mean pose.
+# Source-local rotation deltas avoid applying pelvis movement twice.
+func source_local_basis(frame: Array, joints: Array, index: int) -> Basis:
+	var value := captured_basis(frame[index])
+	var parent: int = joints[index]["parent"]
+	if parent >= 0:
+		value = captured_basis(frame[parent]).inverse() * value
+	return value.orthonormalized()
+
+func contact_guard(before: Dictionary, after: Dictionary) -> bool:
+	if after.is_empty():
+		return false
+	for side in ["left", "right"]:
+		var previous := float(before[side]["horizontal_drift_rms_mps"])
+		if float(after[side]["horizontal_drift_rms_mps"]) > previous * 1.02 + 0.001:
+			return false
+		if float(after[side]["seam_velocity_jump_mps"]) > float(before[side]["seam_velocity_jump_mps"]) + 0.15:
+			return false
+	return true
+
+func fixed_contact_mask(contact: Dictionary) -> Dictionary:
+	return {"left": contact["left"]["contact_indices"], "right": contact["right"]["contact_indices"]}
+
+# Try pelvis, spine, head and arm motion together; fallback to upper body
+# only if the pelvis overlay cannot preserve the already corrected feet.
+func trial_body_motion(clip: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D, before: Dictionary, profile: Dictionary) -> Dictionary:
+	var result := {"accepted": false, "reason": "", "mode": data["mode"], "max_delta_deg": 0.0, "pelvis_applied": false, "motion": profile["motion"]}
+	var frames: Array = data["global_rotation_matrices"]
+	var joints: Array = data["joints"]
+	var positions: Array = data["positions_leg_lengths"]
+	var count := frames.size() - 1
+	if count < 3:
+		result["reason"] = "missing body capture"
+		return result
+	var indices := {}
+	for i in range(joints.size()):
+		indices[role(joints[i]["name"])] = i
+	var source_lateral := vec(positions[0][int(indices["rightupleg"])]) - vec(positions[0][int(indices["leftupleg"])])
+	source_lateral.y = 0.0
+	source_lateral = source_lateral.normalized()
+	var alignment := anatomical_frame(rig, mapping) * Basis(source_lateral, Vector3.UP, source_lateral.cross(Vector3.UP).normalized()).inverse()
+	var groups := {"hips": "pelvis", "spine": "torso", "spine1": "torso", "spine2": "torso", "neck": "head", "head": "head", "leftarm": "arms", "rightarm": "arms", "leftforearm": "arms", "rightforearm": "arms"}
+	var body := {}
+	var tracks := {}
+	var original := {}
+	for bone in range(rig.get_bone_count()):
+		var suffix := ":" + String(rig.get_bone_name(bone))
+		for track in range(clip.get_track_count()):
+			if clip.track_get_type(track) == Animation.TYPE_ROTATION_3D and String(clip.track_get_path(track)).ends_with(suffix):
+				if clip.track_get_key_count(track) != count + 1:
+					result["reason"] = "body key count mismatch"
+					return result
+				tracks[bone] = track
+				original[bone] = []
+				for k in range(count + 1):
+					original[bone].append(clip.track_get_key_value(track, k))
+				break
+	for key in groups:
+		if not indices.has(key) or not mapping.has(key):
+			continue
+		var bone: int = mapping[key]
+		var source: int = indices[key]
+		var group: String = groups[key]
+		var reference := source_local_basis(frames[0], joints, source)
+		var parent: int = joints[source]["parent"]
+		var source_parent := Basis.IDENTITY if parent < 0 else captured_basis(frames[0][parent])
+		var target_parent := rig.get_bone_parent(bone)
+		var target_basis := Basis.IDENTITY if target_parent < 0 else rig.get_bone_global_rest(target_parent).basis.orthonormalized()
+		var conversion := target_basis.inverse() * alignment * source_parent
+		body[bone] = {"source": source, "reference": reference, "conversion": conversion, "group": group, "weight": float(profile["motion"][group])}
+	if body.size() < 2 or tracks.size() != rig.get_bone_count():
+		result["reason"] = "insufficient mapped body tracks"
+		return result
+	var dt := clip.length / float(count)
+	for include_pelvis in [true, false]:
+		var baked := {}
+		for bone in tracks:
+			baked[bone] = []
+		var maximum := 0.0
+		var max_foot_error := 0.0
+		for k in range(count):
+			reset_pose(rig)
+			player.play(&"pilot")
+			player.seek(k * dt, true)
+			rig.force_update_all_bone_transforms()
+			var feet := {}
+			for side in ["left", "right"]:
+				var foot: int = mapping[side + "foot"]
+				feet[foot] = rig.get_bone_global_pose(foot)
+			for bone in range(rig.get_bone_count()):
+				if not body.has(bone):
+					continue
+				var item: Dictionary = body[bone]
+				if item["group"] == "pelvis" and not include_pelvis:
+					continue
+				var reference: Basis = item["reference"]
+				var conversion: Basis = item["conversion"]
+				var delta := conversion * source_local_basis(frames[k], joints, int(item["source"])) * reference.inverse() * conversion.inverse()
+				var rotation := delta.orthonormalized().get_rotation_quaternion().normalized()
+				if rotation.w < 0.0:
+					rotation = -rotation
+				var angle := Quaternion.IDENTITY.angle_to(rotation)
+				var cap := deg_to_rad(8.0 if item["group"] == "pelvis" else 12.0)
+				var phase := float(k) / float(count)
+				var seam_weight := smoothstep(0.0, 0.15, minf(phase, 1.0 - phase))
+				var weight := minf(float(item["weight"]), cap / maxf(angle, 0.0001)) * seam_weight
+				var applied := Quaternion.IDENTITY.slerp(rotation, weight).normalized()
+				rig.set_bone_pose_rotation(bone, (applied * rig.get_bone_pose_rotation(bone)).normalized())
+				maximum = maxf(maximum, rad_to_deg(Quaternion.IDENTITY.angle_to(applied)))
+			rig.force_update_all_bone_transforms()
+			if include_pelvis and body.has(int(mapping["hips"])) and k > 0:
+				for foot in feet:
+					var old: Transform3D = feet[foot]
+					var goal := rig.global_transform * old.origin
+					var solved := Feet.correct_chain(rig, int(foot), goal)
+					if not solved:
+						max_foot_error = maxf(max_foot_error, 1.0)
+					set_global_rotation(rig, int(foot), old.basis.orthonormalized())
+					max_foot_error = maxf(max_foot_error, (rig.global_transform * rig.get_bone_global_pose(int(foot)).origin).distance_to(goal))
+			for bone in tracks:
+				baked[bone].append(rig.get_bone_pose_rotation(int(bone)))
+		player.stop()
+		for bone in tracks:
+			for k in range(count + 1):
+				clip.track_set_key_value(int(tracks[bone]), k, baked[bone][k % count])
+		player.clear_caches()
+		var after := measure_loop_contact(clip, rig, mapping, player, fixed_contact_mask(before))
+		var floor_error := 0.0
+		for k in range(count * 2 + 1):
+			reset_pose(rig)
+			player.play(&"pilot")
+			player.seek(clip.length * float(k) / float(count * 2), true)
+			rig.force_update_all_bone_transforms()
+			var bottom := posed_bottom(model, mount)
+			if not is_finite(bottom):
+				floor_error = INF
+				break
+			floor_error = maxf(floor_error, absf(bottom))
+		player.stop()
+		result["max_delta_deg"] = maximum
+		result["max_foot_error_m"] = max_foot_error
+		result["trial_floor_error_m"] = floor_error if is_finite(floor_error) else -1.0
+		if maximum > 0.1 and max_foot_error <= 0.012 and floor_error <= 0.035 and contact_guard(before, after):
+			result["accepted"] = true
+			result["pelvis_applied"] = include_pelvis
+			result["reason"] = "captured body motion retained within contact limits"
+			return result
+		for bone in tracks:
+			for k in range(count + 1):
+				clip.track_set_key_value(int(tracks[bone]), k, original[bone][k])
+		player.clear_caches()
+	result["reason"] = "body overlay rejected; previous loop retained"
+	return result
+
+# Align measured travel to the target rest foot heading only if the same
+# contact mask demonstrates no substantial regression. No forced yaw.
+func trial_straight_heading(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, before: Dictionary) -> Dictionary:
+	var travel: Vector3 = clip.get_meta("accad_travel", Vector3.ZERO)
+	var forward := Vector3.ZERO
+	for side in ["left", "right"]:
+		forward += rig.global_transform.basis * (rig.get_bone_global_rest(int(mapping[side + "toebase"])).origin - rig.get_bone_global_rest(int(mapping[side + "foot"])).origin)
+	forward.y = 0.0
+	forward = forward.normalized()
+	var result := {"accepted": false, "reason": "", "before_lateral_m": 0.0, "after_lateral_m": 0.0}
+	if forward.length_squared() < 0.9 or travel.length() < 0.05:
+		result["reason"] = "invalid heading"
+		return result
+	var projected := forward * travel.dot(forward)
+	var lateral := (travel - projected).length()
+	result["before_lateral_m"] = lateral
+	result["after_lateral_m"] = lateral
+	if projected.length() < 0.05 or lateral < 0.001 or projected.length() < travel.length() * 0.85:
+		result["reason"] = "heading correction outside useful range"
+		return result
+	clip.set_meta("accad_travel", projected)
+	var after := measure_loop_contact(clip, rig, mapping, player, fixed_contact_mask(before))
+	if contact_guard(before, after):
+		result["accepted"] = true
+		result["after_lateral_m"] = 0.0
+		result["reason"] = "straight travel accepted with contact preserved"
+	else:
+		clip.set_meta("accad_travel", travel)
+		result["reason"] = "straight heading would worsen contact; recorded travel retained"
+	return result
+
+func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
 	var candidate := source.duplicate(true) as Animation
 	var largest_angle := 0.0
 	var largest_position := 0.0
@@ -682,7 +883,7 @@ func try_loop(source: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dic
 		candidate.set_meta("accad_support_trial", support)
 		print("ACCAD_SUPPORT_TRIAL ", JSON.stringify(support))
 		if bool(support.get("accepted", false)):
-			contact = measure_loop_contact(candidate, rig, mapping, player)
+			contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
 			ground["after_max_m"] = support["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
@@ -691,10 +892,25 @@ func try_loop(source: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dic
 		candidate.set_meta("accad_orientation_trial", orientation)
 		print("ACCAD_ORIENTATION_TRIAL ", JSON.stringify(orientation))
 		if bool(orientation.get("accepted", false)):
-			contact = measure_loop_contact(candidate, rig, mapping, player)
+			contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
 			ground["after_max_m"] = orientation["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
+	if not contact.is_empty():
+		var body_trial := trial_body_motion(candidate, data, rig, mapping, player, model, mount, contact, profile)
+		candidate.set_meta("accad_body_trial", body_trial)
+		print("ACCAD_BODY_TRIAL ", JSON.stringify(body_trial))
+		if bool(body_trial.get("accepted", false)):
+			contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
+			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
+			ground["after_max_m"] = body_trial["trial_floor_error_m"]
+			candidate.set_meta("accad_grounding", ground)
+		if not contact.is_empty():
+			var heading := trial_straight_heading(candidate, rig, mapping, player, contact)
+			candidate.set_meta("accad_heading_trial", heading)
+			print("ACCAD_HEADING_TRIAL ", JSON.stringify(heading))
+			if bool(heading.get("accepted", false)):
+				contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
 	player.stop()
 	library.remove_animation(&"pilot")
 	player.clear_caches()
@@ -732,7 +948,7 @@ func try_loop(source: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dic
 	candidate.set_meta("accad_contact", contact)
 	print("ACCAD_CONTACT ", JSON.stringify(contact))
 	report["accepted"] = true
-	report["status"] = "experimental pose closure only; velocity continuity and support drift unverified"
+	report["status"] = "experimental closed cycle with guarded contact, orientation, body and heading trials; device acceptance pending"
 	source.set_meta("accad_loop_trial", report)
 	candidate.set_meta("accad_loop_trial", report)
 	candidate.loop_mode = Animation.LOOP_LINEAR
@@ -816,7 +1032,7 @@ func _run() -> void:
 			baseline.remove_animation(&"pilot")
 			player.clear_caches()
 			if output.has_animation(StringName(mode)):
-				var loop := try_loop(clip, data, rig, mapping, player, model, mount)
+				var loop := try_loop(clip, data, profile, rig, mapping, player, model, mount)
 				if loop != null:
 					loop_output.add_animation(StringName(mode), loop)
 	if output.get_animation_list().size() != 2:
