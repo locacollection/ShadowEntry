@@ -14,18 +14,17 @@ from pathlib import Path, PurePosixPath
 import numpy as np
 from acquire_accad_locomotion import ARCHIVES, CREDIT, LICENSE, SOURCE, LIMIT, TAKE_LIMIT, download, parse_take, sha
 
-# Match the whole take suffix, not alphabetically adjacent WalkTurn clips.
+# Exact straight takes from the actual archive inventory (PR #184 CI).
+# Subject-specific numbering differs; never include a turn or transition.
+STRAIGHT_TAKES = {
+    "male1_b3_walk": "walk",
+    "male2_b3_walk": "walk",
+    "male1_b6_walkbackwards": "walk_b",
+    "male2_b5_walkbackwards": "walk_b",
+}
+
 def classify_straight(name):
-    stem = PurePosixPath(name).stem.lower()
-    match = re.search(r"(?:^|[_ -])b(?:0?2|0?5)(?:[_ -]+)?(.*)$", stem)
-    if not match:
-        return None
-    suffix = re.sub(r"[^a-z0-9]", "", match[1])
-    if re.fullmatch(r"walk(?:ing)?(?:t[0-9]+|[0-9]+)?", suffix):
-        return "walk"
-    if re.fullmatch(r"walkback(?:wards?)?(?:t[0-9]+|[0-9]+)?", suffix):
-        return "walk_b"
-    return None
+    return STRAIGHT_TAKES.get(PurePosixPath(name).stem.lower())
 
 def axis_rotation(axis, angle):
     c, s = math.cos(angle), math.sin(angle)
@@ -171,10 +170,15 @@ def select_cycle(meta,names,pos,rot,kind):
     return min(ranked,key=lambda x:x[0]) if ranked else None
 
 def main(out):
-    assert classify_straight("Male2_B2_Walk.bvh") == "walk"
+    assert classify_straight("Male1_B3_Walk.bvh") == "walk"
+    assert classify_straight("Male2_B3_Walk.bvh") == "walk"
+    assert classify_straight("Male1_B6_WalkBackwards.bvh") == "walk_b"
     assert classify_straight("Male2_B5_WalkBackwards.bvh") == "walk_b"
+    assert classify_straight("Male1_B2_WalkToStand.bvh") is None
+    assert classify_straight("Male2_B2_WalkToStand.bvh") is None
     assert classify_straight("Male1_B10_WalkTurnLeft45.bvh") is None
     assert classify_straight("Male1_B5_WalkBackToStand.bvh") is None
+    assert classify_straight("Male2_B6_WalkBackwardsToStand.bvh") is None
     out.mkdir(parents=True,exist_ok=True)
     page = download(SOURCE,4*1024*1024).decode("utf-8",errors="replace")
     if "Open Motion Project" not in page or "creativecommons.org/licenses/by/3.0" not in page:
