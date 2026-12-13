@@ -105,7 +105,8 @@ jobs:
           export SE_ARCHITECTURE_SOURCES="$PWD/.work/architecture-sources"
           export SE_ARCHITECTURE_OUTPUT="$PWD/.work/fixture/architecture-review.png"
           godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
-          timeout 120s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --rendering-method gl_compatibility --script res://editor/review/architecture_render.gd 2>&1 | tee .work/fixture/architecture-render.log
+          # The virtual display has no audio device; select the dummy audio backend only for this visual test.
+          timeout 120s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "${godot}" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/architecture_render.gd 2>&1 | tee .work/fixture/architecture-render.log
           grep -F "V2_ARCHITECTURE_RENDER" .work/fixture/architecture-render.log
           test -s "$SE_ARCHITECTURE_OUTPUT"
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/architecture-render.log; then exit 1; fi
