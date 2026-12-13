@@ -126,15 +126,35 @@ func _run() -> void:
 			return
 		var shape := CylinderShape3D.new()
 		shape.radius=radius
-		shape.height=h
+		# Contact with the supporting floor at y=0 is valid; test the volume
+		# above a 2 cm sole tolerance while preserving the original top height.
+		const SOLE_TOLERANCE_M := 0.02
+		shape.height=h-SOLE_TOLERANCE_M
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape=shape
-		query.transform=Transform3D(Basis.IDENTITY,Vector3(point.x,h*0.5,point.y))
+		query.transform=Transform3D(Basis.IDENTITY,Vector3(point.x,(h+SOLE_TOLERANCE_M)*0.5,point.y))
 		query.collision_mask=Collision.MOVEMENT_LAYER
-		if not space.intersect_shape(query,1).is_empty():
+		var hits := space.intersect_shape(query,8)
+		if not hits.is_empty():
+			var names: Array[String] = []
+			for hit in hits:
+				names.append(String(hit["collider"].name))
 			actor.free()
 			night.free()
-			_fail("Spawn volume intersects world collision: "+String(spawn["id"]))
+			_fail("Spawn volume intersects world collision: "+String(spawn["id"])+" colliders="+str(names))
+			return
+		# Positive obstruction control: the very same query must reject
+		# a position inside the verified bed footprint.
+		var bed_center := Map.rect(map["props"][0]["footprint_m"]).get_center()
+		query.transform.origin=Vector3(bed_center.x,(h+SOLE_TOLERANCE_M)*0.5,bed_center.y)
+		var blocked := false
+		for hit in space.intersect_shape(query,8):
+			if String(hit["collider"].name)==String(map["props"][0]["id"]):
+				blocked=true
+		if not blocked:
+			actor.free()
+			night.free()
+			_fail("Spawn collision regression: furniture obstruction not detected")
 			return
 		root.add_child(actor)
 		actor.position=Vector3(point.x,0,point.y)
