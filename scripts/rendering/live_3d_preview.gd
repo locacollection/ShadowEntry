@@ -452,7 +452,11 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 		state.erase("from")
 	var contacts: Dictionary = state.get("contacts", {})
 	var contact_clip: Dictionary = calibration.get(mode, {})
-	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"), pivot)
+	# The destination idle correction fades in with the existing stop blend.
+	var idle_weight := 1.0
+	if mode == "idle" and state.has("from") and duration > 0.0:
+		idle_weight = smoothstep(0.0, duration, elapsed)
+	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"), pivot, idle_weight)
 	state["contacts"] = contacts
 	# Crossfade source may already include the compact pose. Fade the new
 	# additive correction in with the destination to avoid doubling it.

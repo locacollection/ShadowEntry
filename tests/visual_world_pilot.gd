@@ -118,6 +118,22 @@ func _run() -> void:
 	_check(torso_fixture.get_bone_pose(1).is_equal_approx(torso_after[1]), "G2.1 restoring raw sample prevents cumulative correction")
 	torso_fixture.free()
 	var placement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
+	# G2.2: compact the idle stance without moving its centre or foot height.
+	var wide_left := Vector3(-0.18, 0.1, -0.26)
+	var wide_right := Vector3(0.18, 0.1, 0.26)
+	var aligned: Dictionary = placement.idle_targets(wide_left, wide_right, Vector3.RIGHT, Vector3.BACK)
+	var aligned_left: Vector3 = aligned["left"]
+	var aligned_right: Vector3 = aligned["right"]
+	_check(is_equal_approx(aligned_right.z - aligned_left.z, placement.IDLE_STANCE_WIDTH), "G2.2 reduces excessive lateral stance")
+	_check(is_equal_approx(aligned_right.x - aligned_left.x, placement.IDLE_MAX_STAGGER), "G2.2 limits excessive stagger while retaining authored asymmetry")
+	_check((aligned_left + aligned_right).is_equal_approx(wide_left + wide_right) and is_equal_approx(aligned_left.y, wide_left.y) and is_equal_approx(aligned_right.y, wide_right.y), "G2.2 preserves stance centre and ankle heights")
+	var idle_half: Dictionary = placement.idle_targets(wide_left, wide_right, Vector3.RIGHT, Vector3.BACK, 0.5)
+	_check(Vector3(idle_half["left"]).is_equal_approx(wide_left.lerp(aligned_left, 0.5)), "G2.2 idle correction blends on stop")
+	var idle_extreme: Dictionary = placement.idle_targets(Vector3(-1, 0, -1), Vector3(1, 0, 1), Vector3.RIGHT, Vector3.BACK)
+	_check(is_equal_approx(Vector3(idle_extreme["left"]).distance_to(Vector3(-1, 0, -1)), placement.IDLE_MAX_SHIFT), "G2.2 combined ankle displacement is bounded")
+	var idle_natural: Dictionary = placement.idle_targets(Vector3(0, 0.1, -0.1), Vector3(0.1, 0.12, 0.1), Vector3.RIGHT, Vector3.BACK)
+	_check(idle_natural["left"] == Vector3(0, 0.1, -0.1) and idle_natural["right"] == Vector3(0.1, 0.12, 0.1), "G2.2 natural authored stance is preserved")
+
 	var hip_point := Vector3(0, 0.8, 0)
 	var knee_point := Vector3(0.15, 0.4, 0)
 	var foot_point := Vector3.ZERO

@@ -7,6 +7,10 @@ const CONTACT_ENTER := 0.035
 const CONTACT_EXIT := 0.075
 const MAX_STANCE_WIDTH := 0.36
 const MAX_STANCE_SHIFT := 0.06
+# G2.2: compact but staggered stationary stance in normalized world metres.
+const IDLE_STANCE_WIDTH := 0.27
+const IDLE_MAX_STAGGER := 0.24
+const IDLE_MAX_SHIFT := 0.16
 const PIVOT_REACH := 0.045
 const PIVOT_LIFT := 0.035
 const PIVOT_SUPPORT_LIMIT := 0.065
@@ -33,6 +37,19 @@ static func solve(hip: Vector3, knee: Vector3, foot: Vector3, target: Vector3) -
 
 static func stance_shift(width: float) -> float:
 	return clampf((absf(width) - MAX_STANCE_WIDTH) * 0.5, 0.0, MAX_STANCE_SHIFT)
+
+
+# Keep the authored stance centre, ankle heights and foot ordering.
+# Limit horizontal displacement jointly instead of stacking separate clamps.
+static func idle_targets(left: Vector3, right: Vector3, forward: Vector3, lateral: Vector3, weight: float = 1.0) -> Dictionary:
+	var delta := right - left
+	var width := delta.dot(lateral)
+	var stagger := delta.dot(forward)
+	var shift := lateral * signf(width) * maxf(absf(width) - IDLE_STANCE_WIDTH, 0.0) * 0.5
+	shift += forward * signf(stagger) * maxf(absf(stagger) - IDLE_MAX_STAGGER, 0.0) * 0.5
+	shift.y = 0.0
+	shift = shift.limit_length(IDLE_MAX_SHIFT) * clampf(weight, 0.0, 1.0)
+	return {"left": left + shift, "right": right - shift}
 
 
 # Keep a world-space contact target during a low-foot interval. Release
@@ -135,17 +152,22 @@ static func pivot_targets(left: Vector3, right: Vector3, forward: Vector3, later
 	return {"left": swing_point, "right": support_point} if support == "right" else {"left": support_point, "right": swing_point}
 
 
-static func apply(rig: Skeleton3D, model: Node3D, left: int, right: int, mode: String, clip: Dictionary, state: Dictionary, locking: bool, pivot: Vector3 = Vector3.ZERO) -> void:
-	if left < 0 or right < 0:
+static func apply(rig: Skeleton3D, model: Node3D, left: int, right: int, mode: String, clip: Dictionary, state: Dictionary, locking: bool, pivot: Vector3 = Vector3.ZERO, idle_weight: float = 1.0) -> void:
+	if left < 0 or right < 0 or maxi(left, right) >= rig.get_bone_count():
 		state.clear()
 		return
 	var l := rig.global_transform * rig.get_bone_global_pose(left).origin
 	var r := rig.global_transform * rig.get_bone_global_pose(right).origin
 	var lateral := model.global_transform.basis.z.normalized()
 	var signed_width := (r - l).dot(lateral)
-	var shift := stance_shift(signed_width) if mode in ["walk", "walk_b", "idle"] else 0.0
+	var shift := stance_shift(signed_width) if mode in ["walk", "walk_b"] else 0.0
 	var l_target := l + lateral * signf(signed_width) * shift
 	var r_target := r - lateral * signf(signed_width) * shift
+	if mode == "idle":
+		var forward := model.global_transform.basis.x.normalized()
+		var stance := idle_targets(l, r, forward, lateral, idle_weight * (1.0 - clampf(pivot.y, 0.0, 1.0) * 0.5))
+		l_target = stance["left"]
+		r_target = stance["right"]
 	if mode == "idle" and pivot.y > EPS:
 		var targets := pivot_targets(l_target, r_target, model.global_transform.basis.x.normalized(), lateral, pivot, state)
 		l_target = targets["left"]
