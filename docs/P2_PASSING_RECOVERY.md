@@ -1,9 +1,0 @@
-# P2.1d — passing recovery after DEV 315
-
-Device recording showed frequent failure to give way and eventual stall. The prior paired maneuver required rejoining within one segment, although touch-drawn routes consist of many short samples. It also lacked a no-progress escape from its private passing phases.
-
-This revision follows a bounded lookahead on the real polyline, across ordinary samples but never beyond an unexecuted command. The shifted local path and rejoin are swept against static geometry and peers before accepting. It considers balanced and asymmetric clearance allocations with the existing 0.35 m maximum lateral offset per actor. The route array is unchanged; on successful rejoin its index advances past only plain bypassed samples. Body yaw and collision sizes are unchanged. The giver waits for the crossing and rejoin to finish before returning.
-
-A two-second no-progress timeout releases an obstructed private maneuver, and a missing or replanned partner releases the requester. The original executor resumes from the actual safe position; if the remaining segment is blocked it uses normal wait/collision feedback. Abort may leave a giver at its last safe position if a return is physically impossible. No teleportation, shrinking, or guarantee that an occupied destination can be reached. The lookahead has bounded distance and does not search arbitrary alternate routes. Existing body-turn clips remain provisional, not a dedicated animation.
-
-Regression checks include dense eight-unit route samples, endpoint command preservation, rejection of bypassing a command, partner cancellation, a simulated stalled sidestep, existing opposing and stationary passes, bounded displacement, and narrow corridor rejection. Android acceptance must repeat the living-room maneuvers in the reported recording. Publication and visual quality need verification.

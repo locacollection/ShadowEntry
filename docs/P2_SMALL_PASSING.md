@@ -1,5 +1,0 @@
-# P2.1c — small cooperative passing
-
-Replace the single large lateral relocation with shared clearance: both actors make a small lateral step, the traveler continues parallel to the original segment and rejoins it before the next waypoint, and the blocker returns to its original location. Each lateral offset is capped at 0.35 m (28 game units), with existing circle spacing and static swept collision preserved. A temporary visual body yaw of at most PI/7 (about 26 degrees) blends in/out independently of tactical aim. Original and shared 3D presentation use the same body heading and existing displacement-driven animation clips. No model resizing, endpoint changes or waypoint consumption. 
-
-The paired maneuver is only attempted when the full local path fits, the segment has sufficient rejoin distance and neither actor is in an intentional wait. Narrow areas and short segments may still wait; no reduced collision hull, full shoulder-specific animation, or global detour search is included. Values are provisional. Existing and new regression tests plus Android visual review are required before claiming natural movement.

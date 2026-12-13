@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-<!-- Original orthographic lower-body art; +X is forward. -->
-<defs><linearGradient id="cloth" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#505e6a"/><stop offset="1" stop-color="#293541"/></linearGradient><linearGradient id="boot" x2="0.4" y2="1"><stop stop-color="#39434a"/><stop offset="1" stop-color="#111a20"/></linearGradient></defs>
-<path d="M39 39 Q32 39 29 45 L28 58 Q29 64 39 64 L59 61 63 48 55 40Z" fill="#152029" stroke="#111b22" stroke-width="3"/>
-<path d="M39 65 Q30 65 29 71 L28 84 Q29 89 37 90 L56 85 63 71 55 65Z" fill="#152029" stroke="#111b22" stroke-width="3"/>
-<path d="M41 42 58 42 70 47 69 58 53 60 39 57Z M40 67 57 68 70 72 68 82 52 85 39 82Z" fill="url(#cloth)" stroke="#27323c" stroke-width="2"/>
-<path d="M31 45 41 45 45 50 44 58 30 58 Q25 55 25 50Z M31 70 42 70 45 75 44 83 30 83 Q25 80 25 75Z" fill="url(#boot)" stroke="#152029" stroke-width="2"/>
-<path d="M30 48 38 48 M30 74 38 74 M48 44 49 57 M48 69 49 82" stroke="#84929b" stroke-opacity=".38" stroke-width="1.4" fill="none"/>
-</svg>

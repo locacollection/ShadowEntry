@@ -1,6 +1,0 @@
-# D5 route replacement preview and squad markers
-Evidence: user recording 1000040703.mp4, 16.06 seconds, 491 decoded frames, 28 visual samples. At ~10.0–11.8 s the discarded branch is red while the new route is drawn; at ~12.36 s old branch disappears. Inactive routes are visually subordinate. The user additionally requests visible pending action markers and endpoints for every operator.
-Reference XML re-inspected: assets/data/action_waypoints/action_waypoints.xml lines 1–100 has path-border/invalid-action resources and distinct facing action identifiers; gui/waypoints.xml includes a generated action template and path-delete event; gui/howtoplay.xml references three route-edit tutorials. These files do not provide the native route preview renderer. Implement original Godot logic.
-- Red old suffix and its actions are preview-only, snapshotted at the fork. Commit replaces suffix and removes its pending commands; cancellation leaves original plan intact. No branching route execution.
-- Independent inactive operator overlay built from its own plan data, not selected state. Thin muted route, compact endpoint, dim but readable pending action badges and facing arrows. Selected overlay remains full strength.
-- Existing live focus display unchanged. Headless checks cover plan state and marker geometry, not pixel appearance or Android touch behavior.

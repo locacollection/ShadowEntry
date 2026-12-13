@@ -1,38 +1,9 @@
-# Shadow Entry
+# Shadow Entry V2
 
-An original top-down real-time tactical game for Android, built with Godot 4.7.2 and GDScript.
+Clean restart of the original Android-first tactical police game in the same repository. The previous game is archived at branch `archive/pre-restart-2026-12-13` (commit `71fc25bf4b7bc9bd3959818d71445f91b7bff379`).
 
-Door Kickers 2 is the gameplay and systems-design reference. Shadow Entry will use original code, original scenes, and original assets. No proprietary game code or assets are copied.
+This branch is a new Godot 4/GDScript, metre-scale native 3D project with an orthographic top-down camera and a Compatibility renderer starting point. It is not a playable game yet. No previous gameplay scripts, provisional models, or animation experiments are imported. The old branch remains available for evidence and selective review of infrastructure.
 
-## Project principles
+Read [the restart charter](docs/RESTART_CHARTER.md) and [the first playable milestone](docs/MILESTONE_01.md) before development. Do not resume the old animation-only PR sequence. The first release is a coherent playable benchmark, not a series of asset previews.
 
-- Top-down 2D tactical view.
-- Real-time gameplay with pause and tactical planning.
-- Explicit floor IDs and transitions between floors.
-- Android-first touch controls, with desktop input for development.
-- Data-driven weapons, operatives, enemies, missions, and tactical actions.
-- Clear separation between movement collision, vision blocking, and cover.
-- Modular systems that can be tested independently.
-
-## Visual direction
-
-[SE-VIS-01: Shadow Entry visual standard](docs/ART_DIRECTION.md) is the required reference for all new art. Review cohesive room sets with characters and architecture before replacing individual assets. Imported models and passing builds are not visual approval.
-
-## Clean foundation
-
-This repository has been rebuilt as a clean Godot project. The first milestone is a stable project architecture, not a feature-complete game.
-
-## Planned implementation order
-
-1. Core world, floor, room, and entity architecture.
-2. Operative movement, selection, route planning, and collision.
-3. Fixed Facing Direction and Slice the Pie commands.
-4. Doors, windows, interaction, vision, and sound propagation.
-5. Enemy perception, decision-making, combat, and suppression.
-6. Weapons, ballistics, animation, effects, and audio.
-7. Multi-floor traversal, mission objectives, and save/load.
-8. Android touch UX, performance, testing, and packaging.
-
-## Open
-
-Open this repository folder in Godot 4.7.2 or later. Renderer: GL Compatibility.
+Open project.godot in the same Godot 4 version used by the prior repository (4.7.2). The bootstrap scene contains only new scene roots and a camera; it deliberately has no placeholder art. No Android export, CI, or OTA has been verified on this branch yet.

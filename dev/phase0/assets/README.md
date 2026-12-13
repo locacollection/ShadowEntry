@@ -1,2 +1,0 @@
-# Approved library
-No production assets approved. Organize architecture, furnishings, environment, characters, animation, equipment, materials, UI, lighting, VFX, audio. Keep raw/rejected candidates outside git. Each approved record includes source URL, author, license/attribution/redistribution rights, original and processed hashes, dimensions, orientation/pivot, geometry, material/texture/rig/animation metadata, technical reports, top-down and angled previews, complete-scene review, approval and device evidence.
