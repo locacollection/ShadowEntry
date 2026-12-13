@@ -6,6 +6,9 @@ on:
       - tools/package_free_operator.py
       - tools/optimize_free_operator.mjs
       - tools/validate_swat_candidate.gd
+      - tools/retarget_swat_candidate.gd
+      - tools/fetch_licensed_character.py
+      - tools/normalize_soldier_rig.py
       - .github/workflows/operator-candidate-audit.yml
   workflow_dispatch:
 
@@ -15,7 +18,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Verify candidate provenance and inspect original glTF
@@ -71,6 +74,20 @@ jobs:
           grep -F 'SWAT_IMPORT_RESULT failures=0' "$RUNNER_TEMP/swat-candidate/godot-validation.txt"
           if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$RUNNER_TEMP/swat-candidate/godot-import.txt" "$RUNNER_TEMP/swat-candidate/godot-validation.txt"; then exit 1; fi
           grep '^SWAT_IMPORT ' "$RUNNER_TEMP/swat-candidate/godot-validation.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Bake and replay licensed standing and directional movement on SWAT rig
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/swat-godot-fixture"
+          godot="$RUNNER_TEMP/godot-bin/Godot_v4.7.2-stable_linux.x86_64"
+          PYTHONPATH=tools python3 -c 'import pathlib,sys,fetch_licensed_character as asset; asset.OUT=pathlib.Path(sys.argv[1]); asset.main()' "$project"
+          cp "$project/CREDITS.txt" "$RUNNER_TEMP/swat-candidate/donor-animation-credits.txt"
+          cp tools/retarget_swat_candidate.gd "$project/"
+          timeout 180s "$godot" --headless --path "$project" --editor --import > "$RUNNER_TEMP/swat-candidate/donor-import.txt" 2>&1 || { tail -n 100 "$RUNNER_TEMP/swat-candidate/donor-import.txt"; exit 1; }
+          timeout 240s "$godot" --headless --path "$project" --script res://retarget_swat_candidate.gd 2>&1 | tee "$RUNNER_TEMP/swat-candidate/retarget-validation.txt"
+          grep -F 'SWAT_RETARGET_RESULT failures=0' "$RUNNER_TEMP/swat-candidate/retarget-validation.txt"
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' "$RUNNER_TEMP/swat-candidate/donor-import.txt" "$RUNNER_TEMP/swat-candidate/retarget-validation.txt"; then exit 1; fi
+          cp "$project/retargeted_swat_library.res" "$RUNNER_TEMP/swat-candidate/"
+          grep '^SWAT_RETARGET ' "$RUNNER_TEMP/swat-candidate/retarget-validation.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain preview GLB and provenance manifest
         uses: actions/upload-artifact@v4
         continue-on-error: true
