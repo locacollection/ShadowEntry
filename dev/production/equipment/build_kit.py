@@ -223,7 +223,7 @@ def export_component(component,variant):
             o.matrix_world=inverse@original[o];o.select_set(True)
         bpy.context.view_layer.objects.active=objects[0]
         bpy.context.view_layer.update()
-        if max((anchor@o.matrix_world-original[o])[i][j] for o in objects for i in range(4) for j in range(4))>.0001:
+        if max(abs((anchor@o.matrix_world-original[o])[i][j]) for o in objects for i in range(4) for j in range(4))>.0001:
             raise ValueError("Socket transform roundtrip failed")
         path=out/(component+"_"+variant+".glb")
         bpy.ops.export_scene.gltf(filepath=str(path),export_format="GLB",use_selection=True,export_animations=False)
