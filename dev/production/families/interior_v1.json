@@ -1,0 +1,138 @@
+{
+  "id": "interior_v1",
+  "version": 1,
+  "required_kinds": [
+    "bed",
+    "cabinet",
+    "door",
+    "operator",
+    "wall",
+    "floor"
+  ],
+  "limits": {
+    "triangles": 100000,
+    "texture_edge": 4096,
+    "texture_pixels": 33554432,
+    "source_bytes": 134217728
+  },
+  "roles": {
+    "wood": {
+      "roughness": [
+        0.3,
+        0.85
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    },
+    "fabric": {
+      "roughness": [
+        0.6,
+        1
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    },
+    "metal": {
+      "roughness": [
+        0.15,
+        0.85
+      ],
+      "metallic": [
+        0.55,
+        1
+      ]
+    },
+    "paint": {
+      "roughness": [
+        0.35,
+        0.9
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    },
+    "plaster": {
+      "roughness": [
+        0.65,
+        1
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    },
+    "rubber": {
+      "roughness": [
+        0.5,
+        1
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    },
+    "glass": {
+      "roughness": [
+        0.02,
+        0.25
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    },
+    "skin": {
+      "roughness": [
+        0.3,
+        0.8
+      ],
+      "metallic": [
+        0,
+        0.05
+      ]
+    }
+  },
+  "palettes": {
+    "original": {},
+    "sage": {
+      "paint": [
+        0.25,
+        0.32,
+        0.26
+      ],
+      "fabric": [
+        0.36,
+        0.4,
+        0.34
+      ]
+    },
+    "slate": {
+      "paint": [
+        0.25,
+        0.29,
+        0.34
+      ],
+      "fabric": [
+        0.34,
+        0.36,
+        0.39
+      ]
+    }
+  },
+  "required_character_clips": [
+    "idle",
+    "walk_forward",
+    "walk_backward",
+    "strafe_left",
+    "strafe_right",
+    "start",
+    "stop",
+    "turn_left",
+    "turn_right"
+  ]
+}

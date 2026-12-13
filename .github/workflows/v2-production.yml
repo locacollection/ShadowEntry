@@ -1,0 +1,86 @@
+name: V2 production foundation
+on:
+  pull_request:
+    branches: [restart/v2]
+  workflow_dispatch:
+  push:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/**'
+      - '.github/workflows/v2-production.yml'
+      - 'project.godot'
+      - 'scenes/**'
+permissions:
+  contents: read
+concurrency:
+  group: v2-production-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fast contract tests
+        run: python -m unittest discover -s dev/production/tests -v
+      - name: Cache exact tool archives
+        uses: actions/cache@v4
+        with:
+          path: .work/tools
+          key: se-v2-blender-4.5.3-godot-4.7.2-cadd3204
+      - name: Verify toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work/tools .work/fixture
+          (cd dev/production && bash tools/download-blender.sh "$GITHUB_WORKSPACE/.work/tools/blender.tar.xz")
+          tar -xf .work/tools/blender.tar.xz -C .work
+          cd .work/tools
+          if ! echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c --status -; then
+            curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          fi
+          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c -
+          unzip -oq godot.zip -d ../godot
+          chmod +x ../godot/Godot_v4.7.2-stable_linux.x86_64
+          cd ../..
+          npm install --prefix .work/validator --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+      - name: Imported asset identity fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --python-exit-code 1 --python dev/production/fixture_source.py -- "$PWD/.work/fixture"
+          NODE_PATH="$PWD/.work/validator/node_modules" python dev/production/asset_pipeline.py build --family .work/fixture/family.json --spec .work/fixture/spec.json --source .work/fixture/source.glb --out .work/fixture/candidate --blender "$blender" --validator dev/production/validate-glb.cjs
+          python dev/production/asset_pipeline.py verify --bundle .work/fixture/candidate
+          python -c 'import json; r=json.load(open(".work/fixture/candidate/inspection.json")); assert r["materials"]["FixturePaint"]["adjustments"]["palette"] == [.25,.32,.26]; assert r["materials"]["FixturePaint"]["adjustments"]["roughness"][1] == .35; assert r["triangles"]==12'
+      - name: Import in matching Godot and smoke test new foundation
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$PWD/.work/godot/Godot_v4.7.2-stable_linux.x86_64"
+          "$godot" --version
+          mkdir -p .work/godot-fixture
+          cp .work/fixture/candidate/model.glb .work/godot-fixture/
+          printf '[application]\nconfig/name="Asset import fixture"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > .work/godot-fixture/project.godot
+          "$godot" --headless --path .work/godot-fixture --editor --import 2>&1 | tee .work/fixture/import.log
+          test -s .work/godot-fixture/model.glb.import
+          "$godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee .work/fixture/project-import.log
+          "$godot" --headless --path "$GITHUB_WORKSPACE" --quit-after 30 2>&1 | tee .work/fixture/startup.log
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/*.log; then exit 1; fi
+      - name: Compact review evidence
+        if: always()
+        run: |
+          echo "V2 technical fixture only; no game-ready art or device approval." >> "$GITHUB_STEP_SUMMARY"
+          if [ -f .work/fixture/candidate/inspection.json ]; then
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat .work/fixture/candidate/inspection.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
