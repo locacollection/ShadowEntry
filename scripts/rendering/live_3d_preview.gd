@@ -40,19 +40,15 @@ var snapshot_enabled := false
 var lit_snapshot := false
 var snapshot_toggle: CheckButton
 var snapshots: Dictionary = {}
-const CharacterRig = preload("res://scripts/rendering/character_rig.gd")
 const FullOverlay = preload("res://scripts/rendering/full_3d_overlay.gd")
-var skeletal_enabled := false
+var skeletal_enabled := true
 var primary_gameplay := false
 var rig_toggle: CheckButton
 var full_screen := false
 var full_toggle: CheckButton
 var inset_image: TextureRect
 var full_overlay: FullOverlay
-var articulated: Dictionary = {}
-var articulated_mounts: Dictionary = {}
 var rigs: Dictionary = {}
-var bodies: Dictionary = {}
 var host
 var target: SubViewport
 var pilot: Pilot
@@ -81,8 +77,9 @@ func setup(game) -> void:
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(caption)
 	rig_toggle = CheckButton.new()
-	rig_toggle.text = "Skeletal model (test)"
-	rig_toggle.button_pressed = false
+	rig_toggle.text = "Skeletal model (required)"
+	rig_toggle.button_pressed = true
+	rig_toggle.disabled = true
 	rig_toggle.toggled.connect(_set_skeletal)
 	column.add_child(rig_toggle)
 	raw_pose_toggle = CheckButton.new()
@@ -109,7 +106,7 @@ func setup(game) -> void:
 	render_status = Label.new()
 	render_status.add_theme_font_size_override("font_size", 12)
 	render_status.clip_text = true
-	render_status.text = "Model: articulated"
+	render_status.text = "Model: skin pending"
 	column.add_child(render_status)
 	full_toggle = CheckButton.new()
 	full_toggle.text = "Playable 3D view"
@@ -296,12 +293,10 @@ func _set_raw_pose(enabled: bool) -> void:
 	else:
 		_sync()
 
-func _set_skeletal(enabled: bool) -> void:
-	skeletal_enabled = enabled
-	if snapshot_enabled:
-		_set_snapshot(false)
-	else:
-		_sync()
+func _set_skeletal(_enabled: bool) -> void:
+	# Retired the alternate articulated design; even old callbacks cannot restore it.
+	skeletal_enabled = true
+	rig_toggle.set_pressed_no_signal(true)
 
 func _process(delta: float) -> void:
 	_sync(delta)
@@ -322,9 +317,6 @@ func _rebuild(floor_key: StringName) -> void:
 	snapshots.clear()
 	snapshot_enabled = false
 	snapshot_toggle.set_pressed_no_signal(false)
-	bodies.clear()
-	articulated.clear()
-	articulated_mounts.clear()
 	openings.clear()
 	mirrored_floor = floor_key
 	var floor_node: TacticalFloor = host.floor_registry.floors[floor_key]
@@ -341,44 +333,9 @@ func _rebuild(floor_key: StringName) -> void:
 	if builder != null:
 		actor_light_zones = builder.get("lighting_zones")
 
-func _mesh_box(parent: Node3D, size: Vector3, color: Color) -> MeshInstance3D:
-	var instance := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	instance.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.9
-	instance.material_override = material
-	parent.add_child(instance)
-	return instance
-
 func _actor_proxy(id: StringName) -> Node3D:
 	var proxy := Node3D.new()
 	pilot.add_child(proxy)
-	var body := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = Scale.OPERATOR_BODY_METERS
-	capsule.height = Scale.OPERATOR_ORTHO_METERS
-	body.mesh = capsule
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("#435c59")
-	body.material_override = material
-	body.position.y = capsule.height * 0.5
-	proxy.add_child(body)
-	var heading := _mesh_box(proxy, Vector3(0.32, 0.15, 0.13), Color("#b7d4c5"))
-	heading.position = Vector3(0.23, 1.25, 0)
-	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	heading.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	bodies[id] = [body, heading]
-	var mount := Node3D.new()
-	proxy.add_child(mount)
-	var original := CharacterRig.new()
-	proxy.add_child(original)
-	original.build_world_body(mount)
-	DynamicShadow.enable_model(mount)
-	articulated[id] = original
-	articulated_mounts[id] = mount
 	var rig := LicensedCharacter.attach(proxy)
 	if rig != null:
 		rigs[id] = rig
@@ -508,7 +465,7 @@ func _sync(delta: float = 0.0) -> void:
 		_rebuild(floor_key)
 	var origin: Vector2 = host.floor_registry.origin(floor_key)
 	var active: Dictionary = {}
-	var displayed_articulated := 0
+	var displayed_missing := 0
 	var displayed_skeletal := 0
 	var displayed_snapshot := 0
 	for member in host.operator_roster:
@@ -529,21 +486,16 @@ func _sync(delta: float = 0.0) -> void:
 		var body_heading: Vector2 = member.facing_direction
 		proxy.rotation.y = -body_heading.angle()
 		var use_snapshot: bool = snapshot_enabled and bool(snapshots.get(id, {}).get("usable", false))
-		var use_rig: bool = not snapshot_enabled and skeletal_enabled and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
+		var use_rig: bool = not use_snapshot and rigs.has(id) and bool(skin_reports.get(id, {}).get("usable", false))
 		if use_snapshot:
 			displayed_snapshot += 1
 		elif use_rig:
 			displayed_skeletal += 1
 		else:
-			displayed_articulated += 1
-		var mount: Node3D = articulated_mounts[id]
-		mount.visible = not use_rig and not use_snapshot
-		mount.rotation.y = body_heading.angle()
-		var original: CharacterRig = articulated[id]
-		if not use_rig and not use_snapshot:
-			original.pose_world_body(body_heading, member.character_gait, member.compact_pose.amount)
-		for part in bodies[id]:
-			part.visible = false
+			displayed_missing += 1
+		# A missing skin leaves the authoritative ground selection marker,
+		# never a substitute character mesh or ghost contact shadow.
+		shadow.visible = use_rig or use_snapshot
 		if rigs.has(id):
 			var rig: Node3D = rigs[id]
 			rig.visible = use_rig
@@ -570,7 +522,7 @@ func _sync(delta: float = 0.0) -> void:
 		var opening: Node3D = openings[id]
 		builder.update_opening_model(opening, prop.kind, geometry)
 
-	var mode_text := "Model: art %d | skin %d | CPU %d" % [displayed_articulated, displayed_skeletal, displayed_snapshot]
+	var mode_text := "Model: skin %d | CPU %d | missing %d" % [displayed_skeletal, displayed_snapshot, displayed_missing]
 	if render_status.text != mode_text:
 		render_status.text = mode_text
 	var valid_count := 0
