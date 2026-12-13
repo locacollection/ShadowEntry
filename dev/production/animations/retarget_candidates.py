@@ -4,6 +4,7 @@ from pathlib import Path
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from motion_source import DIGEST
+from source_hierarchy import SourceHierarchy
 
 motion,target,out=map(Path,sys.argv[sys.argv.index("--")+1:])
 out.mkdir(parents=True,exist_ok=False)
@@ -15,9 +16,9 @@ def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 assert target_report["sha256"]==sha(target_file) and target_report["rig"]=="se_humanoid_v1"
 CLIPS={"idle":"Idle_relaxed","walk_forward":"Walk_forwards","run_forward":"Run_jog_forwards","crouch_idle":"Idle_crouching","crouch_walk":"Walk_crouched_forwards"}
 ALIASES={
- "pelvis":["pelvis","hips","hip"],"spine_01":["spine_01","spine","spine1"],
- "spine_02":["spine_02","chest","spine2","spine1"],
- "spine_03":["spine_03","upperchest","spine3","spine2"],
+ "pelvis":["pelvis","hips","hip"],"spine_01":["spine_01","spine","spine1","spine.001"],
+ "spine_02":["spine_02","chest","spine2","spine.001","spine.002","spine1"],
+ "spine_03":["spine_03","upperchest","spine3","spine.002","spine.003","spine2"],
  "neck_01":["neck_01","neck","neck1"],"head":["head"]
 }
 for side,word in (("l","Left"),("r","Right")):
@@ -27,10 +28,10 @@ for side,word in (("l","Left"),("r","Right")):
         "thigh":["UpperLeg","UpLeg","Thigh"],"calf":["LowerLeg","Leg","Calf","Shin"],
         "foot":["Foot","Ankle"],"ball":["Toes","ToeBase","Toe","Ball"]
     }.items():
-        ALIASES[stem+"_"+side]=[stem+"_"+side]+[word+x for x in names]+[x+"_"+side for x in names]
+        ALIASES[stem+"_"+side]=[stem+"_"+side]+[word+x for x in names]+[x+"_"+side for x in names]+[side+"_"+x for x in names]+[x+word for x in names]
 
 def canonical(name):
-    return re.sub(r"[^a-z0-9]","",name.lower().split(":")[-1]).removeprefix("mixamorig")
+    return re.sub(r"[^a-z0-9]","",name.lower().split(":")[-1]).removeprefix("mixamorig").removeprefix("def")
 def armature(path):
     previous=set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(path))
@@ -40,10 +41,10 @@ def armature(path):
     return rigs[0],new
 def mapping(src,dst):
     lookup={}
-    for b in src.data.bones:
-        k=canonical(b.name)
-        if k in lookup: raise ValueError("Ambiguous source bone: "+k)
-        lookup[k]=b.name
+    for index,source_name in enumerate(src.names):
+        k=canonical(source_name)
+        if k in lookup: raise ValueError("Ambiguous source node: "+k)
+        lookup[k]=index
     result={};used=set()
     for name,aliases in ALIASES.items():
         if name not in dst.data.bones: raise ValueError("Missing target "+name)
@@ -72,36 +73,29 @@ for label,clip in CLIPS.items():
     assert sha(source)==row["sha256"]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=bpy.context.scene;scene.render.fps=30
-    src,src_objects=armature(source)
+    src=SourceHierarchy(source,clip)
+    print("V2_SOURCE_HIERARCHY",clip,src.names,flush=True)
     dst,dst_objects=armature(target_file)
     assert len(dst.data.bones)==53
     links=mapping(src,dst)
-    action=src.animation_data.action if src.animation_data else None
-    if action is None:
-        # glTF importer can leave its only action in a muted NLA track.
-        actions={strip.action for track in src.animation_data.nla_tracks for strip in track.strips} if src.animation_data else set()
-        if len(actions)!=1: raise ValueError("Missing unique source action "+clip)
-        action=actions.pop()
-        for track in src.animation_data.nla_tracks: track.mute=True
-        src.animation_data.action=action
-    lo,hi=map(float,action.frame_range)
-    duration=(hi-lo)/30
-    if abs(duration-meta["duration_s"])>.10: raise ValueError("Imported duration mismatch "+str((duration,meta["duration_s"])))
-    ratio=leg_length(dst,["thigh_l","calf_l","foot_l"])/leg_length(src,[links[n] for n in ("thigh_l","calf_l","foot_l")])
+    lo,hi=src.start,src.end
+    duration=hi-lo
+    if abs(duration-meta["duration_s"])>.001: raise ValueError("Source duration mismatch "+str((duration,meta["duration_s"])))
+    ratio=leg_length(dst,["thigh_l","calf_l","foot_l"])/src.leg_length([links[n] for n in ("thigh_l","calf_l","foot_l")])
     if not .25<ratio<4: raise ValueError("Leg scale outlier")
     dst.animation_data_clear()
     for p in dst.pose.bones: p.rotation_mode="QUATERNION"
     bones=sorted(dst.pose.bones,key=ordered)
-    src_rest={name:rest_world(src,s) for name,s in links.items()}
+    src_rest={name:src.rest_world[s].to_quaternion().normalized() for name,s in links.items()}
     dst_rest={p.name:rest_world(dst,p.name) for p in bones}
     root_world=dst.matrix_world.to_quaternion().normalized()
     hip=dst.pose.bones["pelvis"]; source_hip=links["pelvis"]
-    source_rest_hip=src.matrix_world @ src.data.bones[source_hip].head_local
+    source_rest_hip=src.rest_world[source_hip].translation
     count=round(meta["duration_s"]*30)
     samples=[]; moved=set(); first={}
     for frame in range(count+1):
-        t=min(hi,lo+frame); scene.frame_set(math.floor(t),subframe=t-math.floor(t))
-        bpy.context.view_layer.update()
+        t=min(hi,lo+frame/30.0)
+        source_pose=src.world(t)
         for p in bones:
             p.location=(0,0,0);p.scale=(1,1,1);p.rotation_quaternion=(1,0,0,0)
         # Retarget armature-space rotational deltas through both rest bases.
@@ -111,7 +105,7 @@ for label,clip in CLIPS.items():
             parent=solved[p.parent.name] if p.parent else root_world
             local_rest=(p.parent.bone.matrix_local.inverted() @ p.bone.matrix_local if p.parent else p.bone.matrix_local).to_quaternion().normalized()
             if p.name in links:
-                desired=pose_world(src,links[p.name]) @ src_rest[p.name].inverted() @ dst_rest[p.name]
+                desired=source_pose[links[p.name]].to_quaternion().normalized() @ src_rest[p.name].inverted() @ dst_rest[p.name]
                 q=(local_rest.inverted() @ parent.inverted() @ desired).normalized()
                 if p.name in first and q.dot(first[p.name])<0: q.negate()
                 if p.name not in first: first[p.name]=q.copy()
@@ -119,7 +113,7 @@ for label,clip in CLIPS.items():
                 p.rotation_quaternion=q
                 p.keyframe_insert("rotation_quaternion",frame=frame+1,group=p.name)
             solved[p.name]=(parent @ local_rest @ p.rotation_quaternion).normalized()
-        delta=(src.matrix_world @ src.pose.bones[source_hip].head)-source_rest_hip
+        delta=source_pose[source_hip].translation-source_rest_hip
         # Preserve vertical pelvis displacement in target bone-local coordinates.
         dz=delta.z*ratio
         if abs(dz)>1.0: raise ValueError("Pelvis displacement outlier")
@@ -128,8 +122,7 @@ for label,clip in CLIPS.items():
         samples.append(dz)
     if len(moved)<5: raise ValueError("Insufficient transferred motion "+clip)
     baked=dst.animation_data.action;baked.name=label
-    # Remove imported source objects before exporting so the source mannequin never ships.
-    for obj in src_objects: bpy.data.objects.remove(obj,do_unlink=True)
+    # Source node data was sampled directly; no source objects entered this scene.
     scene.frame_start=1;scene.frame_end=count+1
     bpy.ops.object.select_all(action="DESELECT")
     for obj in dst_objects: obj.select_set(True)
@@ -137,6 +130,6 @@ for label,clip in CLIPS.items():
     scene.frame_set(1)
     file=out/(label+".glb")
     bpy.ops.export_scene.gltf(filepath=str(file),export_format="GLB",use_selection=True,export_animations=True,export_animation_mode="ACTIVE_ACTIONS",export_frame_range=True)
-    results.append({"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":links,"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"approval":False})
+    results.append({"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"approval":False})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results},indent=2)+"\n")
