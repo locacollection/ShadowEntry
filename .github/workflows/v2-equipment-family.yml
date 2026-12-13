@@ -1,0 +1,60 @@
+name: V2 police equipment family
+on:
+  pull_request:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/equipment/**'
+      - '.github/workflows/v2-equipment-family.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v2-equipment-family-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: .work/tools
+          key: se-v2-blender-4.5.3-godot-4.8-stable-v1
+      - name: Verify source anatomy and photographic fabric surface maps
+        shell: bash
+        run: |
+          set -euo pipefail
+          python dev/production/characters/source_audit.py .work/kit-human-source
+          python dev/production/tools/polyhaven_intake.py rough_linen material .work/kit-fabric-source
+      - name: Verify Blender and Khronos toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work/tools
+          (cd dev/production && bash tools/download-blender.sh "$GITHUB_WORKSPACE/.work/tools/blender.tar.xz")
+          tar -xf .work/tools/blender.tar.xz -C .work
+          npm install --prefix .work/validator --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+      - name: Author fitted equipment and evaluate palettes
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/equipment/build_kit.py -- "$PWD/.work/kit-human-source" "$PWD/.work/kit-fabric-source" "$PWD/.work/kit-review" 2>&1 | tee .work/equipment-review.log
+          for component in helmet vest; do
+            for variant in navy charcoal; do
+              name="${component}_${variant}"
+              NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/kit-review/$name.glb" ".work/kit-review/$name-validation.json"
+            done
+          done
+          python dev/production/equipment/validate_kit.py .work/kit-review
+          grep -F 'V2_EQUIPMENT_CANDIDATE' .work/equipment-review.log >> "$GITHUB_STEP_SUMMARY"
+          echo "Equipment-only technical review; no approval, character or Android build." >> "$GITHUB_STEP_SUMMARY"
