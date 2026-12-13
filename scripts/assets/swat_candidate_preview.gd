@@ -292,6 +292,9 @@ static func advance_travel(mount: Node3D, delta: float) -> bool:
 	travelled += distance
 	mount.set_meta("travel_distance", travelled)
 	if travelled >= 1.5999:
-		player.speed_scale = 0.0
+		# Finish in the compact standing pose instead of freezing a lifted
+		# swing foot. The mount remains exactly at its endpoint.
+		player.speed_scale = 1.0
+		player.play(&"idle", 0.24)
 		return true
 	return false
