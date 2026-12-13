@@ -261,8 +261,10 @@ func ground_pilot(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player:
 # Diagnose contact drift in translated actor space, not a stationary walk.
 # Low-toe height is a contact proxy, not a force-plate measurement.
 func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer) -> Dictionary:
-	var library := player.get_animation_library(&"")
-	library.add_animation(&"contact_trial", clip)
+	# The caller keeps the grounded candidate registered as "pilot".
+	# Never remove the assigned animation or switch temporary names mid-sample.
+	if not player.has_animation(&"pilot") or player.get_animation(&"pilot") != clip:
+		return {}
 	player.stop()
 	player.clear_caches()
 	var count := 72
@@ -273,7 +275,9 @@ func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary,
 	var lows := [INF, INF]
 	for index in range(count + 1):
 		reset_pose(rig)
-		player.play(&"contact_trial")
+		player.play(&"pilot")
+		if player.current_animation != "pilot":
+			return {}
 		player.seek(float(index) * dt, true)
 		rig.force_update_all_bone_transforms()
 		var toes: Array[Vector3] = []
@@ -284,8 +288,6 @@ func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary,
 			lows[slot] = minf(lows[slot], toe.y)
 		frames.append(toes)
 	player.stop()
-	library.remove_animation(&"contact_trial")
-	player.clear_caches()
 	var report := {}
 	for side in range(2):
 		var sum_squared := 0.0
@@ -380,6 +382,7 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 	var library := player.get_animation_library(&"")
 	library.add_animation(&"pilot", candidate)
 	var grounded := ground_pilot(candidate, rig, mapping, player, model, mount)
+	var contact := measure_loop_contact(candidate, rig, mapping, player) if grounded else {}
 	player.stop()
 	library.remove_animation(&"pilot")
 	player.clear_caches()
@@ -409,7 +412,6 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 		source.set_meta("accad_loop_trial", report)
 		print("ACCAD_LOOP_TRIAL ", JSON.stringify(report))
 		return null
-	var contact := measure_loop_contact(candidate, rig, mapping, player)
 	if contact.is_empty():
 		report["reason"] = "contact diagnostic invalid"
 		source.set_meta("accad_loop_trial", report)
