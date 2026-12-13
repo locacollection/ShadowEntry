@@ -7,7 +7,7 @@ const Union = preload("res://game/maps/plan_union.gd")
 const MAX_WALL_VOLUMES := 256
 const EPS := 0.00001
 
-static func build(data: Dictionary, floor_material: Material, wall_material: Material) -> Node3D:
+static func build(data: Dictionary, floor_material: Material, wall_material: Material, cap_material: Material = null) -> Node3D:
 	if floor_material == null or wall_material == null or not Document.validate(data).is_empty():
 		return null
 	var floors: Array[Dictionary] = []
@@ -29,10 +29,10 @@ static func build(data: Dictionary, floor_material: Material, wall_material: Mat
 	var root := Node3D.new()
 	root.name = "Architecture"
 	_add_mesh(root,"Floors",floors,floor_material)
-	_add_mesh(root,"Walls",walls,wall_material)
+	_add_mesh(root,"Walls",walls,wall_material,cap_material)
 	return root
 
-static func _add_mesh(root: Node3D, name: String, volumes: Array[Dictionary], material: Material) -> void:
+static func _add_mesh(root: Node3D, name: String, volumes: Array[Dictionary], material: Material, cap_material: Material = null) -> void:
 	if volumes.is_empty():
 		return
 	var heights: Array[float] = []
@@ -47,6 +47,11 @@ static func _add_mesh(root: Node3D, name: String, volumes: Array[Dictionary], ma
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(material)
+	var caps: SurfaceTool = null
+	if cap_material != null:
+		caps = SurfaceTool.new()
+		caps.begin(Mesh.PRIMITIVE_TRIANGLES)
+		caps.set_material(cap_material)
 	for i in range(bands.size()-1):
 		var bottom := bands[i]
 		var top := bands[i+1]
@@ -57,17 +62,20 @@ static func _add_mesh(root: Node3D, name: String, volumes: Array[Dictionary], ma
 				polys.append(volume["polygon"])
 		if polys.is_empty():
 			continue
-		_band(st,Union.slabs(polys),bottom,top)
+		_band(st,Union.slabs(polys),bottom,top,caps if i==bands.size()-2 else null)
 	st.generate_tangents()
 	var mesh := st.commit()
 	if mesh == null or mesh.get_surface_count()==0:
 		return
+	if caps != null:
+		caps.generate_tangents()
+		caps.commit(mesh)
 	var instance := MeshInstance3D.new()
 	instance.name = name
 	instance.mesh = mesh
 	root.add_child(instance)
 
-static func _band(st: SurfaceTool, slabs: Array[Dictionary], bottom: float, top: float) -> void:
+static func _band(st: SurfaceTool, slabs: Array[Dictionary], bottom: float, top: float, caps: SurfaceTool = null) -> void:
 	for i in range(slabs.size()):
 		var slab: Dictionary = slabs[i]
 		var l := float(slab["left"])
@@ -77,7 +85,7 @@ static func _band(st: SurfaceTool, slabs: Array[Dictionary], bottom: float, top:
 			var b := Vector2(r,float(interval["low"]["r"]))
 			var c := Vector2(r,float(interval["high"]["r"]))
 			var d := Vector2(l,float(interval["high"]["l"]))
-			_quad(st,_v(a,top),_v(b,top),_v(c,top),_v(d,top),Vector3.UP)
+			_quad(caps if caps != null else st,_v(a,top),_v(b,top),_v(c,top),_v(d,top),Vector3.UP)
 			_quad(st,_v(a,bottom),_v(b,bottom),_v(c,bottom),_v(d,bottom),Vector3.DOWN)
 			var low := b-a
 			var high := c-d
@@ -120,3 +128,31 @@ static func _vertex(st: SurfaceTool,p: Vector3,n: Vector3) -> void:
 	st.set_normal(n)
 	st.set_uv(uv)
 	st.add_vertex(p)
+
+## Decorative assemblies are authored from dimensions; no runtime proxy props.
+static func build_details(data: Dictionary, frame_material: Material, trim_material: Material, glass_material: Material) -> Node3D:
+	if frame_material==null or trim_material==null or glass_material==null or not Document.validate(data).is_empty():
+		return null
+	var details := Geometry.opening_details(data)
+	if details.size()>MAX_WALL_VOLUMES:
+		return null
+	var root := Node3D.new()
+	root.name="ArchitecturalDetails"
+	var groups := {"frame":[],"trim":[],"glass":[]}
+	for piece in details:
+		var center: Vector3 = piece["center"]
+		var size_m: Vector3 = piece["size"]
+		groups[piece["kind"]].append({"polygon":Geometry.footprint(piece),"bottom":center.y-size_m.y*0.5,"top":center.y+size_m.y*0.5})
+	var frames: Array[Dictionary] = []
+	frames.assign(groups["frame"])
+	var trim: Array[Dictionary] = []
+	trim.assign(groups["trim"])
+	var glass: Array[Dictionary] = []
+	glass.assign(groups["glass"])
+	_add_mesh(root,"Frames",frames,frame_material)
+	_add_mesh(root,"Trim",trim,trim_material)
+	_add_mesh(root,"Glazing",glass,glass_material)
+	var glazing := root.get_node_or_null("Glazing") as MeshInstance3D
+	if glazing != null:
+		glazing.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return root
