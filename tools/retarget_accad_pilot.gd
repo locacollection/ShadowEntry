@@ -260,7 +260,7 @@ func ground_pilot(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player:
 # Reject large discrepancies rather than hiding them with an abrupt reset.
 # Diagnose contact drift in translated actor space, not a stationary walk.
 # Low-toe height is a contact proxy, not a force-plate measurement.
-func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer) -> Dictionary:
+func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, fixed_contacts: Dictionary = {}) -> Dictionary:
 	# The caller keeps the grounded candidate registered as "pilot".
 	# Never remove the assigned animation or switch temporary names mid-sample.
 	if not player.has_animation(&"pilot") or player.get_animation(&"pilot") != clip:
@@ -293,11 +293,17 @@ func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary,
 		var sum_squared := 0.0
 		var peak := 0.0
 		var contact_count := 0
+		var mask: Array[int] = []
+		var key := "left" if side == 0 else "right"
 		for index in range(count):
 			var a: Vector3 = frames[index][side]
 			var b: Vector3 = frames[index + 1][side]
-			if maxf(a.y, b.y) > float(lows[side]) + 0.025:
+			if fixed_contacts.has(key):
+				if not fixed_contacts[key].has(index):
+					continue
+			elif maxf(a.y, b.y) > float(lows[side]) + 0.025:
 				continue
+			mask.append(index)
 			var drift := b - a + velocity * dt
 			drift.y = 0.0
 			var speed := drift.length() / dt
@@ -309,13 +315,144 @@ func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary,
 		var end: Vector3 = frames[count][side]
 		var previous: Vector3 = frames[count - 1][side]
 		var jump := ((next - start) - (end - previous)).length() / dt
-		var key := "left" if side == 0 else "right"
-		report[key] = {"low_toe_steps": contact_count, "horizontal_drift_rms_mps": sqrt(sum_squared / float(maxi(1, contact_count))), "horizontal_drift_peak_mps": peak, "seam_velocity_jump_mps": jump}
+		report[key] = {"contact_indices": mask, "low_toe_steps": contact_count, "horizontal_drift_rms_mps": sqrt(sum_squared / float(maxi(1, contact_count))), "horizontal_drift_peak_mps": peak, "seam_velocity_jump_mps": jump}
 		if contact_count < 2 or not is_finite(peak) or not is_finite(jump) or not is_finite(sum_squared):
 			return {}
 	report["mode"] = clip.get_meta("accad_pilot", {}).get("mode", "")
 	report["status"] = "diagnostic only; low-toe contact proxy, no drift correction or approval"
 	return report
+
+# Retain the original clip if a bounded rotation-only trial does not improve
+# the same low-toe contact samples. Target offsets are calculated in metres
+# from recorded travel, never from a fixed SWAT step length.
+func trial_contact_correction(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D, before: Dictionary) -> Dictionary:
+	var result := {"accepted": false, "mode": before.get("mode", ""), "reason": "", "max_shift_m": 0.0}
+	var feet: Array[int] = [int(mapping["leftfoot"]), int(mapping["rightfoot"])]
+	var toes: Array[int] = [int(mapping["lefttoebase"]), int(mapping["righttoebase"])]
+	var tracks := {}
+	var saved := {}
+	var corrected := {}
+	for side in range(2):
+		var bone := feet[side]
+		for link in range(3):
+			var suffix := ":" + String(rig.get_bone_name(bone))
+			for track in range(clip.get_track_count()):
+				if clip.track_get_type(track) == Animation.TYPE_ROTATION_3D and String(clip.track_get_path(track)).ends_with(suffix):
+					tracks[bone] = track
+					saved[bone] = []
+					corrected[bone] = []
+					for k in range(clip.track_get_key_count(track)):
+						saved[bone].append(clip.track_get_key_value(track, k))
+					break
+			bone = rig.get_bone_parent(bone)
+	if tracks.size() != 6:
+		result["reason"] = "missing leg tracks"
+		return result
+	var count := clip.track_get_key_count(int(tracks[feet[0]])) - 1
+	if count < 3:
+		result["reason"] = "insufficient source keys"
+		return result
+	for bone in tracks:
+		if clip.track_get_key_count(int(tracks[bone])) != count + 1:
+			result["reason"] = "inconsistent leg track sampling"
+			return result
+	var dt := clip.length / float(count)
+	var travel: Vector3 = clip.get_meta("accad_travel", Vector3.ZERO)
+	var velocity := travel / clip.length
+	var samples: Array[Dictionary] = []
+	var lows := Vector2(INF, INF)
+	for i in range(count):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(i * dt, true)
+		rig.force_update_all_bone_transforms()
+		var points: Array[Vector3] = []
+		var heights: Array[float] = []
+		for side in range(2):
+			var toe := rig.global_transform * rig.get_bone_global_pose(toes[side]).origin
+			points.append(toe)
+			heights.append(toe.y)
+			lows[side] = minf(lows[side], toe.y)
+		samples.append({"points": points, "heights": heights})
+	var weights: Array[Vector2] = []
+	for sample_value in samples:
+		var heights: Array = sample_value["heights"]
+		weights.append(Vector2(1.0 - smoothstep(0.015, 0.045, float(heights[0]) - lows.x), 1.0 - smoothstep(0.015, 0.045, float(heights[1]) - lows.y)))
+	var max_shift := 0.0
+	for i in range(count):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(i * dt, true)
+		rig.force_update_all_bone_transforms()
+		for side in range(2):
+			var foot := feet[side]
+			var offset := support_offset(samples, weights, i, side, Vector2(velocity.x, velocity.z), dt).limit_length(0.06)
+			if offset.length() < 0.0001:
+				continue
+			var old := rig.global_transform * rig.get_bone_global_pose(foot).origin
+			var goal := old + Vector3(offset.x, 0.0, offset.y)
+			var chain: Array[int] = [foot, rig.get_bone_parent(foot), rig.get_bone_parent(rig.get_bone_parent(foot))]
+			var rotations: Array[Quaternion] = []
+			for bone in chain:
+				rotations.append(rig.get_bone_pose_rotation(bone))
+			var solved := Feet.correct_chain(rig, foot, goal)
+			var actual := rig.global_transform * rig.get_bone_global_pose(foot).origin
+			if not solved or not actual.is_finite() or actual.distance_to(goal) > 0.012 or absf(actual.y - old.y) > 0.006 or actual.distance_to(old) > 0.065:
+				for k in range(chain.size()):
+					rig.set_bone_pose_rotation(chain[k], rotations[k])
+				rig.force_update_all_bone_transforms()
+			else:
+				max_shift = maxf(max_shift, actual.distance_to(old))
+		for bone in tracks:
+			corrected[bone].append(rig.get_bone_pose_rotation(int(bone)))
+	player.stop()
+	for bone in tracks:
+		for k in range(count + 1):
+			clip.track_set_key_value(int(tracks[bone]), k, corrected[bone][k % count])
+	player.clear_caches()
+	var fixed := {"left": before["left"]["contact_indices"], "right": before["right"]["contact_indices"]}
+	var after := measure_loop_contact(clip, rig, mapping, player, fixed)
+	var floor_error := 0.0
+	for i in range(count * 2 + 1):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(clip.length * float(i) / float(count * 2), true)
+		rig.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom):
+			floor_error = INF
+			break
+		floor_error = maxf(floor_error, absf(bottom))
+	result["max_shift_m"] = max_shift
+	result["trial_floor_error_m"] = floor_error if is_finite(floor_error) else -1.0
+	var improved := not after.is_empty() and floor_error <= 0.035 and max_shift > 0.0001
+	var total_before := 0.0
+	var total_after := 0.0
+	for side in ["left", "right"]:
+		var baseline: Dictionary = before[side]
+		var previous := float(baseline["horizontal_drift_rms_mps"])
+		result[side + "_before_mps"] = previous
+		if after.is_empty():
+			continue
+		var measured: Dictionary = after[side]
+		var current := float(measured["horizontal_drift_rms_mps"])
+		result[side + "_trial_mps"] = current
+		total_before += previous * previous
+		total_after += current * current
+		if current > previous * 1.02 + 0.001 or float(measured["seam_velocity_jump_mps"]) > float(baseline["seam_velocity_jump_mps"]) + 0.15:
+			improved = false
+	improved = improved and total_after < total_before * 0.98
+	player.stop()
+	if improved:
+		result["accepted"] = true
+		result["reason"] = "fixed-mask drift improved within correction limits"
+	else:
+		for bone in tracks:
+			for k in range(count + 1):
+				clip.track_set_key_value(int(tracks[bone]), k, saved[bone][k])
+		result["reason"] = "trial rejected; original rotations restored"
+	player.clear_caches()
+	return result
 
 func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
 	var candidate := source.duplicate(true) as Animation
@@ -383,6 +520,15 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 	library.add_animation(&"pilot", candidate)
 	var grounded := ground_pilot(candidate, rig, mapping, player, model, mount)
 	var contact := measure_loop_contact(candidate, rig, mapping, player) if grounded else {}
+	if not contact.is_empty():
+		var support := trial_contact_correction(candidate, rig, mapping, player, model, mount, contact)
+		candidate.set_meta("accad_support_trial", support)
+		print("ACCAD_SUPPORT_TRIAL ", JSON.stringify(support))
+		if bool(support.get("accepted", false)):
+			contact = measure_loop_contact(candidate, rig, mapping, player)
+			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
+			ground["after_max_m"] = support["trial_floor_error_m"]
+			candidate.set_meta("accad_grounding", ground)
 	player.stop()
 	library.remove_animation(&"pilot")
 	player.clear_caches()
