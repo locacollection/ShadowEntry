@@ -326,19 +326,12 @@ func _run() -> void:
 	_check(sun.shadow_enabled and is_equal_approx(sun.shadow_opacity, dynamic_api.OPACITY) and is_equal_approx(sun.shadow_normal_bias, dynamic_api.NORMAL_BIAS), "F5.3 shared directional shadow settings")
 	_check(sun.directional_shadow_blend_splits and sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "F5.3 bounded two-split shadow budget")
 	for actor_id in preview.actors:
-		var art_mount: Node3D = preview.articulated_mounts[actor_id]
-		for mesh_node in art_mount.find_children("*", "MeshInstance3D", true, false):
-			var part := mesh_node as MeshInstance3D
-			if part.mesh != null:
-				_check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "F5.3 articulated geometry casts dynamic shadows")
 		if preview.rigs.has(actor_id):
 			var skin_mount: Node3D = preview.rigs[actor_id]
 			for mesh_node in skin_mount.find_children("*", "MeshInstance3D", true, false):
 				var part := mesh_node as MeshInstance3D
 				if part.mesh != null:
 					_check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "F5.3 skeletal and equipment geometry casts dynamic shadows")
-		for helper in preview.bodies[actor_id]:
-			_check(helper.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "F5.3 helper geometry cannot create ghost shadows")
 		_check(preview.actor_shadows[actor_id].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "F5.3 contact receiver cannot cast a duplicate shadow")
 	_check(preview.pilot.has_node("RoomLights"), "room lights restored")
 	# F5.2: room edge blends must be continuous and stay isolated to the
@@ -363,10 +356,6 @@ func _run() -> void:
 		_check(is_instance_valid(fill_light) and layer != 0 and fill_light.light_cull_mask == layer and not fill_light.shadow_enabled, "F5.2 isolated non-shadow-casting actor light")
 		_check((used_actor_layers & layer) == 0, "F5.2 no other actor shares fill layer")
 		used_actor_layers |= layer
-		var actor_mount: Node3D = preview.articulated_mounts[actor_id]
-		for mesh_node in actor_mount.find_children("*", "MeshInstance3D", true, false):
-			var lit_mesh := mesh_node as MeshInstance3D
-			_check((lit_mesh.layers & layer) != 0, "F5.2 articulated character receives own fill")
 		if preview.rigs.has(actor_id):
 			var skeletal_mount: Node3D = preview.rigs[actor_id]
 			for mesh_node in skeletal_mount.find_children("*", "MeshInstance3D", true, false):
@@ -415,10 +404,11 @@ func _run() -> void:
 			shared_shadow_material = shadow.material_override
 		else:
 			_check(shadow.mesh == shared_shadow_mesh and shadow.material_override == shared_shadow_material, "F5.1 contact shadow resources shared across actors")
-	_check(preview.articulated_mounts[member.name].visible, "articulated fallback visible")
-	_check(preview.render_status.text == "Model: art %d | skin 0 | CPU 0" % preview.actors.size(), "F2 renderer identification reports actual articulated fallback")
-	if preview.rigs.has(member.name):
-		_check(not preview.rigs[member.name].visible, "skeletal test disabled")
+	_check(preview.skeletal_enabled and preview.rig_toggle.disabled and preview.rig_toggle.button_pressed, "retired model cannot be selected by UI or old callback")
+	for actor_id in preview.actors:
+		var actor_proxy: Node3D = preview.actors[actor_id]
+		var expected_children := 2 if preview.rigs.has(actor_id) else 1
+		_check(actor_proxy.get_child_count() == expected_children, "unified actor contains only licensed rig and contact receiver, no alternate mesh")
 	preview._set_skeletal(true)
 	if preview.rigs.has(member.name):
 		var report: Dictionary = preview.skin_reports[member.name]
@@ -616,16 +606,16 @@ func _run() -> void:
 			preview._sample_operator(member.name, imported, member.character_gait, 0.2)
 			_check(preview.pose_transitions[member.name] == before_pause and Licensed.capture_pose(active_skeleton) == paused_pose, "F3.1 pause freezes exact sampled pose and transition")
 			game.is_paused = was_paused
-		_check(preview.rigs[member.name].visible == usable and preview.articulated_mounts[member.name].visible != usable, "skeletal test requires valid skin or uses fallback")
+		_check(preview.rigs[member.name].visible == usable, "only valid skeletal mesh may be visible")
 		var actual_skin_count := 0
-		var actual_art_count := 0
+		var actual_missing_count := 0
 		for id in preview.actors:
 			if preview.actors[id].visible:
 				if preview.rigs.has(id) and preview.rigs[id].visible:
 					actual_skin_count += 1
-				elif preview.articulated_mounts[id].visible:
-					actual_art_count += 1
-		_check(preview.render_status.text == "Model: art %d | skin %d | CPU 0" % [actual_art_count, actual_skin_count], "F2 renderer label reports actual active models, not requested mode")
+				else:
+					actual_missing_count += 1
+		_check(preview.render_status.text == "Model: skin %d | CPU 0 | missing %d" % [actual_skin_count, actual_missing_count], "F2 renderer label reports actual active models, not requested mode")
 		preview._set_opaque_diagnostic(true)
 		for child in preview.rigs[member.name].find_children("*", "MeshInstance3D", true, false):
 			var mesh_part := child as MeshInstance3D
@@ -638,7 +628,7 @@ func _run() -> void:
 		# Explicitly verify the UI fallback for a failed binding report.
 		report["usable"] = false
 		preview._sync()
-		_check(preview.articulated_mounts[member.name].visible and not preview.rigs[member.name].visible, "invalid skin keeps operator visible")
+		_check(not preview.rigs[member.name].visible and not preview.actor_shadows[member.name].visible and preview.actors[member.name].visible, "invalid skin preserves operator but no alternate visual mesh or shadow")
 		report["usable"] = usable
 	preview._set_snapshot(true)
 	_check(not preview.snapshot_enabled and preview.snapshots.is_empty(), "headless test does not trigger GPU readback")
@@ -652,10 +642,10 @@ func _run() -> void:
 	_check(monitor.current_mode().begins_with("Playable 3D"), "profiler identifies active 3D renderer")
 	monitor._process(0.0)
 	monitor.intervals.append(123.0)
-	preview._set_skeletal(true)
+	preview._set_raw_pose(true)
 	monitor._process(0.0)
-	_check(monitor.current_mode().contains("Skeletal test") and monitor.intervals.is_empty(), "mode change resets measurement window")
-	preview._set_skeletal(false)
+	_check(monitor.current_mode().contains("Skeletal raw") and monitor.intervals.is_empty(), "mode change resets measurement window")
+	preview._set_raw_pose(false)
 	monitor._process(0.0)
 	monitor.warm_until = 0
 	monitor.next_refresh = 0
