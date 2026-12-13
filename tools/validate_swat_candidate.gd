@@ -31,7 +31,7 @@ func mesh_bounds(model: Node3D) -> AABB:
 		var part := node as MeshInstance3D
 		if part.mesh == null:
 			continue
-		var box: AABB = (model.global_transform.affine_inverse() * part.global_transform) * part.get_aabb()
+		var box: AABB = part.global_transform * part.get_aabb()
 		bounds = box if first else bounds.merge(box)
 		first = false
 	return bounds
@@ -62,12 +62,11 @@ func inspect_profile(profile: String) -> void:
 		return
 	# Preserve the source basis/mesh dimensions, normalize all parts together.
 	var factor := HEIGHT / raw.size.y
-	var original_basis := model.transform.basis
 	var wrapper := Node3D.new()
 	mount.add_child(wrapper)
 	model.reparent(wrapper, false)
 	wrapper.scale = Vector3.ONE * factor
-	wrapper.position = -(original_basis * Vector3(raw.get_center().x, raw.position.y, raw.get_center().z)) * factor
+	wrapper.position = -Vector3(raw.get_center().x, raw.position.y, raw.get_center().z) * factor
 	var roles := {}
 	for role in ["hips", "spine", "head", "leftupleg", "leftleg", "leftfoot", "rightupleg", "rightleg", "rightfoot", "leftarm", "leftforearm", "lefthand", "rightarm", "rightforearm", "righthand"]:
 		var index := named_bone(rig, role)
