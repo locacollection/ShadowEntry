@@ -32,6 +32,8 @@ var depth_camera := false
 const PLAYABLE_DEPTH_MARGIN := 16.0
 const INSET_FOV := 48.0
 var opaque_diagnostic := false
+var raw_pose_diagnostic := false
+var raw_pose_toggle: CheckButton
 var skin_status: Label
 var render_status: Label
 var snapshot_enabled := false
@@ -83,6 +85,10 @@ func setup(game) -> void:
 	rig_toggle.button_pressed = false
 	rig_toggle.toggled.connect(_set_skeletal)
 	column.add_child(rig_toggle)
+	raw_pose_toggle = CheckButton.new()
+	raw_pose_toggle.text = "Raw animation (no IK)"
+	raw_pose_toggle.toggled.connect(_set_raw_pose)
+	column.add_child(raw_pose_toggle)
 	var opaque_toggle := CheckButton.new()
 	opaque_toggle.text = "Opaque skin test"
 	opaque_toggle.toggled.connect(_set_opaque_diagnostic)
@@ -180,6 +186,9 @@ func set_primary_gameplay(enabled: bool) -> void:
 	if enabled:
 		# Keep the diagnostic panel independent from the gameplay viewport.
 		_set_snapshot(false)
+		raw_pose_diagnostic = false
+		raw_pose_toggle.set_pressed_no_signal(false)
+		pose_transitions.clear()
 		_set_opaque_diagnostic(false)
 		skeletal_enabled = true
 		rig_toggle.set_pressed_no_signal(true)
@@ -277,6 +286,15 @@ func _set_snapshot(enabled: bool) -> void:
 				DynamicShadow.enable_model(frozen)
 			snapshots[id] = result
 	_sync()
+
+func _set_raw_pose(enabled: bool) -> void:
+	raw_pose_diagnostic = enabled
+	raw_pose_toggle.set_pressed_no_signal(enabled)
+	pose_transitions.clear()
+	if snapshot_enabled:
+		_set_snapshot(false)
+	else:
+		_sync()
 
 func _set_skeletal(enabled: bool) -> void:
 	skeletal_enabled = enabled
@@ -395,7 +413,6 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	if host.is_paused and not state.is_empty():
 		return
 	var previous_mode := str(state.get("mode", ""))
-	var previous_raw_spine: Variant = state.get("raw_spine_rotation", null)
 	var mode: String = Locomotion.select_mode(gait.mode, gait.travel_heading, gait.last_facing, previous_mode)
 	var fraction: float = Locomotion.sample_fraction(mode, gait.phase, gait.idle_phase)
 	if not is_instance_valid(skeleton):
@@ -432,17 +449,18 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction) and previous_pivot.is_equal_approx(pivot) and is_equal_approx(previous_compact, compact_amount):
 		pose_transitions[id] = state
 		return
-	# Restore the unmodified sample before evaluating the next clip, so
-	# untracked spine bones cannot accumulate correction or crossfade error.
-	var posture_bones: Vector2i = rig.get_meta("idle_posture_bones", Vector2i(-1, -1))
-	if posture_bones.x >= 0 and previous_raw_spine is Quaternion:
-		skeleton.set_bone_pose_rotation(posture_bones.x, previous_raw_spine)
 	LicensedCharacter.sample(rig, mode, fraction)
-	if posture_bones.x >= 0:
-		state["raw_spine_rotation"] = skeleton.get_bone_pose_rotation(posture_bones.x)
-		if mode == "idle":
-			# Correct the destination, then blend from the displayed pose.
-			IdlePosture.apply(skeleton, posture_bones)
+	if raw_pose_diagnostic:
+		state["time"] = duration
+		state["fraction"] = fraction
+		state.erase("from")
+		state.erase("contacts")
+		pose_transitions[id] = state
+		return
+	var posture_bones: Vector2i = rig.get_meta("idle_posture_bones", Vector2i(-1, -1))
+	if mode == "idle" and posture_bones.x >= 0:
+		# Correct the destination, then blend from the displayed pose.
+		IdlePosture.apply(skeleton, posture_bones)
 	state["time"] = elapsed
 	state["fraction"] = fraction
 	if elapsed < duration and state.has("from"):
