@@ -136,6 +136,84 @@ func bake_clip(source_player: AnimationPlayer, source: Skeleton3D, target: Skele
 			output.rotation_track_insert_key(int(tracks[i]), time_value, rotation)
 	return output
 
+# Measure the actual deformed skinned geometry in actor metres.
+# This is an offline vertical grounding pass, not horizontal foot locking.
+const GROUND_SAMPLES := 48
+const GROUND_LIMIT := 0.18
+const GROUND_TOLERANCE := 0.035
+
+func posed_bottom(model: Node3D, mount: Node3D) -> float:
+	var report := Compatibility.pose_snapshot(model, mount, false)
+	var frozen := report["mount"] as Node3D
+	if not bool(report["usable"]) or not is_instance_valid(frozen):
+		return INF
+	var bottom := INF
+	for node in frozen.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		var mesh := part.mesh as ArrayMesh
+		if mesh == null:
+			continue
+		var transform := mount.global_transform.affine_inverse() * part.global_transform
+		for surface in range(mesh.get_surface_count()):
+			var arrays := mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for vertex in vertices:
+				bottom = minf(bottom, (transform * vertex).y)
+	frozen.free()
+	return bottom
+
+func ground_locomotion(player: AnimationPlayer, target: Skeleton3D, model: Node3D, mount: Node3D, hips: int, mode: String, clip: Animation, target_path: NodePath) -> Dictionary:
+	var offsets: Array[Vector3] = []
+	var before := 0.0
+	var max_offset := 0.0
+	var rest_position := target.get_bone_rest(hips).origin
+	for step in range(GROUND_SAMPLES):
+		reset_pose(target)
+		player.play(StringName(mode))
+		player.seek(clip.length * float(step) / float(GROUND_SAMPLES), true)
+		target.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom) or absf(bottom) > GROUND_LIMIT:
+			fail("Grounding exceeds safe correction budget: " + mode + " " + str(bottom))
+			return {}
+		before = maxf(before, absf(bottom))
+		max_offset = maxf(max_offset, absf(bottom))
+		# Translate only the pelvis, along world up. Preserve all joint
+		# rotations, other local translations, and the original limb scale.
+		var parent := target.get_bone_parent(hips)
+		var parent_basis := target.global_transform.basis
+		if parent >= 0:
+			parent_basis *= target.get_bone_global_pose(parent).basis
+		var local_delta := parent_basis.inverse() * Vector3(0.0, -bottom, 0.0)
+		offsets.append(rest_position + local_delta)
+	# Add the translation only after sampling the uncorrected source.
+	var track := clip.add_track(Animation.TYPE_POSITION_3D)
+	clip.track_set_path(track, NodePath(str(target_path) + ":" + String(target.get_bone_name(hips))))
+	for step in range(GROUND_SAMPLES + 1):
+		clip.position_track_insert_key(track, clip.length * float(step) / float(GROUND_SAMPLES), offsets[step % GROUND_SAMPLES])
+	# Force the player to rebuild animation track caches, then verify the
+	# interpolated result at twice the bake sampling rate.
+	player.stop()
+	player.clear_caches()
+	var after := 0.0
+	for step in range(GROUND_SAMPLES * 2):
+		reset_pose(target)
+		player.play(StringName(mode))
+		player.seek(clip.length * float(step) / float(GROUND_SAMPLES * 2), true)
+		target.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom):
+			fail("Nonfinite grounded mesh: " + mode)
+			return {}
+		after = maxf(after, absf(bottom))
+		for bone in range(target.get_bone_count()):
+			if bone != hips and target.get_bone_pose_position(bone).distance_to(target.get_bone_rest(bone).origin) > 0.0001:
+				fail("Grounding changed a non-pelvis joint translation")
+	if after > GROUND_TOLERANCE:
+		fail("Grounded clip exceeds 3.5cm mesh floor tolerance: " + mode + " " + str(after))
+	print("SWAT_GROUND ", JSON.stringify({"mode": mode, "before_max_m": before, "after_max_m": after, "max_correction_m": max_offset}))
+	return {"mode": mode, "before_max_m": before, "after_max_m": after}
+
 func _run() -> void:
 	var mount := Node3D.new()
 	root.add_child(mount)
@@ -242,13 +320,23 @@ func _run() -> void:
 		if mode != "idle" and (span_max - span_min).length() < 0.025:
 			fail("Locomotion clip did not move the left foot: " + String(mode))
 		report.append({"mode": mode, "duration": clip.length, "rotation_tracks": clip.get_track_count(), "feet_min": str(feet_min), "feet_max": str(feet_max), "left_foot_range": str(span_max - span_min)})
+	var grounding: Array[Dictionary] = []
+	for mode in CLIPS:
+		if mode == "idle" or not player.has_animation(StringName(mode)):
+			continue
+		var clip := player.get_animation(StringName(mode))
+		var result := ground_locomotion(player, target, model, mount, int(target_roles["hips"]), String(mode), clip, target_path)
+		if not result.is_empty():
+			grounding.append(result)
+	if grounding.size() != 4:
+		fail("Expected four grounded directional clips")
 	var path := "res://retargeted_swat_library.res"
 	if ResourceSaver.save(library, path) != OK:
 		fail("Could not save offline animation library")
 	var reloaded := load(path) as AnimationLibrary
 	if reloaded == null or reloaded.get_animation_list().size() != CLIPS.size():
 		fail("Retarget library roundtrip failed")
-	print("SWAT_RETARGET ", JSON.stringify({"reference_height": fit.size.y, "reference_ground": fit.position.y, "normalization_scale": factor, "matched_bones": pairs.size(), "clips": report, "status": "rotation-only pilot; not production"}))
+	print("SWAT_RETARGET ", JSON.stringify({"reference_height": fit.size.y, "reference_ground": fit.position.y, "normalization_scale": factor, "matched_bones": pairs.size(), "clips": report, "grounding": grounding, "status": "grounded preview pilot; horizontal foot lock and device acceptance pending"}))
 	print("SWAT_RETARGET_RESULT failures=", errors.size())
 	mount.free()
 	quit(0 if errors.is_empty() else 1)
