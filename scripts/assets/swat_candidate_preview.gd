@@ -8,6 +8,8 @@ const MODEL := "res://assets/characters/swat_preview/mobile-balanced.glb"
 const LIBRARY := "res://assets/characters/swat_preview/retargeted_swat_library.res"
 const ACCAD_LIBRARY := "res://assets/characters/swat_preview/accad_target_pilot.res"
 const ACCAD_MODES := ["accad_walk", "accad_walk_b"]
+const ACCAD_LOOP_LIBRARY := "res://assets/characters/swat_preview/accad_target_pilot_loops.res"
+const ACCAD_LOOP_MODES := ["accad_loop_walk", "accad_loop_walk_b"]
 const ACCAD_CREDIT := "ACCAD / The Ohio State University Open Motion Project, CC BY 3.0. Recorded Male1 walking cycles, retargeted by Shadow Entry. https://accad.osu.edu/research/motion-lab/mocap-system-and-data | https://creativecommons.org/licenses/by/3.0/"
 const HEIGHT := 1.80
 const MODES := ["idle", "walk", "walk_b", "strafe_l", "strafe_r"]
@@ -248,6 +250,30 @@ static func attach(parent: Node3D) -> Node3D:
 			player.remove_animation_library(&"")
 			player.add_animation_library(&"", combined)
 			mount.set_meta("accad_comparison_ready", true)
+	# Closed loops are optional diagnostics. Validate actual rig bindings and
+	# retain the recorded one-shot comparisons even if a loop is rejected.
+	var ready_loops: Array[String] = []
+	if bool(mount.get_meta("accad_comparison_ready", false)) and ResourceLoader.exists(ACCAD_LOOP_LIBRARY, "AnimationLibrary"):
+		var loops := load(ACCAD_LOOP_LIBRARY) as AnimationLibrary
+		if loops != null:
+			var local_library := player.get_animation_library(&"")
+			for mode in ["walk", "walk_b"]:
+				if not loops.has_animation(StringName(mode)):
+					continue
+				var clip := loops.get_animation(StringName(mode))
+				var trial: Dictionary = clip.get_meta("accad_loop_trial", {})
+				var contact: Dictionary = clip.get_meta("accad_contact", {})
+				var ground: Dictionary = clip.get_meta("accad_grounding", {})
+				var valid_loop := clip.loop_mode == Animation.LOOP_LINEAR and bool(trial.get("accepted", false)) and contact.has("left") and contact.has("right") and float(ground.get("after_max_m", INF)) <= 0.035
+				for track in range(clip.get_track_count()):
+					var path := String(clip.track_get_path(track))
+					if not path.begins_with(expected_path) or rig.find_bone(path.trim_prefix(expected_path)) < 0:
+						valid_loop = false
+				if valid_loop:
+					var name := "accad_loop_" + String(mode)
+					local_library.add_animation(StringName(name), clip)
+					ready_loops.append(name)
+	mount.set_meta("accad_loop_modes", ready_loops)
 	mount.set_meta("preview_player", player)
 	mount.set_meta("preview_rig", rig)
 	mount.set_meta("reference_bounds", fit)
@@ -280,7 +306,7 @@ static func play(mount: Node3D, mode: String) -> void:
 		return
 	sample(mount, mode, 0.0)
 	player.speed_scale = 1.0
-	if mode in ACCAD_MODES:
+	if mode in ACCAD_MODES or mode in ACCAD_LOOP_MODES:
 		mount.set_meta("accad_travel_mode", mode)
 
 
@@ -290,7 +316,7 @@ static func transition(mount: Node3D, mode: String) -> bool:
 	var player := player_of(mount)
 	if player == null or not player.has_animation(StringName(mode)) or not player.is_playing() or player.speed_scale <= 0.0:
 		return false
-	if mode in ACCAD_MODES or String(player.current_animation) in ACCAD_MODES or not String(mount.get_meta("accad_travel_mode", "")).is_empty():
+	if mode in ACCAD_MODES or mode in ACCAD_LOOP_MODES or String(player.current_animation) in ACCAD_MODES or String(player.current_animation) in ACCAD_LOOP_MODES or not String(mount.get_meta("accad_travel_mode", "")).is_empty():
 		return false
 	if player.current_animation != mode:
 		player.play(StringName(mode), 0.16)
@@ -304,7 +330,7 @@ static func travel_velocity(mount: Node3D, mode: String) -> Vector3:
 	if player == null or mode == "idle" or not player.has_animation(StringName(mode)):
 		return Vector3.ZERO
 	var clip := player.get_animation(StringName(mode))
-	if mode in ACCAD_MODES:
+	if mode in ACCAD_MODES or mode in ACCAD_LOOP_MODES:
 		var distance: Vector3 = clip.get_meta("accad_travel", Vector3.ZERO)
 		var speed := distance / maxf(clip.length, 0.001)
 		return speed if speed.is_finite() and speed.length() >= 0.05 and speed.length() <= 2.5 else Vector3.ZERO
@@ -327,8 +353,8 @@ static func advance_travel(mount: Node3D, delta: float) -> bool:
 	if player == null or player.speed_scale <= 0.0:
 		return false
 	var pilot := String(mount.get_meta("accad_travel_mode", ""))
-	if pilot in ACCAD_MODES:
-		var duration := player.get_animation(StringName(pilot)).length
+	if pilot in ACCAD_MODES or pilot in ACCAD_LOOP_MODES:
+		var duration := player.get_animation(StringName(pilot)).length * (3.0 if pilot in ACCAD_LOOP_MODES else 1.0)
 		var elapsed := float(mount.get_meta("accad_elapsed", 0.0))
 		var advance := minf(maxf(delta, 0.0) * player.speed_scale, maxf(duration - elapsed, 0.0))
 		var displacement := travel_velocity(mount, pilot) * advance
