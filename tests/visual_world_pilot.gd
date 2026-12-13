@@ -245,6 +245,26 @@ func _run() -> void:
 	for vertex in body_vertices:
 		body_max = maxf(body_max, vertex.y)
 	_check(is_equal_approx(body_max, band_min), "G1.1 body and cap meet without overlap")
+	# G1.2: both renderers share one perimeter strip specification.
+	var primary_rim := joined.get_node_or_null("CutawayRim") as MeshInstance3D
+	_check(is_instance_valid(primary_rim), "G1.2 primary wall has a perimeter rim")
+	if is_instance_valid(primary_rim):
+		_check(primary_rim.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and primary_rim.mesh.get_surface_count() == 1, "G1.2 rim is batched and non-casting")
+		var rim_arrays: Array = (primary_rim.mesh as ArrayMesh).surface_get_arrays(0)
+		var rim_vertices: PackedVector3Array = rim_arrays[Mesh.ARRAY_VERTEX]
+		var rim_colors: PackedColorArray = rim_arrays[Mesh.ARRAY_COLOR]
+		var exposed_edges := 0
+		var wall_rectangles: Array[Rect2] = []
+		for spec in Layout.wall_specs():
+			wall_rectangles.append(spec["bounds"])
+		for quad in Pilot.wall_quads(wall_rectangles, Scale.WALL_CUTAWAY_METERS):
+			if quad["normal"] != Vector3.UP:
+				exposed_edges += 1
+		_check(rim_vertices.size() == exposed_edges * 6 and rim_colors.size() == rim_vertices.size(), "G1.2 only exposed edges receive rim strips")
+		for index in range(0, rim_vertices.size(), 6):
+			_check(is_equal_approx(rim_vertices[index].y, Scale.WALL_CUTAWAY_METERS + section.RIM_OFFSET), "G1.2 rim stays on the cap plane")
+			_check(is_equal_approx(rim_vertices[index + 1].distance_to(rim_vertices[index + 2]), section.RIM_WIDTH), "G1.2 rim uses uniform physical width")
+		_check(rim_colors[0].is_equal_approx(section.RIM) and rim_colors[2].is_equal_approx(section.RIM_INNER), "G1.2 rim uses common edge gradient")
 	_check(is_equal_approx(Pilot.WALL_HEIGHT, TacticalFloor.WALL_RENDER_HEIGHT / Scale.UNITS_PER_METER) and is_equal_approx(joined.get_aabb().end.y, Scale.WALL_CUTAWAY_METERS), "Classic and playable 3D use identical architectural section height")
 	var sun := preview.pilot.get_node("SceneSun") as DirectionalLight3D
 	_check(sun.shadow_opacity < 0.7 and sun.light_energy < 0.6, "softened sunlight and shadows")
