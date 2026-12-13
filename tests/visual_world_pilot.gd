@@ -328,6 +328,16 @@ func _run() -> void:
 	for id in preview.openings:
 		var opening: Node3D = preview.openings[id]
 		_check(opening.has_node("LeafPivot") or opening.has_node("SlidingPane"), "detailed animated opening")
+		_check(opening.find_children("JambCap*", "MeshInstance3D", true, false).size() == 2, "G1.3 consistent jamb caps")
+		_check(opening.find_children("JambReveal*", "MeshInstance3D", true, false).size() == 2, "G1.3 recessed jamb finish")
+		if opening.has_node("LeafPivot"):
+			var leaf_pivot: Node3D = opening.get_node("LeafPivot")
+			_check(leaf_pivot.has_node("DoorLeaf") and leaf_pivot.find_children("HandleGrip*", "MeshInstance3D", true, false).size() == 2, "G1.3 hardware follows door pivot on both faces")
+		else:
+			var window_pane: MeshInstance3D = opening.get_node("SlidingPane")
+			_check(opening.has_node("SillCap") and window_pane.has_node("SashTop"), "G1.3 window sill and moving sash")
+			_check(window_pane.find_children("SashStile*", "MeshInstance3D", true, false).size() == 2, "G1.3 both sash edges follow pane")
+
 	var floor_node: TacticalFloor = game.floor_registry.floors[game.viewed_floor]
 	for spec in floor_node.furniture_specs():
 		var mount := preview.pilot.get_node_or_null(NodePath(String(spec["id"]))) as Node3D
