@@ -1,0 +1,92 @@
+name: V2 bedroom asset family
+on:
+  pull_request:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/bedroom/**'
+      - 'dev/production/tests/test_bedroom_sources.py'
+      - '.github/workflows/v2-bedroom-family.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v2-bedroom-family-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Source integrity regressions
+        run: python -m unittest discover -s dev/production/tests -p test_bedroom_sources.py -v
+      - name: Reuse verified tool archives
+        uses: actions/cache@v4
+        with:
+          path: .work/tools
+          key: se-v2-blender-4.5.3-godot-4.8-stable-v1
+          lookup-only: false
+      - name: Verify Blender and glTF validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work/tools .work/bedroom-sources
+          (cd dev/production && bash tools/download-blender.sh "$GITHUB_WORKSPACE/.work/tools/blender.tar.xz")
+          tar -xf .work/tools/blender.tar.xz -C .work
+          npm install --prefix .work/validator --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
+      - name: Acquire cohesive licensed candidate furniture and fabric maps
+        shell: bash
+        run: |
+          set -euo pipefail
+          for asset in rough_linen cotton_jersey wood_floor plaster_grey_04; do
+            python dev/production/tools/polyhaven_intake.py "$asset" material ".work/bedroom-sources/$asset"
+          done
+          for asset in painted_wooden_nightstand painted_wooden_cabinet; do
+            python dev/production/tools/polyhaven_intake.py "$asset" model ".work/bedroom-sources/$asset"
+          done
+      - name: Author double bed, normalize sourced models and render complete candidate set
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/bedroom/author_room_family.py -- "$PWD/.work/bedroom-sources" "$PWD/.work/bedroom-review" 2>&1 | tee .work/bedroom-render.log
+          grep -F "BEDROOM_REVIEW" .work/bedroom-render.log
+          for model in double_bed painted_wooden_nightstand painted_wooden_cabinet; do
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/bedroom-review/$model.glb" ".work/bedroom-review/$model-validation.json"
+          done
+          python - <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          sys.path.insert(0,"dev/production")
+          from asset_pipeline import glb_document
+          folder=Path(".work/bedroom-review")
+          report=json.loads((folder/"room_report.json").read_text())
+          assert report["status"]=="candidate" and report["approval"] is False
+          assert len(report["assets"])==3
+          for item in report["assets"]:
+              p=folder/(item["id"]+".glb")
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==item["sha256"]
+              doc=glb_document(p)
+              assert doc.get("images") and item["triangles"]<=100000 and item["uniform_scale"]==1
+              assert json.loads((folder/(item["id"]+"-validation.json")).read_text())["issues"]["numErrors"]==0
+          for name,digest in report["review_images"].items():
+              body=(folder/(name+".png")).read_bytes()
+              assert body[:8]==b"\x89PNG\r\n\x1a\n" and hashlib.sha256(body).hexdigest()==digest
+          print("V2_BEDROOM_VALIDATION PASS")
+          PY
+      - name: Report room candidate evidence
+        if: always()
+        shell: bash
+        run: |
+          echo 'Powered by Poly Haven. Candidate room only, not approved production content.' >> "$GITHUB_STEP_SUMMARY"
+          if [ -f .work/bedroom-render.log ]; then
+            grep -E '^BEDROOM_(ASSET|REVIEW)' .work/bedroom-render.log >> "$GITHUB_STEP_SUMMARY" || true
+          fi
