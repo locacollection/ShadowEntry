@@ -58,8 +58,9 @@ static func _add_mesh(root: Node3D, name: String, volumes: Array[Dictionary], ma
 		if polys.is_empty():
 			continue
 		_band(st,Union.slabs(polys),bottom,top)
+	st.generate_tangents()
 	var mesh := st.commit()
-	if mesh.get_surface_count()==0:
+	if mesh == null or mesh.get_surface_count()==0:
 		return
 	var instance := MeshInstance3D.new()
 	instance.name = name
