@@ -2,30 +2,31 @@
 set -euo pipefail
 output="${1:?output path required}"
 archive=blender-4.5.3-linux-x64.tar.xz
-# Fetch the publisher manifest from official Blender domains only.
-manifest="$output.publisher.sha256"
-rm -f "$manifest"
-for publisher in https://download.blender.org/release/Blender4.5 https://mirror.blender.org/release/Blender4.5; do
-  if curl --fail --location --retry 1 --connect-timeout 15 --max-time 45 -o "$manifest.part" "$publisher/blender-4.5.3.sha256"; then
-    mv "$manifest.part" "$manifest"
-    break
-  fi
-done
-test -s "$manifest"
-# Reuse a cached archive only after checking the official publisher manifest.
-if [ -s "$output" ] && python3 tools/verify_release_checksum.py "$output" "$manifest" "$archive" sha256 > "$output.checksum" && xz -t "$output"; then
-  echo "Reusing verified Blender archive"
+# Pinned from the publisher-verified download in V2 Phase 0, PR #194,
+# successful workflow run 49127600313 (2026-12-13).
+expected=975c58fcb244273838534bba771e64ad87739216b0f9b39a888531a49a72d845
+verify_archive() {
+  local file="$1"
+  [ -s "$file" ] &&
+    printf '%s  %s\n' "$expected" "$file" | sha256sum --check --status &&
+    xz -t "$file"
+}
+mkdir -p "$(dirname "$output")"
+# A pinned, integrity-checked cache needs no live checksum server.
+if verify_archive "$output"; then
+  printf '%s  %s\n' "$expected" "$output" > "$output.checksum"
+  echo "Reusing verified Blender archive (pinned SHA-256)"
   exit 0
 fi
-for base in https://mirror.blender.org/release/Blender4.5 https://download.blender.org/release/Blender4.5 https://mirrors.zju.edu.cn/blender/release/Blender4.5; do
+for base in https://download.blender.org/release/Blender4.5 https://mirror.blender.org/release/Blender4.5 https://mirrors.zju.edu.cn/blender/release/Blender4.5; do
   echo "Trying Blender distribution: $base"
   rm -f "$output.part"
-  if curl --fail --location --retry 2 --connect-timeout 20 --max-time 300 -o "$output.part" "$base/$archive" && python3 tools/verify_release_checksum.py "$output.part" "$manifest" "$archive" sha256 > "$output.checksum" && xz -t "$output.part"; then
+  if curl --fail --location --retry 2 --connect-timeout 20 --max-time 300 -o "$output.part" "$base/$archive" && verify_archive "$output.part"; then
     mv "$output.part" "$output"
-    sha256sum "$output"
+    sha256sum "$output" | tee "$output.checksum"
     exit 0
   fi
 done
 rm -f "$output.part"
-echo "::error::All Blender distribution endpoints failed"
+echo "::error::No Blender archive matches the pinned publisher SHA-256"
 exit 1
