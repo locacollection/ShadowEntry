@@ -136,6 +136,15 @@ jobs:
             ci-logs/blender-runtime/runtime-pack.json
             ${{ runner.temp }}/bedroom-assets-sha256.json
           key: ${{ steps.bedroom_assets.outputs.cache-primary-key }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build licensed SWAT library preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/build_swat_preview.sh | tee ci-logs/swat-preview-build.txt
+          grep -F SWAT_LIBRARY_ASSETS_READY ci-logs/swat-preview-build.txt
       - name: Import project and smoke-test startup
         shell: bash
         run: |
@@ -149,6 +158,13 @@ jobs:
             echo "::error::Godot reported errors"
             exit 1
           fi
+      - name: Validate actual SWAT Asset Library preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path "$GITHUB_WORKSPACE" --script res://tests/swat_library_preview.gd 2>&1 | tee ci-logs/swat-library-test.txt
+          grep -F 'SWAT_LIBRARY_TEST failures=0' ci-logs/swat-library-test.txt
+          if grep -nE 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:' ci-logs/swat-library-test.txt; then exit 1; fi
       - name: OTA manifest regression tests
         shell: bash
         run: |
