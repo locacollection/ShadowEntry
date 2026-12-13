@@ -32,7 +32,7 @@ func _run() -> void:
 		check(sight != null and sight.collision_layer == Collision.VISION_LAYER, "Vision-only geometry does not block movement")
 		await physics_frame
 		await physics_frame
-		var space := root.world_3d.direct_space_state
+		var space := root.find_world_3d().direct_space_state
 		var q := PhysicsRayQueryParameters3D.create(Vector3(3, 1, 2.7), Vector3(5, 1, 2.7), Collision.MOVEMENT_LAYER)
 		check(space.intersect_ray(q).is_empty(), "Door aperture clear at walking height")
 		q = PhysicsRayQueryParameters3D.create(Vector3(3, 1, 1.5), Vector3(5, 1, 1.5), Collision.MOVEMENT_LAYER)
