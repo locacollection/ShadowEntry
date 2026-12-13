@@ -341,7 +341,7 @@ func measure_loop_contact(clip: Animation, rig: Skeleton3D, mapping: Dictionary,
 # Retain the original clip if a bounded rotation-only trial does not improve
 # the same low-toe contact samples. Target offsets are calculated in metres
 # from recorded travel, never from a fixed SWAT step length.
-func trial_contact_correction(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D, before: Dictionary) -> Dictionary:
+func trial_contact_correction(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D, before: Dictionary, shift_limit: float = 0.06) -> Dictionary:
 	var result := {"accepted": false, "mode": before.get("mode", ""), "reason": "", "max_shift_m": 0.0}
 	var feet: Array[int] = [int(mapping["leftfoot"]), int(mapping["rightfoot"])]
 	var toes: Array[int] = [int(mapping["lefttoebase"]), int(mapping["righttoebase"])]
@@ -402,7 +402,7 @@ func trial_contact_correction(clip: Animation, rig: Skeleton3D, mapping: Diction
 		rig.force_update_all_bone_transforms()
 		for side in range(2):
 			var foot := feet[side]
-			var offset := support_offset(samples, weights, i, side, Vector2(velocity.x, velocity.z), dt).limit_length(0.06)
+			var offset := support_offset(samples, weights, i, side, Vector2(velocity.x, velocity.z), dt).limit_length(shift_limit)
 			if offset.length() < 0.0001:
 				continue
 			var old := rig.global_transform * rig.get_bone_global_pose(foot).origin
@@ -413,7 +413,7 @@ func trial_contact_correction(clip: Animation, rig: Skeleton3D, mapping: Diction
 				rotations.append(rig.get_bone_pose_rotation(bone))
 			var solved := Feet.correct_chain(rig, foot, goal)
 			var actual := rig.global_transform * rig.get_bone_global_pose(foot).origin
-			if not solved or not actual.is_finite() or actual.distance_to(goal) > 0.012 or absf(actual.y - old.y) > 0.006 or actual.distance_to(old) > 0.065:
+			if not solved or not actual.is_finite() or actual.distance_to(goal) > 0.012 or absf(actual.y - old.y) > 0.006 or actual.distance_to(old) > shift_limit + 0.005:
 				for k in range(chain.size()):
 					rig.set_bone_pose_rotation(chain[k], rotations[k])
 				rig.force_update_all_bone_transforms()
@@ -783,14 +783,14 @@ func trial_body_motion(clip: Animation, data: Dictionary, rig: Skeleton3D, mappi
 
 # Align measured travel to the target rest foot heading only if the same
 # contact mask demonstrates no substantial regression. No forced yaw.
-func trial_straight_heading(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, before: Dictionary) -> Dictionary:
+func trial_straight_heading(clip: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D, before: Dictionary) -> Dictionary:
 	var travel: Vector3 = clip.get_meta("accad_travel", Vector3.ZERO)
 	var forward := Vector3.ZERO
 	for side in ["left", "right"]:
 		forward += rig.global_transform.basis * (rig.get_bone_global_rest(int(mapping[side + "toebase"])).origin - rig.get_bone_global_rest(int(mapping[side + "foot"])).origin)
 	forward.y = 0.0
 	forward = forward.normalized()
-	var result := {"accepted": false, "reason": "", "before_lateral_m": 0.0, "after_lateral_m": 0.0}
+	var result := {"accepted": false, "reason": "", "before_lateral_m": 0.0, "after_lateral_m": 0.0, "additional_support": {}, "contact_recalibrated": false}
 	if forward.length_squared() < 0.9 or travel.length() < 0.05:
 		result["reason"] = "invalid heading"
 		return result
@@ -801,15 +801,46 @@ func trial_straight_heading(clip: Animation, rig: Skeleton3D, mapping: Dictionar
 	if projected.length() < 0.05 or lateral < 0.001 or projected.length() < travel.length() * 0.85:
 		result["reason"] = "heading correction outside useful range"
 		return result
+	# Preserve every original rotation key before changing travel. A second
+	# small IK pass may compensate for the changed horizontal velocity.
+	var saved := {}
+	for track in range(clip.get_track_count()):
+		if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+			continue
+		var values: Array[Quaternion] = []
+		for k in range(clip.track_get_key_count(track)):
+			values.append(clip.track_get_key_value(track, k))
+		saved[track] = values
 	clip.set_meta("accad_travel", projected)
 	var after := measure_loop_contact(clip, rig, mapping, player, fixed_contact_mask(before))
+	if not after.is_empty() and not contact_guard(before, after):
+		var recalibrated := trial_contact_correction(clip, rig, mapping, player, model, mount, after, 0.03)
+		result["additional_support"] = recalibrated
+		result["contact_recalibrated"] = bool(recalibrated.get("accepted", false))
+		after = measure_loop_contact(clip, rig, mapping, player, fixed_contact_mask(before))
 	if contact_guard(before, after):
 		result["accepted"] = true
 		result["after_lateral_m"] = 0.0
 		result["reason"] = "straight travel accepted with contact preserved"
+		if bool(result["contact_recalibrated"]):
+			var support: Dictionary = result["additional_support"]
+			result["trial_floor_error_m"] = support["trial_floor_error_m"]
 	else:
+		player.stop()
+		for track in saved:
+			var keys: Array = saved[track]
+			for k in range(keys.size()):
+				clip.track_set_key_value(int(track), k, keys[k])
+		player.clear_caches()
 		clip.set_meta("accad_travel", travel)
-		result["reason"] = "straight heading would worsen contact; recorded travel retained"
+		result["reason"] = "heading and contact recalibration rejected; previous motion restored"
+		result["contact_recalibrated"] = false
+		# Refine residual sliding at the original heading instead, using the
+		# identical contact mask and smaller additional displacement limit.
+		var refinement := trial_contact_correction(clip, rig, mapping, player, model, mount, before, 0.03)
+		result["residual_support"] = refinement
+		if bool(refinement.get("accepted", false)):
+			result["trial_floor_error_m"] = refinement["trial_floor_error_m"]
 	return result
 
 func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
@@ -906,11 +937,15 @@ func try_loop(source: Animation, data: Dictionary, profile: Dictionary, rig: Ske
 			ground["after_max_m"] = body_trial["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
 		if not contact.is_empty():
-			var heading := trial_straight_heading(candidate, rig, mapping, player, contact)
+			var heading := trial_straight_heading(candidate, rig, mapping, player, model, mount, contact)
 			candidate.set_meta("accad_heading_trial", heading)
 			print("ACCAD_HEADING_TRIAL ", JSON.stringify(heading))
-			if bool(heading.get("accepted", false)):
+			if bool(heading.get("accepted", false)) or bool(heading.get("residual_support", {}).get("accepted", false)):
 				contact = measure_loop_contact(candidate, rig, mapping, player, fixed_contact_mask(contact))
+				if heading.has("trial_floor_error_m"):
+					var ground: Dictionary = candidate.get_meta("accad_grounding", {})
+					ground["after_max_m"] = heading["trial_floor_error_m"]
+					candidate.set_meta("accad_grounding", ground)
 	player.stop()
 	library.remove_animation(&"pilot")
 	player.clear_caches()
