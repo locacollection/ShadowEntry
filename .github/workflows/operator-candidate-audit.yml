@@ -1,0 +1,22 @@
+name: Free operator candidate audit
+on:
+  pull_request:
+    paths:
+      - tools/audit_free_operator.py
+      - .github/workflows/operator-candidate-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate provenance and inspect original glTF
+        run: |
+          set -o pipefail
+          python3 tools/audit_free_operator.py | tee operator-audit.txt
+          cat operator-audit.txt >> "$GITHUB_STEP_SUMMARY"
