@@ -142,7 +142,7 @@ static func validate(data: Variant) -> Array[String]:
 			errors.append("Degenerate or out-of-bounds wall: " + wall["id"])
 			continue
 		var intervals: Array[Vector2] = []
-		var opening_ok := wall["openings"].size() <= 128
+		var opening_ok: bool = wall["openings"].size() <= 128
 		for entry in wall["openings"]:
 			if not entry is Dictionary:
 				opening_ok = false
