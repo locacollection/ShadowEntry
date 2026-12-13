@@ -524,7 +524,12 @@ func _draw_wall_caps() -> void:
 	var hatch: PackedVector2Array = wall_visual_cache["hatch"]
 	if hatch.size() >= 2:
 		wall_cap_layer.draw_multiline(hatch, WallSection.MARK, 0.6, false)
-	var outlines: PackedVector2Array = wall_visual_cache["outlines"]
-	if outlines.size() >= 2:
-		wall_cap_layer.draw_multiline(outlines, WallSection.RIM, 1.3, false)
+	# Use the same inward width and gradient as the shared 3D rim.
+	for edge in base["edges"]:
+		var a: Vector2 = edge[0]
+		var b: Vector2 = edge[1]
+		var inward: Vector2 = -Vector2(edge[2]).normalized() * WallSection.RIM_WIDTH * WorldScale.UNITS_PER_METER
+		var points := PackedVector2Array([a, b, b + inward, a + inward])
+		var colors := PackedColorArray([WallSection.RIM, WallSection.RIM, WallSection.RIM_INNER, WallSection.RIM_INNER])
+		wall_cap_layer.draw_polygon(points, colors)
 	wall_cap_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
