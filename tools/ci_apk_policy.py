@@ -15,9 +15,26 @@ NATIVE_SUFFIXES = {".so", ".aar", ".jar", ".gdextension", ".gdap", ".keystore",
                    ".jks", ".java", ".kt", ".gradle", ".kts", ".aab", ".apk",
                    ".dll", ".dylib"}
 
+# The isolated candidate audit never contributes to the Android export.
+CANDIDATE_AUDIT = ".github/workflows/operator-candidate-audit.yml"
+# Narrow migration exception: the reviewed public publishing/signing change
+# does not change the installed bootstrap. Bind it to the verified APK
+# baseline and the exact reviewed workflow blob, not arbitrary future edits.
+PUBLIC_BRIDGE_BASE = "f3dca82df2c12627ad69bd4cfa143b3ce36cf8db"
+PUBLIC_BRIDGE_WORKFLOW = "6af6929661b9d12eff0d1eeaf208d2358814474e"
+CI_WORKFLOW = ".github/workflows/godot-ci.yml"
+
 def requires_apk(paths):
-    return any(p in NATIVE_FILES or p.startswith(NATIVE_PREFIXES)
-               or PurePosixPath(p).suffix.lower() in NATIVE_SUFFIXES for p in paths)
+    return any(p != CANDIDATE_AUDIT and
+               (p in NATIVE_FILES or p.startswith(NATIVE_PREFIXES)
+                or PurePosixPath(p).suffix.lower() in NATIVE_SUFFIXES) for p in paths)
+
+def reviewed_public_bridge(paths, base, workflow_blob, repo):
+    if (repo != "locacollection/ShadowEntry" or base != PUBLIC_BRIDGE_BASE
+            or workflow_blob != PUBLIC_BRIDGE_WORKFLOW or CI_WORKFLOW not in paths):
+        return False
+    return not requires_apk([p for p in paths if p != CI_WORKFLOW])
+
 
 def cmd(*args):
     return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
@@ -72,6 +89,10 @@ def decide():
         paths = cmd("git", "diff", "--no-renames", "--name-only", "-z", base, head).split("\0")
         changes = [p for p in paths if p]
         if requires_apk(changes):
+            if CI_WORKFLOW in changes:
+                workflow_blob = cmd("git", "rev-parse", head + ":" + CI_WORKFLOW)
+                if reviewed_public_bridge(changes, base, workflow_blob, os.environ["GITHUB_REPOSITORY"]):
+                    return False, "Reviewed public release migration; installed APK bootstrap unchanged"
             return True, "APK-sensitive change since last successful APK " + base[:7]
         return False, "Resource-only changes since last successful APK " + base[:7]
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
@@ -86,6 +107,13 @@ def self_test():
                  "icon.svg", "plugins/bridge.gdextension"]:
         assert requires_apk([path]), path
     assert not requires_apk([])
+    assert not requires_apk([CANDIDATE_AUDIT])
+    bridge = [CI_WORKFLOW, CANDIDATE_AUDIT, "tools/ota_delta_benchmark.py"]
+    assert reviewed_public_bridge(bridge, PUBLIC_BRIDGE_BASE, PUBLIC_BRIDGE_WORKFLOW, "locacollection/ShadowEntry")
+    assert not reviewed_public_bridge(bridge + ["scripts/update/developer_updates.gd"], PUBLIC_BRIDGE_BASE, PUBLIC_BRIDGE_WORKFLOW, "locacollection/ShadowEntry")
+    assert not reviewed_public_bridge(bridge, PUBLIC_BRIDGE_BASE, "0" * 40, "locacollection/ShadowEntry")
+    assert not reviewed_public_bridge(bridge, "0" * 40, PUBLIC_BRIDGE_WORKFLOW, "locacollection/ShadowEntry")
+    assert not reviewed_public_bridge(bridge, PUBLIC_BRIDGE_BASE, PUBLIC_BRIDGE_WORKFLOW, "other/ShadowEntry")
     assert requires_apk(["scripts/main.gd", "scripts/update/developer_updates.gd"])
     sha = "a" * 40
     release = {"draft": False, "prerelease": True, "tag_name": f"dev-v1-307-42-1-{sha}",
