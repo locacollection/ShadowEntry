@@ -4,6 +4,7 @@ on:
     branches: [restart/v2]
     paths:
       - 'dev/production/characters/**'
+      - 'dev/production/animations/**'
       - 'dev/production/equipment/**'
       - 'editor/review/character_assembly.gd'
       - 'editor/review/assembled_character_render.gd'
@@ -285,3 +286,36 @@ jobs:
           test "$(grep -c '^V2_CHARACTER_FRAME ' .work/appearance-render.log)" -eq 2
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/appearance-render.log; then exit 1; fi
           grep -E '^V2_CHARACTER_(FRAME|ASSEMBLY)' .work/appearance-render.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Retarget licensed locomotion candidates on the dressed rig
+        shell: bash
+        run: |
+          set -euo pipefail
+          python dev/production/animations/motion_source.py .work/motion-source.zip .work/motion-review
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/motion-review" "$PWD/.work/appearance-navy" "$PWD/.work/retarget-review" 2>&1 | tee .work/retarget.log
+          test "$(grep -c '^V2_RETARGET_CLIP ' .work/retarget.log)" -eq 5
+          for id in idle walk_forward run_forward crouch_idle crouch_walk; do
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/retarget-review/$id.glb" ".work/retarget-review/$id-validation.json"
+          done
+          python - <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          sys.path.insert(0,"dev/production/animations")
+          from motion_source import inspect,read_glb
+          folder=Path(".work/retarget-review")
+          report=json.loads((folder/"retarget_report.json").read_text())
+          assert report["approval"] is False and report["foot_contact_approved"] is False
+          assert len(report["clips"])==5
+          for row in report["clips"]:
+              data=(folder/(row["id"]+".glb")).read_bytes()
+              assert hashlib.sha256(data).hexdigest()==row["sha256"]
+              doc,_=read_glb(data)
+              evidence=inspect(data)
+              assert len(evidence["clips"])==1 and evidence["clips"][0]["moving_nodes"]>=5
+              assert all(len(s["joints"])==53 for s in doc["skins"]) and doc["skins"]
+              assert abs(evidence["clips"][0]["duration_s"]-(row["frames"]-1)/30)<.08
+              assert not any(c["target"]["path"]=="scale" for a in doc["animations"] for c in a["channels"]), "Unexpected animated scale"
+              assert json.loads((folder/(row["id"]+"-validation.json")).read_text())["issues"]["numErrors"]==0
+          print("V2_RETARGET PASS candidates=5 approved=0")
+          PY
+          grep -E '^V2_RETARGET_CLIP ' .work/retarget.log >> "$GITHUB_STEP_SUMMARY"
