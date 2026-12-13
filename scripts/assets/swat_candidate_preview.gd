@@ -285,6 +285,7 @@ static func player_of(mount: Node3D) -> AnimationPlayer:
 	return mount.get_meta("preview_player", null) as AnimationPlayer
 
 static func sample(mount: Node3D, mode: String, fraction: float) -> void:
+	mount.set_meta("direction_sequence", [])
 	var player := player_of(mount)
 	if player == null or not player.has_animation(StringName(mode)):
 		return
@@ -341,10 +342,104 @@ static func travel_velocity(mount: Node3D, mode: String) -> Vector3:
 	return velocity
 
 static func reset_travel(mount: Node3D) -> void:
+	mount.set_meta("direction_sequence", [])
+	mount.set_meta("direction_index", 0)
+	mount.set_meta("direction_elapsed", 0.0)
 	mount.position = Vector3.ZERO
 	mount.set_meta("travel_distance", 0.0)
 	mount.set_meta("accad_travel_mode", "")
 	mount.set_meta("accad_elapsed", 0.0)
+
+# A finite diagnostic sequence. Existing licensed lateral clips are used
+# without pretending they are newly captured ACCAD lateral recordings.
+# Each leg starts and stops through a short idle blend. Sequence playback
+# has its own clock so one-shot and standalone loop comparisons are unchanged.
+const DIRECTION_BLEND := 0.20
+
+static func direction_sequence_active(mount: Node3D) -> bool:
+	var sequence: Array = mount.get_meta("direction_sequence", [])
+	return not sequence.is_empty()
+
+static func start_direction_sequence(mount: Node3D) -> bool:
+	var player := player_of(mount)
+	if player == null:
+		return false
+	var modes := ["accad_loop_walk", "strafe_l", "accad_loop_walk_b", "strafe_r"]
+	for mode in modes:
+		if not player.has_animation(StringName(mode)) or travel_velocity(mount, mode).is_zero_approx():
+			return false
+	reset_travel(mount)
+	play(mount, "idle")
+	mount.set_meta("direction_sequence", modes)
+	mount.set_meta("direction_index", 0)
+	mount.set_meta("direction_elapsed", 0.0)
+	mount.set_meta("direction_phase", "start")
+	return true
+
+# The smoothstep integral yields frame-rate-independent displacement.
+static func ramp_integral(t: float, duration: float) -> float:
+	var x := clampf(t / maxf(duration, 0.001), 0.0, 1.0)
+	return duration * (x * x * x - 0.5 * x * x * x * x)
+
+static func advance_direction_sequence(mount: Node3D, delta: float, translated: bool) -> bool:
+	var player := player_of(mount)
+	var sequence: Array = mount.get_meta("direction_sequence", [])
+	if player == null or sequence.is_empty() or not is_finite(delta) or delta <= 0.0:
+		return false
+	var index := int(mount.get_meta("direction_index", 0))
+	var phase := String(mount.get_meta("direction_phase", "start"))
+	var elapsed := float(mount.get_meta("direction_elapsed", 0.0))
+	var remaining := minf(delta, 30.0)
+	while remaining > 0.000001 and index < sequence.size():
+		var mode := String(sequence[index])
+		var clip := player.get_animation(StringName(mode))
+		var velocity := travel_velocity(mount, mode)
+		var duration := DIRECTION_BLEND if phase != "move" else clip.length
+		if phase == "start" and elapsed <= 0.000001:
+			player.play(StringName(mode), DIRECTION_BLEND)
+		elif phase == "stop" and elapsed <= 0.000001:
+			player.play(&"idle", DIRECTION_BLEND)
+		var step := minf(remaining, maxf(duration - elapsed, 0.0))
+		var distance_time := step
+		if phase == "start":
+			distance_time = ramp_integral(elapsed + step, duration) - ramp_integral(elapsed, duration)
+		elif phase == "stop":
+			distance_time = step - (ramp_integral(elapsed + step, duration) - ramp_integral(elapsed, duration))
+		elif phase == "settle":
+			distance_time = 0.0
+		if translated:
+			var displacement := velocity * distance_time
+			mount.position += displacement
+			mount.set_meta("travel_distance", float(mount.get_meta("travel_distance", 0.0)) + displacement.length())
+		elapsed += step
+		remaining -= step
+		if elapsed >= duration - 0.000001:
+			elapsed = 0.0
+			match phase:
+				"start": phase = "move"
+				"move": phase = "stop"
+				"stop": phase = "settle"
+				"settle":
+					index += 1
+					phase = "start"
+		else:
+			break
+	mount.set_meta("direction_index", index)
+	mount.set_meta("direction_phase", phase)
+	mount.set_meta("direction_elapsed", elapsed)
+	if index >= sequence.size():
+		mount.set_meta("direction_sequence", [])
+		player.play(&"idle", DIRECTION_BLEND)
+		return true
+	return false
+
+static func direction_sequence_label(mount: Node3D) -> String:
+	var sequence: Array = mount.get_meta("direction_sequence", [])
+	var index := int(mount.get_meta("direction_index", 0))
+	if sequence.is_empty() or index >= sequence.size():
+		return "Complete"
+	var names := {"accad_loop_walk": "Forward", "strafe_l": "Left strafe", "accad_loop_walk_b": "Backward", "strafe_r": "Right strafe"}
+	return "%s (%d/4) | %s" % [names.get(sequence[index], sequence[index]), index + 1, mount.get_meta("direction_phase", "start")]
 
 # Move across a fixed reference floor, then stop; never silently teleport.
 # Return true when the bounded demonstration has reached its endpoint.
