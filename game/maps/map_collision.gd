@@ -27,4 +27,22 @@ static func build(data: Dictionary) -> Node3D:
 		collider.shape = shape
 		body.add_child(collider)
 		root.add_child(body)
+	for joint in Geometry.junctions(data):
+		var mask := int(joint["channels"])
+		if mask == 0:
+			continue
+		var points := PackedVector3Array()
+		for p in joint["polygon"]:
+			points.append(Vector3(p.x,0,p.y))
+			points.append(Vector3(p.x,float(joint["height"]),p.y))
+		var shape := ConvexPolygonShape3D.new()
+		shape.points = points
+		var body := StaticBody3D.new()
+		body.name = joint["id"]
+		body.collision_layer = mask
+		body.collision_mask = 0
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		body.add_child(collider)
+		root.add_child(body)
 	return root
