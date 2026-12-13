@@ -1,6 +1,6 @@
 """Measure actual OTA delta savings against authenticated previous releases.
 
-Optionally stage verified smaller deltas for the private release workflow.
+Optionally stage verified smaller deltas for the verified release workflow.
 """
 import argparse
 import hashlib
@@ -103,8 +103,10 @@ def benchmark(repo, target_path, manifest_path, full_zip, output, count, delta_d
         delta_dir.mkdir(parents=True, exist_ok=True)
     report = dict(target_run=meta["run"], target_commit=meta["commit"],
                   target_sha256=sha(target), full_zip_bytes=full_size, comparisons=[], errors=[])
-    if not api(f"repos/{repo}").get("private"):
-        raise ValueError("refuse non-private repository")
+    if repo != "locacollection/ShadowEntry":
+        raise ValueError("refuse unexpected OTA repository")
+    if api(f"repos/{repo}").get("full_name") != repo:
+        raise ValueError("OTA repository identity mismatch")
     releases = api(f"repos/{repo}/releases?per_page=30")
     seen = set()
     for item in candidates(releases, meta["run"]):
