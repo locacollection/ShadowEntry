@@ -15,6 +15,13 @@ def parse_mapping(path):
             section="verts";continue
         if key=="delete_verts":
             section="delete";continue
+        # Legacy footwear may declare a weight sidecar inside the verts block.
+        # Retain the declaration without terminating the vertex mapping section.
+        if key.startswith("vertexboneweights"):
+            if len(p)!=2 or Path(p[1]).name!=p[1]:
+                raise ValueError("Invalid garment weight sidecar reference")
+            metadata["vertexboneweights_file"]=p[1]
+            continue
         if key in ("obj_file","material","basemesh","name","license"):
             metadata[key]=" ".join(p[1:]);continue
         if key in ("x_scale","y_scale","z_scale"):
@@ -38,7 +45,7 @@ def parse_mapping(path):
                 if not 0<=start<=end<20000: raise ValueError("Invalid body mask range")
                 deleted.update(range(start,end+1));i+=1
     if not mapping or not deleted or metadata.get("basemesh","hm08")!="hm08":
-        raise ValueError("Incomplete garment mapping or coverage")
+        raise ValueError(f"{path}: incomplete garment mapping or coverage; rows={len(mapping)}, mask={len(deleted)}, basemesh={metadata.get('basemesh')}")
     return metadata,mapping,deleted
 
 def transfer_weights(mapping,source_weights,vertex_count,max_loss=.10):
