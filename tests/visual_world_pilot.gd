@@ -229,6 +229,26 @@ func _run() -> void:
 	_check(is_equal_approx(Pilot.WALL_HEIGHT, TacticalFloor.WALL_RENDER_HEIGHT / Scale.UNITS_PER_METER) and is_equal_approx(joined.get_aabb().end.y, Scale.WALL_CUTAWAY_METERS), "Classic and playable 3D use identical architectural section height")
 	var sun := preview.pilot.get_node("SceneSun") as DirectionalLight3D
 	_check(sun.shadow_opacity < 0.7 and sun.light_energy < 0.6, "softened sunlight and shadows")
+	# F5.3: both visible operator renderers use their own actual geometry
+	# as native dynamic casters. Invisible helper and contact meshes do not.
+	var dynamic_api = preload("res://scripts/rendering/operator_dynamic_shadow.gd")
+	_check(sun.shadow_enabled and is_equal_approx(sun.shadow_opacity, dynamic_api.OPACITY) and is_equal_approx(sun.shadow_normal_bias, dynamic_api.NORMAL_BIAS), "F5.3 shared directional shadow settings")
+	_check(sun.directional_shadow_blend_splits and sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "F5.3 bounded two-split shadow budget")
+	for actor_id in preview.actors:
+		var art_mount: Node3D = preview.articulated_mounts[actor_id]
+		for mesh_node in art_mount.find_children("*", "MeshInstance3D", true, false):
+			var part := mesh_node as MeshInstance3D
+			if part.mesh != null:
+				_check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "F5.3 articulated geometry casts dynamic shadows")
+		if preview.rigs.has(actor_id):
+			var skin_mount: Node3D = preview.rigs[actor_id]
+			for mesh_node in skin_mount.find_children("*", "MeshInstance3D", true, false):
+				var part := mesh_node as MeshInstance3D
+				if part.mesh != null:
+					_check(part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "F5.3 skeletal and equipment geometry casts dynamic shadows")
+		for helper in preview.bodies[actor_id]:
+			_check(helper.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "F5.3 helper geometry cannot create ghost shadows")
+		_check(preview.actor_shadows[actor_id].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "F5.3 contact receiver cannot cast a duplicate shadow")
 	_check(preview.pilot.has_node("RoomLights"), "room lights restored")
 	# F5.2: room edge blends must be continuous and stay isolated to the
 	# actor's own rendering layer. No simulation lights or physics changes.
