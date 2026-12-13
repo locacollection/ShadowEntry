@@ -435,7 +435,7 @@ func _probe_select_pose(index: int, force_freeze: bool = false) -> void:
 	if index < 0 or index >= PROBE_POSES.size():
 		return
 	if String(selected.get("category","")) == "swat_candidate":
-		if not force_freeze and SwatPreview.transition(current, PROBE_POSES[index]):
+		if not force_freeze and float(current.get_meta("travel_distance", 0.0)) < 1.5999 and SwatPreview.transition(current, PROBE_POSES[index]):
 			probe_result.text = "Playing blended clip: " + PROBE_POSES[index]
 			return
 		SwatPreview.reset_travel(current)
@@ -524,7 +524,7 @@ func _process(delta: float) -> void:
 	if current.position != previous:
 		_update_camera()
 	if finished:
-		probe_result.text = "Travel finished (1.6 m). Tap REPLAY."
+		probe_result.text = "Travel finished (1.6 m). Settling to idle. Tap REPLAY."
 
 func _show_credits() -> void:
 	if selected.is_empty():
