@@ -10,6 +10,10 @@ on:
       - '.github/workflows/v2-production.yml'
       - 'project.godot'
       - 'scenes/**'
+      - 'app/**'
+      - 'game/**'
+      - 'content/**'
+      - 'tests/**'
 permissions:
   contents: read
 concurrency:
@@ -35,7 +39,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .work/tools
-          key: se-v2-blender-4.5.3-godot-4.7.2-cadd3204
+          key: se-v2-blender-4.5.3-godot-4.8-stable-v1
       - name: Verify toolchain
         shell: bash
         run: |
@@ -44,12 +48,17 @@ jobs:
           (cd dev/production && bash tools/download-blender.sh "$GITHUB_WORKSPACE/.work/tools/blender.tar.xz")
           tar -xf .work/tools/blender.tar.xz -C .work
           cd .work/tools
-          if ! echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c --status -; then
-            curl -fL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          release=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          filename=Godot_v4.8-stable_linux.x86_64.zip
+          verifier="$GITHUB_WORKSPACE/dev/production/tools/verify_release_checksum.py"
+          curl -fL --retry 3 --connect-timeout 20 --max-time 90 -o godot-checksums.txt "$release/SHA512-SUMS.txt"
+          if ! python3 "$verifier" godot.zip godot-checksums.txt "$filename" sha512; then
+            rm -f godot.zip
+            curl -fL --retry 3 --connect-timeout 20 --max-time 300 -o godot.zip "$release/$filename"
           fi
-          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c -
+          python3 "$verifier" godot.zip godot-checksums.txt "$filename" sha512
           unzip -oq godot.zip -d ../godot
-          chmod +x ../godot/Godot_v4.7.2-stable_linux.x86_64
+          chmod +x ../godot/Godot_v4.8-stable_linux.x86_64
           cd ../..
           npm install --prefix .work/validator --no-audit --no-fund gltf-validator@2.0.0-dev.3.10
       - name: Imported asset identity fixture
@@ -65,8 +74,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          godot="$PWD/.work/godot/Godot_v4.7.2-stable_linux.x86_64"
-          "$godot" --version
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          "$godot" --version | tee .work/fixture/godot-version.txt
+          grep -E '^4\.8\.stable(\.|$)' .work/fixture/godot-version.txt
           mkdir -p .work/godot-fixture
           cp .work/fixture/candidate/model.glb .work/godot-fixture/
           printf '[application]\nconfig/name="Asset import fixture"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > .work/godot-fixture/project.godot
@@ -74,6 +84,8 @@ jobs:
           test -s .work/godot-fixture/model.glb.import
           "$godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee .work/fixture/project-import.log
           "$godot" --headless --path "$GITHUB_WORKSPACE" --quit-after 30 2>&1 | tee .work/fixture/startup.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/map_contract_test.gd 2>&1 | tee .work/fixture/map-test.log
+          grep -F "V2_MAP_CONTRACT failures=0" .work/fixture/map-test.log
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/*.log; then exit 1; fi
       - name: Compact review evidence
         if: always()
