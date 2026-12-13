@@ -31,9 +31,11 @@ func _run() -> void:
 			var posed: AABB = metrics["bounds"]
 			check(absf(posed.position.y) <= 0.09, "Compact idle grounded mesh")
 		var player := Preview.player_of(mount)
-		check(player != null and player.get_animation_list().size() == 7, "Five original and two ACCAD clips available on actual preview")
+		var loop_modes: Array = mount.get_meta("accad_loop_modes", [])
+		check(player != null and player.get_animation_list().size() == 7 + loop_modes.size(), "Original and separate recorded comparison clips available")
 		check(bool(mount.get_meta("accad_comparison_ready", false)), "Recorded comparison library attached")
-		check(browser.probe_pose.item_count == 7, "Comparison options exposed in actual asset browser")
+		check(browser.probe_pose.item_count == 7 + loop_modes.size(), "Comparison options exposed in actual asset browser")
+		check(loop_modes.size() == 2, "Both verified closed experimental loops packaged")
 		var rig := mount.get_meta("preview_rig") as Skeleton3D
 		var model := player.get_parent() as Node3D
 		var hips := Preview.bone_role(rig, "hips")
@@ -139,6 +141,26 @@ func _run() -> void:
 			check(mount.position.distance_to(speed * 0.1) < 0.001, "Recorded clip translated by measured displacement")
 			check(Preview.advance_travel(mount, clip.length), "Recorded demonstration stops after one cycle")
 			check(mount.position.distance_to(speed * clip.length) < 0.001 and player.current_animation == "idle", "Recorded endpoint and idle transition")
+			Preview.reset_travel(mount)
+		for mode_value in loop_modes:
+			var mode := String(mode_value)
+			var clip := player.get_animation(StringName(mode))
+			var contact: Dictionary = clip.get_meta("accad_contact", {})
+			check(clip.loop_mode == Animation.LOOP_LINEAR, "Continuous comparison loops")
+			for side in ["left", "right"]:
+				var metrics: Dictionary = contact.get(side, {})
+				check(int(metrics.get("low_toe_steps", 0)) >= 2, "Contact samples recorded")
+				check(is_finite(float(metrics.get("horizontal_drift_rms_mps", INF))) and is_finite(float(metrics.get("seam_velocity_jump_mps", INF))), "Finite contact and seam diagnostics")
+			Preview.reset_travel(mount)
+			Preview.play(mount, mode)
+			var speed := Preview.travel_velocity(mount, mode)
+			check(speed.length() > 0.05 and speed.length() <= 2.5, "Measured loop velocity")
+			check(not Preview.advance_travel(mount, clip.length), "Does not stop after first cycle")
+			player.advance(clip.length + 0.05)
+			check(player.is_playing() and player.current_animation == mode, "Actual animation loops")
+			check(not Preview.advance_travel(mount, clip.length), "Does not stop after second cycle")
+			check(Preview.advance_travel(mount, clip.length + 0.01), "Stops at three-cycle boundary")
+			check(mount.position.distance_to(speed * clip.length * 3.0) < 0.002 and player.current_animation == "idle", "Three-cycle endpoint")
 			Preview.reset_travel(mount)
 		browser.travel_toggle.button_pressed = false
 		check(not browser.travel_floor.visible, "In-place mode hides reference grid")
