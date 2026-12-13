@@ -11,6 +11,7 @@ var skin_reports: Dictionary = {}
 var rig_skeletons: Dictionary = {}
 var pose_transitions: Dictionary = {}
 const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
+const IdlePosture = preload("res://scripts/rendering/skeletal_idle_posture.gd")
 const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
 const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
 const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_details.gd")
@@ -371,6 +372,7 @@ func _actor_proxy(id: StringName) -> Node3D:
 		rig_skeletons[id] = LicensedCharacter.skeleton(rig)
 		var skeleton: Skeleton3D = rig_skeletons[id]
 		if is_instance_valid(skeleton):
+			rig.set_meta("idle_posture_bones", IdlePosture.resolve(skeleton))
 			rig.set_meta("left_foot", LicensedCharacter.foot_bone(skeleton, "left"))
 			rig.set_meta("right_foot", LicensedCharacter.foot_bone(skeleton, "right"))
 			rig.set_meta("left_hand", SkeletalCompact.hand_bone(skeleton, "left"))
@@ -393,6 +395,7 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	if host.is_paused and not state.is_empty():
 		return
 	var previous_mode := str(state.get("mode", ""))
+	var previous_raw_spine: Variant = state.get("raw_spine_rotation", null)
 	var mode: String = Locomotion.select_mode(gait.mode, gait.travel_heading, gait.last_facing, previous_mode)
 	var fraction: float = Locomotion.sample_fraction(mode, gait.phase, gait.idle_phase)
 	if not is_instance_valid(skeleton):
@@ -429,7 +432,17 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction) and previous_pivot.is_equal_approx(pivot) and is_equal_approx(previous_compact, compact_amount):
 		pose_transitions[id] = state
 		return
+	# Restore the unmodified sample before evaluating the next clip, so
+	# untracked spine bones cannot accumulate correction or crossfade error.
+	var posture_bones: Vector2i = rig.get_meta("idle_posture_bones", Vector2i(-1, -1))
+	if posture_bones.x >= 0 and previous_raw_spine is Quaternion:
+		skeleton.set_bone_pose_rotation(posture_bones.x, previous_raw_spine)
 	LicensedCharacter.sample(rig, mode, fraction)
+	if posture_bones.x >= 0:
+		state["raw_spine_rotation"] = skeleton.get_bone_pose_rotation(posture_bones.x)
+		if mode == "idle":
+			# Correct the destination, then blend from the displayed pose.
+			IdlePosture.apply(skeleton, posture_bones)
 	state["time"] = elapsed
 	state["fraction"] = fraction
 	if elapsed < duration and state.has("from"):
