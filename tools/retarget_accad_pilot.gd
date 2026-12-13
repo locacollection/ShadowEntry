@@ -454,7 +454,164 @@ func trial_contact_correction(clip: Animation, rig: Skeleton3D, mapping: Diction
 	player.clear_caches()
 	return result
 
-func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
+# BVH matrices are row-major; Godot Basis takes column vectors.
+func captured_basis(rows: Array) -> Basis:
+	return Basis(Vector3(float(rows[0][0]), float(rows[1][0]), float(rows[2][0])),
+		Vector3(float(rows[0][1]), float(rows[1][1]), float(rows[2][1])),
+		Vector3(float(rows[0][2]), float(rows[1][2]), float(rows[2][2]))).orthonormalized()
+
+func projected_normal(up: Vector3, axis: Vector3) -> Vector3:
+	return (up - axis * up.dot(axis)).normalized()
+
+func set_global_rotation(rig: Skeleton3D, bone: int, desired: Basis) -> void:
+	var parent := rig.get_bone_parent(bone)
+	var local := desired
+	if parent >= 0:
+		local = rig.get_bone_global_pose(parent).basis.orthonormalized().inverse() * desired
+	rig.set_bone_pose_rotation(bone, local.orthonormalized().get_rotation_quaternion())
+	rig.force_update_all_bone_transforms()
+
+# Orientation trial uses captured foot rotations, not an invented universal
+# boot angle. Retain target rest-axis calibration and original segment lengths.
+func trial_foot_orientation(clip: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D, before: Dictionary) -> Dictionary:
+	var result := {"accepted": false, "reason": "", "max_ankle_twist_deg": 0.0, "max_toe_pitch_deg": 0.0, "mode": data["mode"]}
+	var frames: Array = data["global_rotation_matrices"]
+	var positions: Array = data["positions_leg_lengths"]
+	var joints: Array = data["joints"]
+	var indices := {}
+	for i in range(joints.size()):
+		indices[joints[i]["name"]] = i
+	var count := frames.size() - 1
+	if count < 3 or positions.size() != frames.size():
+		result["reason"] = "invalid source orientation samples"
+		return result
+	var x := point(positions[0], indices, "RightUpLeg") - point(positions[0], indices, "LeftUpLeg")
+	x.y = 0.0
+	x = x.normalized()
+	var alignment := anatomical_frame(rig, mapping) * Basis(x, Vector3.UP, x.cross(Vector3.UP).normalized()).inverse()
+	var tracks := {}
+	var saved := {}
+	var corrected := {}
+	var calibration := {}
+	for side in ["Left", "Right"]:
+		var foot: int = mapping[side.to_lower() + "foot"]
+		var toe: int = mapping[side.to_lower() + "toebase"]
+		var source_foot: int = indices[side + "Foot"]
+		var source_toe: int = indices[side + "ToeBase"]
+		var source_forward := vec(joints[source_toe]["offset"]).normalized()
+		var source_up := projected_normal(Vector3.UP, source_forward)
+		var target_forward := (rig.get_bone_global_rest(toe).origin - rig.get_bone_global_rest(foot).origin).normalized()
+		var target_up := projected_normal(anatomical_frame(rig, mapping).y, target_forward)
+		if minf(source_up.length_squared(), target_up.length_squared()) < 0.9:
+			result["reason"] = "degenerate foot axis calibration"
+			return result
+		calibration[foot] = {"source_foot": source_foot, "source_toe": source_toe, "source_forward": source_forward, "source_up": source_up, "target_local_up": rig.get_bone_global_rest(foot).basis.orthonormalized().inverse() * target_up}
+		for bone in [foot, toe]:
+			var suffix := ":" + String(rig.get_bone_name(bone))
+			for track in range(clip.get_track_count()):
+				if clip.track_get_type(track) == Animation.TYPE_ROTATION_3D and String(clip.track_get_path(track)).ends_with(suffix):
+					if clip.track_get_key_count(track) != count + 1:
+						result["reason"] = "orientation key count mismatch"
+						return result
+					tracks[bone] = track
+					saved[bone] = []
+					corrected[bone] = []
+					for k in range(count + 1):
+						saved[bone].append(clip.track_get_key_value(track, k))
+					break
+	if tracks.size() != 4:
+		result["reason"] = "missing ankle or toe rotation track"
+		return result
+	var error_before := 0.0
+	var error_after := 0.0
+	var max_twist := 0.0
+	var max_pitch := 0.0
+	var dt := clip.length / float(count)
+	for k in range(count):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(k * dt, true)
+		rig.force_update_all_bone_transforms()
+		for side in ["left", "right"]:
+			var foot: int = mapping[side + "foot"]
+			var toe: int = mapping[side + "toebase"]
+			var cal: Dictionary = calibration[foot]
+			var captured_foot := captured_basis(frames[k][int(cal["source_foot"])])
+			var captured_toe := captured_basis(frames[k][int(cal["source_toe"])])
+			var source_up: Vector3 = cal["source_up"]
+			var source_forward: Vector3 = cal["source_forward"]
+			var target_local_up: Vector3 = cal["target_local_up"]
+			var foot_basis := rig.get_bone_global_pose(foot).basis.orthonormalized()
+			var axis := (rig.get_bone_global_pose(toe).origin - rig.get_bone_global_pose(foot).origin).normalized()
+			var current_up := projected_normal(foot_basis * target_local_up, axis)
+			var desired_up := projected_normal(alignment * captured_foot * source_up, axis)
+			if minf(current_up.length_squared(), desired_up.length_squared()) < 0.9:
+				result["reason"] = "degenerate orientation sample"
+				return result
+			var angle := current_up.signed_angle_to(desired_up, axis)
+			var correction := clampf(angle, -deg_to_rad(12.0), deg_to_rad(12.0))
+			# Preserve the ankle-to-toe direction while changing axial twist.
+			set_global_rotation(rig, foot, Basis(axis, correction) * foot_basis)
+			error_before += angle * angle
+			error_after += (angle - correction) * (angle - correction)
+			max_twist = maxf(max_twist, absf(rad_to_deg(correction)))
+			# Toe flex is measured relative to the captured ankle, not world up.
+			var relative := captured_foot.inverse() * captured_toe
+			var flexed := relative * source_forward
+			var pitch := clampf(atan2(flexed.dot(source_up), flexed.dot(source_forward)), -deg_to_rad(10.0), deg_to_rad(10.0))
+			var sole_up := projected_normal(rig.get_bone_global_pose(foot).basis.orthonormalized() * target_local_up, axis)
+			var lateral := axis.cross(sole_up).normalized()
+			if lateral.length_squared() > 0.9:
+				set_global_rotation(rig, toe, Basis(lateral, pitch) * rig.get_bone_global_pose(toe).basis.orthonormalized())
+				max_pitch = maxf(max_pitch, absf(rad_to_deg(pitch)))
+		for bone in tracks:
+			corrected[bone].append(rig.get_bone_pose_rotation(int(bone)))
+	player.stop()
+	for bone in tracks:
+		for k in range(count + 1):
+			clip.track_set_key_value(int(tracks[bone]), k, corrected[bone][k % count])
+	player.clear_caches()
+	var fixed := {"left": before["left"]["contact_indices"], "right": before["right"]["contact_indices"]}
+	var after := measure_loop_contact(clip, rig, mapping, player, fixed)
+	var floor_error := 0.0
+	for k in range(count * 2 + 1):
+		reset_pose(rig)
+		player.play(&"pilot")
+		player.seek(clip.length * float(k) / float(count * 2), true)
+		rig.force_update_all_bone_transforms()
+		var bottom := posed_bottom(model, mount)
+		if not is_finite(bottom):
+			floor_error = INF
+			break
+		floor_error = maxf(floor_error, absf(bottom))
+	result["max_ankle_twist_deg"] = max_twist
+	result["max_toe_pitch_deg"] = max_pitch
+	result["orientation_before_rms_deg"] = rad_to_deg(sqrt(error_before / float(count * 2)))
+	result["orientation_trial_rms_deg"] = rad_to_deg(sqrt(error_after / float(count * 2)))
+	result["trial_floor_error_m"] = floor_error if is_finite(floor_error) else -1.0
+	var accepted := not after.is_empty() and floor_error <= 0.035 and error_after < error_before * 0.98
+	for side in ["left", "right"]:
+		if after.is_empty():
+			break
+		var old := float(before[side]["horizontal_drift_rms_mps"])
+		var measured := float(after[side]["horizontal_drift_rms_mps"])
+		result[side + "_before_mps"] = old
+		result[side + "_trial_mps"] = measured
+		if measured > old * 1.02 + 0.001 or float(after[side]["seam_velocity_jump_mps"]) > float(before[side]["seam_velocity_jump_mps"]) + 0.15:
+			accepted = false
+	player.stop()
+	if accepted:
+		result["accepted"] = true
+		result["reason"] = "captured orientation improved within contact and floor limits"
+	else:
+		for bone in tracks:
+			for k in range(count + 1):
+				clip.track_set_key_value(int(tracks[bone]), k, saved[bone][k])
+		result["reason"] = "orientation trial rejected; previous rotations restored"
+	player.clear_caches()
+	return result
+
+func try_loop(source: Animation, data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, model: Node3D, mount: Node3D) -> Animation:
 	var candidate := source.duplicate(true) as Animation
 	var largest_angle := 0.0
 	var largest_position := 0.0
@@ -528,6 +685,15 @@ func try_loop(source: Animation, rig: Skeleton3D, mapping: Dictionary, player: A
 			contact = measure_loop_contact(candidate, rig, mapping, player)
 			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
 			ground["after_max_m"] = support["trial_floor_error_m"]
+			candidate.set_meta("accad_grounding", ground)
+	if not contact.is_empty():
+		var orientation := trial_foot_orientation(candidate, data, rig, mapping, player, model, mount, contact)
+		candidate.set_meta("accad_orientation_trial", orientation)
+		print("ACCAD_ORIENTATION_TRIAL ", JSON.stringify(orientation))
+		if bool(orientation.get("accepted", false)):
+			contact = measure_loop_contact(candidate, rig, mapping, player)
+			var ground: Dictionary = candidate.get_meta("accad_grounding", {})
+			ground["after_max_m"] = orientation["trial_floor_error_m"]
 			candidate.set_meta("accad_grounding", ground)
 	player.stop()
 	library.remove_animation(&"pilot")
@@ -650,7 +816,7 @@ func _run() -> void:
 			baseline.remove_animation(&"pilot")
 			player.clear_caches()
 			if output.has_animation(StringName(mode)):
-				var loop := try_loop(clip, rig, mapping, player, model, mount)
+				var loop := try_loop(clip, data, rig, mapping, player, model, mount)
 				if loop != null:
 					loop_output.add_animation(StringName(mode), loop)
 	if output.get_animation_list().size() != 2:
