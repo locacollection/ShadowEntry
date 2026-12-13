@@ -1,0 +1,45 @@
+name: V2 licensed source intake
+on:
+  pull_request:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/tools/polyhaven_intake.py'
+      - 'dev/production/tests/test_polyhaven_intake.py'
+      - '.github/workflows/v2-source-intake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v2-source-intake-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Source contract tests
+        run: python -m unittest discover -s dev/production/tests -p test_polyhaven_intake.py -v
+      - name: Acquire real licensed candidates (Powered by Poly Haven)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python dev/production/tools/polyhaven_intake.py wood_floor material .work/sources/wood_floor
+          python dev/production/tools/polyhaven_intake.py plaster_grey_04 material .work/sources/plaster_grey_04
+          python dev/production/tools/polyhaven_intake.py painted_wooden_nightstand model .work/sources/painted_wooden_nightstand
+      - name: Report candidate evidence without publishing assets
+        if: always()
+        shell: bash
+        run: |
+          echo 'Powered by Poly Haven — unapproved source candidates only' >> "$GITHUB_STEP_SUMMARY"
+          for f in .work/sources/*/manifest.json; do
+            test -f "$f" || continue
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat "$f" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          done
