@@ -12,6 +12,7 @@ on:
       - 'scenes/**'
       - 'app/**'
       - 'game/**'
+      - 'editor/**'
       - 'content/**'
       - 'tests/**'
 permissions:
@@ -86,6 +87,8 @@ jobs:
           "$godot" --headless --path "$GITHUB_WORKSPACE" --quit-after 30 2>&1 | tee .work/fixture/startup.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/map_contract_test.gd 2>&1 | tee .work/fixture/map-test.log
           grep -F "V2_MAP_CONTRACT failures=0" .work/fixture/map-test.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/map_authoring_test.gd 2>&1 | tee .work/fixture/authoring-test.log
+          grep -F "V2_MAP_AUTHORING failures=0" .work/fixture/authoring-test.log
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/*.log; then exit 1; fi
       - name: Compact review evidence
         if: always()
