@@ -86,7 +86,7 @@ static func wall_spans(wall: Dictionary) -> Array[Vector2]:
 		spans.append(Vector2(cursor, length_m))
 	return spans
 
-static func validate(data: Variant) -> Array[String]:
+static func validate(data: Variant, allow_incomplete: bool = false) -> Array[String]:
 	var errors: Array[String] = []
 	if not data is Dictionary:
 		return ["Map document must be an object"]
@@ -125,7 +125,7 @@ static func validate(data: Variant) -> Array[String]:
 			if previous.intersects(area):
 				errors.append("Room interiors overlap: " + room["id"])
 		rooms[room["id"]] = area
-	if rooms.is_empty():
+	if rooms.is_empty() and not allow_incomplete:
 		errors.append("Map needs at least one room")
 	for item in data["walls"]:
 		if not item is Dictionary:
@@ -214,6 +214,6 @@ static func validate(data: Variant) -> Array[String]:
 			if p.distance_to(point(other["position_m"])) < radius + float(other["radius_m"]) - EPS:
 				errors.append("Spawn overlaps another spawn: " + spawn["id"])
 		accepted.append(spawn)
-	if accepted.is_empty():
+	if accepted.is_empty() and not allow_incomplete:
 		errors.append("Map needs at least one valid spawn")
 	return errors
