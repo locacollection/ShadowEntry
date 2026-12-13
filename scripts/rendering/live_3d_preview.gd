@@ -12,6 +12,7 @@ var rig_skeletons: Dictionary = {}
 var pose_transitions: Dictionary = {}
 const Locomotion = preload("res://scripts/rendering/skeletal_locomotion.gd")
 const IdlePosture = preload("res://scripts/rendering/skeletal_idle_posture.gd")
+const StandingPose = preload("res://scripts/rendering/calibrated_standing_pose.gd")
 const FootPlacement = preload("res://scripts/rendering/skeletal_foot_placement.gd")
 const SkeletalCompact = preload("res://scripts/rendering/skeletal_compact_pose.gd")
 const EquipmentDetails = preload("res://scripts/rendering/skeletal_equipment_details.gd")
@@ -372,6 +373,9 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	var previous_mode := str(state.get("mode", ""))
 	var mode: String = Locomotion.select_mode(gait.mode, gait.travel_heading, gait.last_facing, previous_mode)
 	var fraction: float = Locomotion.sample_fraction(mode, gait.phase, gait.idle_phase)
+	# The new standing pose is static; pivot and movement still animate.
+	if mode == "idle" and not raw_pose_diagnostic:
+		fraction = 0.0
 	if not is_instance_valid(skeleton):
 		LicensedCharacter.sample(rig, mode, fraction)
 		return
@@ -406,7 +410,11 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	if not state.has("from") and state.has("fraction") and is_equal_approx(float(state["fraction"]), fraction) and previous_pivot.is_equal_approx(pivot) and is_equal_approx(previous_compact, compact_amount):
 		pose_transitions[id] = state
 		return
-	LicensedCharacter.sample(rig, mode, fraction)
+	var standing_ready := false
+	if mode == "idle" and not raw_pose_diagnostic and rig.has_meta(StandingPose.CACHE_KEY):
+		standing_ready = StandingPose.apply(rig, skeleton, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), rig.get_meta("idle_posture_bones", Vector2i(-1, -1)))
+	if not standing_ready:
+		LicensedCharacter.sample(rig, mode, fraction)
 	if raw_pose_diagnostic:
 		state["time"] = duration
 		state["fraction"] = fraction
@@ -415,9 +423,11 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 		pose_transitions[id] = state
 		return
 	var posture_bones: Vector2i = rig.get_meta("idle_posture_bones", Vector2i(-1, -1))
-	if mode == "idle" and posture_bones.x >= 0:
-		# Correct the destination, then blend from the displayed pose.
-		IdlePosture.apply(skeleton, posture_bones)
+	if mode == "idle" and not standing_ready:
+		standing_ready = StandingPose.apply(rig, skeleton, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), posture_bones)
+		if not standing_ready and posture_bones.x >= 0:
+			IdlePosture.apply(skeleton, posture_bones)
+	state["calibrated_standing"] = standing_ready
 	state["time"] = elapsed
 	state["fraction"] = fraction
 	if elapsed < duration and state.has("from"):
@@ -428,8 +438,10 @@ func _sample_operator(id: StringName, rig: Node3D, gait, delta: float, compact: 
 	var contacts: Dictionary = state.get("contacts", {})
 	var contact_clip: Dictionary = calibration.get(mode, {})
 	# The destination idle correction fades in with the existing stop blend.
-	var idle_weight := 1.0
-	if mode == "idle" and state.has("from") and duration > 0.0:
+	# The calibrated destination already has its authored stance. Do not
+	# apply a second stance reduction to it or to its transition.
+	var idle_weight := 0.0 if standing_ready else 1.0
+	if not standing_ready and mode == "idle" and state.has("from") and duration > 0.0:
 		idle_weight = smoothstep(0.0, duration, elapsed)
 	FootPlacement.apply(skeleton, rig, int(rig.get_meta("left_foot", -1)), int(rig.get_meta("right_foot", -1)), mode, contact_clip, contacts, mode != "idle" and not state.has("from"), pivot, idle_weight)
 	state["contacts"] = contacts

@@ -17,7 +17,7 @@ const PIVOT_SUPPORT_LIMIT := 0.065
 const EPS := 0.00001
 
 
-static func solve(hip: Vector3, knee: Vector3, foot: Vector3, target: Vector3) -> Dictionary:
+static func solve(hip: Vector3, knee: Vector3, foot: Vector3, target: Vector3, bend_hint: Vector3 = Vector3.ZERO) -> Dictionary:
 	var upper := hip.distance_to(knee)
 	var lower := knee.distance_to(foot)
 	var delta := target - hip
@@ -25,7 +25,7 @@ static func solve(hip: Vector3, knee: Vector3, foot: Vector3, target: Vector3) -
 		return {}
 	var axis := delta.normalized()
 	var distance := clampf(delta.length(), absf(upper - lower) + EPS, upper + lower - EPS)
-	var pole := knee - hip
+	var pole := bend_hint if bend_hint.length_squared() > EPS * EPS else knee - hip
 	pole -= axis * pole.dot(axis)
 	if pole.length_squared() < EPS * EPS:
 		# Do not guess a bend direction for a degenerate authored pose.
@@ -87,7 +87,7 @@ static func _rotate_global(rig: Skeleton3D, bone: int, from: Vector3, to: Vector
 
 
 # Generic rotation-only two-link correction; usable for legs or arms.
-static func correct_chain(rig: Skeleton3D, foot_bone: int, target_world: Vector3) -> bool:
+static func correct_chain(rig: Skeleton3D, foot_bone: int, target_world: Vector3, bend_world: Vector3 = Vector3.ZERO) -> bool:
 	if foot_bone < 0 or foot_bone >= rig.get_bone_count() or not target_world.is_finite():
 		return false
 	var shin := rig.get_bone_parent(foot_bone)
@@ -100,9 +100,10 @@ static func correct_chain(rig: Skeleton3D, foot_bone: int, target_world: Vector3
 	var knee := rig.get_bone_global_pose(shin).origin
 	var foot := rig.get_bone_global_pose(foot_bone)
 	var target := rig.global_transform.affine_inverse() * target_world
-	if foot.origin.distance_squared_to(target) < EPS * EPS:
+	if foot.origin.distance_squared_to(target) < EPS * EPS and bend_world.is_zero_approx():
 		return true
-	var result := solve(hip, knee, foot.origin, target)
+	var bend_local := rig.global_transform.basis.inverse() * bend_world
+	var result := solve(hip, knee, foot.origin, target, bend_local)
 	if result.is_empty():
 		return false
 	var desired_knee: Vector3 = result["knee"]
