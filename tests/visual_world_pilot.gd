@@ -526,6 +526,39 @@ func _run() -> void:
 					var lit_material := baked_part.get_surface_override_material(surface) as StandardMaterial3D
 					_check(lit_material != null and lit_material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED, "F2 lit preview uses actual surface lighting")
 			lit_mount.free()
+		# Check deterministic pose isolation on the actual pinned character,
+		# including bones not necessarily tracked by every imported clip.
+		var isolation_rig := Licensed.skeleton(imported)
+		Licensed.sample(imported, "idle", 0.35)
+		var reference_pose := Licensed.capture_pose(isolation_rig)
+		Licensed.sample(imported, "strafe_r", 0.8)
+		for bone in range(isolation_rig.get_bone_count()):
+			var raw_rotation := isolation_rig.get_bone_pose_rotation(bone)
+			isolation_rig.set_bone_pose_rotation(bone, raw_rotation * Quaternion(Vector3.RIGHT, 0.15))
+		Licensed.sample(imported, "idle", 0.35)
+		var repeated_pose := Licensed.capture_pose(isolation_rig)
+		for bone in range(reference_pose.size()):
+			_check(reference_pose[bone].is_equal_approx(repeated_pose[bone]), "G2.2 actual idle sample independent of previous clip and procedural rotations")
+		var l_index := Licensed.foot_bone(isolation_rig, "left")
+		var r_index := Licensed.foot_bone(isolation_rig, "right")
+		if l_index >= 0 and r_index >= 0:
+			for phase in [0.0, 0.25, 0.5, 0.75]:
+				Licensed.sample(imported, "idle", float(phase))
+				var left_world := isolation_rig.global_transform * isolation_rig.get_bone_global_pose(l_index).origin
+				var right_world := isolation_rig.global_transform * isolation_rig.get_bone_global_pose(r_index).origin
+				var displacement := right_world - left_world
+				var width := absf(displacement.dot(imported.global_transform.basis.z.normalized()))
+				var stagger := absf(displacement.dot(imported.global_transform.basis.x.normalized()))
+				var base_idle := Licensed.capture_pose(isolation_rig)
+				var idle_contacts: Dictionary = {}
+				placement.apply(isolation_rig, imported, l_index, r_index, "idle", {}, idle_contacts, false)
+				var after_left := isolation_rig.global_transform * isolation_rig.get_bone_global_pose(l_index).origin
+				var after_right := isolation_rig.global_transform * isolation_rig.get_bone_global_pose(r_index).origin
+				var after_delta := after_right - after_left
+				print("G2_2_ACTUAL_IDLE phase=", phase, " width=", width, " stagger=", stagger, " corrected_width=", absf(after_delta.dot(imported.global_transform.basis.z.normalized())), " corrected_stagger=", absf(after_delta.dot(imported.global_transform.basis.x.normalized())))
+				var corrected_idle := Licensed.capture_pose(isolation_rig)
+				for bone in range(base_idle.size()):
+					_check(base_idle[bone].origin.is_equal_approx(corrected_idle[bone].origin) and base_idle[bone].basis.get_scale().is_equal_approx(corrected_idle[bone].basis.get_scale()), "G2.2 actual idle correction preserves bone dimensions")
 		var stride_report := Licensed.calibrate_strides(imported)
 		_check(stride_report.size() == 4, "F3.2 all four imported locomotion clips have measurable foot bones")
 		for clip_mode in stride_report:
