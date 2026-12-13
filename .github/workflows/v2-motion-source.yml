@@ -1,0 +1,37 @@
+name: V2 licensed motion source
+on:
+  pull_request:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/animations/**'
+      - '.github/workflows/v2-motion-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Motion parser regressions
+        run: python -m unittest discover -s dev/production/animations -p 'test_*.py' -v
+      - name: Inspect pinned CC0 source archive
+        run: |
+          set -euo pipefail
+          python dev/production/animations/motion_source.py .work/motion-source.zip .work/motion-review | tee .work/motion.log
+          grep -F 'V2_MOTION_INTAKE PASS' .work/motion.log >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path(".work/motion-review/motion_source_report.json").read_text())
+          assert r["approval"] is False and r["retargeted"] is False
+          for row in r["models"]:
+              for clip in row["clips"]:
+                  print(clip["name"], round(clip["duration_s"],3), clip["moving_nodes"])
+          PY
