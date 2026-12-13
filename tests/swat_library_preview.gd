@@ -34,7 +34,7 @@ func _run() -> void:
 		var loop_modes: Array = mount.get_meta("accad_loop_modes", [])
 		check(player != null and player.get_animation_list().size() == 7 + loop_modes.size(), "Original and separate recorded comparison clips available")
 		check(bool(mount.get_meta("accad_comparison_ready", false)), "Recorded comparison library attached")
-		check(browser.probe_pose.item_count == 7 + loop_modes.size(), "Comparison options exposed in actual asset browser")
+		check(browser.probe_pose.item_count == 8 + loop_modes.size(), "Comparison options exposed in actual asset browser")
 		check(loop_modes.size() == 2, "Both verified closed experimental loops packaged")
 		var rig := mount.get_meta("preview_rig") as Skeleton3D
 		var model := player.get_parent() as Node3D
@@ -183,6 +183,12 @@ func _run() -> void:
 				check(float(heading.get("after_lateral_m", INF)) <= 0.001, "Straight travel lateral component eliminated")
 			print("SWAT_ACCAD_BODY ", JSON.stringify(body_trial))
 			print("SWAT_ACCAD_HEADING ", JSON.stringify(heading))
+			for trial_key in ["additional_support", "residual_support"]:
+				var refinement: Dictionary = heading.get(trial_key, {})
+				if not refinement.is_empty():
+					check(float(refinement.get("max_shift_m", INF)) <= 0.035, "Additional support correction limited")
+					if bool(refinement.get("accepted", false)):
+						check(float(refinement.get("trial_floor_error_m", INF)) <= 0.035, "Additional support trial floor validated")
 			for side in ["left", "right"]:
 				var metrics: Dictionary = contact.get(side, {})
 				check(int(metrics.get("low_toe_steps", 0)) >= 2, "Contact samples recorded")
@@ -198,8 +204,41 @@ func _run() -> void:
 			check(Preview.advance_travel(mount, clip.length + 0.01), "Stops at three-cycle boundary")
 			check(mount.position.distance_to(speed * clip.length * 3.0) < 0.002 and player.current_animation == "idle", "Three-cycle endpoint")
 			Preview.reset_travel(mount)
+		var sequence_index := browser.probe_pose.item_count - 1
+		browser.probe_pose.select(sequence_index)
+		browser._probe_select_pose(sequence_index, true)
+		browser._replay()
+		check(Preview.direction_sequence_active(mount), "Four-direction playback starts from selector")
+		var expected_distance := 0.0
+		var expected_endpoint := Vector3.ZERO
+		for mode in ["accad_loop_walk", "strafe_l", "accad_loop_walk_b", "strafe_r"]:
+			var velocity := Preview.travel_velocity(mount, mode)
+			var duration := player.get_animation(StringName(mode)).length + Preview.DIRECTION_BLEND
+			expected_distance += velocity.length() * duration
+			expected_endpoint += velocity * duration
+		var visited := {}
+		for frame in range(1200):
+			if not Preview.direction_sequence_active(mount):
+				break
+			visited[int(mount.get_meta("direction_index", 0))] = true
+			player.advance(0.02)
+			Preview.advance_direction_sequence(mount, 0.02, true)
+		check(visited.size() == 4 and not Preview.direction_sequence_active(mount), "All four directions complete")
+		check(mount.position.distance_to(expected_endpoint) < 0.002, "Four-direction sequence displacement agrees with integrated ramps")
+		check(absf(float(mount.get_meta("travel_distance", 0.0)) - expected_distance) < 0.002, "Four-direction sequence path length")
+		check(player.current_animation == "idle", "Four-direction sequence settles to idle")
 		browser.travel_toggle.button_pressed = false
 		check(not browser.travel_floor.visible, "In-place mode hides reference grid")
+		for frame in range(1200):
+			if not Preview.direction_sequence_active(mount):
+				break
+			player.advance(0.02)
+			Preview.advance_direction_sequence(mount, 0.02, false)
+		check(not Preview.direction_sequence_active(mount) and mount.position.is_zero_approx(), "In-place sequence completes without translation")
+		Preview.start_direction_sequence(mount)
+		browser.probe_pose.select(0)
+		browser._probe_select_pose(0, true)
+		check(not Preview.direction_sequence_active(mount) and player.speed_scale == 0.0, "Selection cancels sequence cleanly")
 		browser._clear_preview()
 		check(not is_instance_valid(browser.current), "Preview released on selection change")
 	paused = false
