@@ -1,0 +1,201 @@
+extends "res://retarget_swat_candidate.gd"
+# Isolated direction-constrained lower-body experiment. The existing compact
+# upper-body pose is retained; no production animation resources are replaced.
+const SEGMENTS := [["LeftUpLeg", "LeftLeg"], ["LeftLeg", "LeftFoot"], ["LeftFoot", "LeftToeBase"], ["RightUpLeg", "RightLeg"], ["RightLeg", "RightFoot"], ["RightFoot", "RightToeBase"]]
+
+func vec(raw: Array) -> Vector3:
+	return Vector3(float(raw[0]), float(raw[1]), float(raw[2]))
+
+func point(frame: Array, indices: Dictionary, name: String) -> Vector3:
+	return vec(frame[int(indices[name])])
+
+func aim_segment(rig: Skeleton3D, bone: int, child: int, direction: Vector3) -> float:
+	var current := (rig.get_bone_global_pose(child).origin - rig.get_bone_global_pose(bone).origin).normalized()
+	if current.length_squared() < 0.9 or direction.length_squared() < 0.9:
+		return -1.0
+	var desired := Quaternion(current, direction)
+	var global_rotation := rig.get_bone_global_pose(bone).basis.orthonormalized()
+	var parent := rig.get_bone_parent(bone)
+	var parent_basis := Basis.IDENTITY
+	if parent >= 0:
+		parent_basis = rig.get_bone_global_pose(parent).basis.orthonormalized()
+	rig.set_bone_pose_rotation(bone, (parent_basis.inverse() * Basis(desired) * global_rotation).get_rotation_quaternion())
+	rig.force_update_all_bone_transforms()
+	return (rig.get_bone_global_pose(child).origin - rig.get_bone_global_pose(bone).origin).normalized().dot(direction)
+
+func bake_accad(data: Dictionary, rig: Skeleton3D, mapping: Dictionary, player: AnimationPlayer, target_path: NodePath, model: Node3D, mount: Node3D) -> Animation:
+	var frames: Array = data["positions_leg_lengths"]
+	var joints: Array = data["joints"]
+	var indices := {}
+	for i in range(joints.size()):
+		indices[joints[i]["name"]] = i
+	for pair in SEGMENTS:
+		for name in pair:
+			if not indices.has(name) or not mapping.has(role(name)):
+				fail("Missing ACCAD segment " + str(name))
+				return null
+	if not indices.has("Hips") or frames.size() < 3:
+		fail("Missing ACCAD root or samples")
+		return null
+	var first: Array = frames[0]
+	var last: Array = frames[-1]
+	var x := point(first, indices, "RightUpLeg") - point(first, indices, "LeftUpLeg")
+	x.y = 0.0
+	x = x.normalized()
+	if x.length_squared() < 0.9:
+		fail("Degenerate source heading")
+		return null
+	var source_frame := Basis(x, Vector3.UP, x.cross(Vector3.UP).normalized())
+	var alignment := anatomical_frame(rig, mapping) * source_frame.inverse()
+	var leg := 0.0
+	for side in ["left", "right"]:
+		leg += rig.get_bone_global_rest(int(mapping[side + "upleg"])).origin.distance_to(rig.get_bone_global_rest(int(mapping[side + "leg"])).origin)
+		leg += rig.get_bone_global_rest(int(mapping[side + "leg"])).origin.distance_to(rig.get_bone_global_rest(int(mapping[side + "foot"])).origin)
+	leg *= 0.5
+	if leg <= 0.0001 or not is_finite(leg):
+		fail("Invalid target leg length")
+		return null
+	var hips: int = mapping["hips"]
+	var start := point(first, indices, "Hips")
+	var displacement := point(last, indices, "Hips") - start
+	var horizontal_travel := Vector3(displacement.x, 0.0, displacement.z)
+	var clip := Animation.new()
+	var dt := float(data["frame_time"])
+	clip.length = float(frames.size() - 1) * dt
+	# Keep the genuine last sample; inspect the seam before enabling looping.
+	clip.loop_mode = Animation.LOOP_NONE
+	var tracks: Array[int] = []
+	for i in range(rig.get_bone_count()):
+		var track := clip.add_track(Animation.TYPE_ROTATION_3D)
+		clip.track_set_path(track, NodePath(str(target_path) + ":" + String(rig.get_bone_name(i))))
+		tracks.append(track)
+	var position_track := clip.add_track(Animation.TYPE_POSITION_3D)
+	clip.track_set_path(position_track, NodePath(str(target_path) + ":" + String(rig.get_bone_name(hips))))
+	var lowest_dot := 1.0
+	var floor_min := INF
+	var floor_max := -INF
+	var pelvis_min := INF
+	var pelvis_max := -INF
+	for step in range(frames.size()):
+		var frame: Array = frames[step]
+		var fraction := float(step) / float(frames.size() - 1)
+		reset_pose(rig)
+		player.play(&"idle")
+		player.seek(0.0, true)
+		rig.force_update_all_bone_transforms()
+		var pelvis := alignment * (point(frame, indices, "Hips") - start - horizontal_travel * fraction) * leg
+		var parent := rig.get_bone_parent(hips)
+		var parent_basis := Basis.IDENTITY
+		if parent >= 0:
+			parent_basis = rig.get_bone_global_pose(parent).basis
+		rig.set_bone_pose_position(hips, rig.get_bone_pose_position(hips) + parent_basis.inverse() * pelvis)
+		rig.force_update_all_bone_transforms()
+		pelvis_min = minf(pelvis_min, pelvis.y)
+		pelvis_max = maxf(pelvis_max, pelvis.y)
+		for pair in SEGMENTS:
+			var a: String = pair[0]
+			var b: String = pair[1]
+			var direction := (alignment * (point(frame, indices, b) - point(frame, indices, a))).normalized()
+			lowest_dot = minf(lowest_dot, aim_segment(rig, int(mapping[role(a)]), int(mapping[role(b)]), direction))
+		for i in range(rig.get_bone_count()):
+			var rotation := rig.get_bone_pose_rotation(i)
+			if not rotation.is_finite() or not rig.get_bone_global_pose(i).is_finite():
+				fail("Nonfinite ACCAD target pose")
+				return null
+			if i != hips and rig.get_bone_pose_position(i).distance_to(rig.get_bone_rest(i).origin) > 0.0001:
+				fail("Unexpected non-pelvis translation")
+				return null
+			clip.rotation_track_insert_key(tracks[i], step * dt, rotation)
+		clip.position_track_insert_key(position_track, step * dt, rig.get_bone_pose_position(hips))
+		if step % 5 == 0 or step == frames.size() - 1:
+			var bottom := posed_bottom(model, mount)
+			if not is_finite(bottom):
+				fail("Invalid deformed ACCAD mesh")
+				return null
+			floor_min = minf(floor_min, bottom)
+			floor_max = maxf(floor_max, bottom)
+	if lowest_dot < 0.995:
+		fail("Target failed source segment-direction fidelity")
+		return null
+	var travel := rig.global_transform.basis * (alignment * horizontal_travel * leg)
+	var report := {"mode": data["mode"], "source_sha256": data["source_sha256"], "frames": frames.size(), "duration": clip.length, "min_segment_direction_dot": lowest_dot, "pelvis_y_span_rig_units": pelvis_max - pelvis_min, "floor_min_m": floor_min, "floor_max_m": floor_max, "travel_m": str(travel), "source_metrics": data["metrics"], "status": "direction fidelity only; twist, contact, looping and device acceptance pending"}
+	clip.set_meta("accad_pilot", report)
+	print("ACCAD_TARGET ", JSON.stringify(report))
+	return clip
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 1:
+		fail("Provide extracted cycles directory")
+		quit(1)
+		return
+	var mount := Node3D.new()
+	root.add_child(mount)
+	var wrapper := Node3D.new()
+	mount.add_child(wrapper)
+	var model := instantiate_asset("mobile-balanced.glb", wrapper)
+	if model == null:
+		quit(1)
+		return
+	var rig := rig_of(model)
+	if rig == null:
+		fail("Expected one target skeleton")
+		quit(1)
+		return
+	var mapping := roles(rig)
+	for name in REQUIRED:
+		if not mapping.has(name):
+			fail("Missing target role " + name)
+	if not errors.is_empty():
+		quit(1)
+		return
+	for node in model.find_children("*", "AnimationPlayer", true, false):
+		(node as AnimationPlayer).stop()
+		(node as AnimationPlayer).active = false
+	if not bool(Compatibility.prepare(model)["usable"]):
+		fail("Target skin unusable")
+		quit(1)
+		return
+	reset_pose(rig)
+	var bounds := complete_rest_bounds(model, mount)
+	if not bounds.has_volume() or bounds.size.y < 0.5:
+		fail("Invalid target bounds")
+		quit(1)
+		return
+	var factor := HEIGHT / bounds.size.y
+	wrapper.scale = Vector3.ONE * factor
+	wrapper.position = -Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z) * factor
+	var baseline := load("res://retargeted_swat_library.res") as AnimationLibrary
+	if baseline == null or not baseline.has_animation(&"idle"):
+		fail("Missing verified compact idle")
+		quit(1)
+		return
+	var player := AnimationPlayer.new()
+	model.add_child(player)
+	player.root_node = NodePath("..")
+	player.add_animation_library(&"", baseline)
+	var output := AnimationLibrary.new()
+	for mode in ["walk", "walk_b"]:
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0].path_join(mode + ".json")))
+		if not parsed is Dictionary:
+			fail("Missing cycle " + mode)
+			continue
+		var data: Dictionary = parsed
+		if data.get("mode") != mode:
+			fail("Wrong mode " + mode)
+			continue
+		var clip := bake_accad(data, rig, mapping, player, model.get_path_to(rig), model, mount)
+		if clip != null:
+			output.add_animation(StringName(mode), clip)
+	if output.get_animation_list().size() != 2:
+		fail("Expected two target pilot clips")
+	if errors.is_empty():
+		if ResourceSaver.save(output, "res://accad_target_pilot.res") != OK:
+			fail("Could not save pilot")
+		else:
+			var reloaded := load("res://accad_target_pilot.res") as AnimationLibrary
+			if reloaded == null or reloaded.get_animation_list().size() != 2:
+				fail("Pilot roundtrip failed")
+	print("ACCAD_TARGET_RESULT failures=", errors.size())
+	mount.free()
+	quit(0 if errors.is_empty() else 1)
