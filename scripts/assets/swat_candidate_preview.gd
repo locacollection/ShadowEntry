@@ -258,3 +258,40 @@ static func transition(mount: Node3D, mode: String) -> bool:
 	if player.current_animation != mode:
 		player.play(StringName(mode), 0.16)
 	return true
+
+
+# Travel is presentation-only. The calibrated velocity is expressed in
+# preview mount coordinates, not a gameplay speed or navigation command.
+static func travel_velocity(mount: Node3D, mode: String) -> Vector3:
+	var player := player_of(mount)
+	if player == null or mode == "idle" or not player.has_animation(StringName(mode)):
+		return Vector3.ZERO
+	var clip := player.get_animation(StringName(mode))
+	var calibration: Dictionary = clip.get_meta("support_calibration", {})
+	var velocity := Vector3(float(calibration.get("travel_x", 0.0)), 0.0, float(calibration.get("travel_z", 0.0)))
+	if not velocity.is_finite() or velocity.length() < 0.05 or velocity.length() > 2.5:
+		return Vector3.ZERO
+	return velocity
+
+static func reset_travel(mount: Node3D) -> void:
+	mount.position = Vector3.ZERO
+	mount.set_meta("travel_distance", 0.0)
+
+# Move across a fixed reference floor, then stop; never silently teleport.
+# Return true when the bounded demonstration has reached its endpoint.
+static func advance_travel(mount: Node3D, delta: float) -> bool:
+	var player := player_of(mount)
+	if player == null or not player.is_playing() or player.speed_scale <= 0.0:
+		return false
+	var velocity := travel_velocity(mount, String(player.current_animation))
+	if velocity.is_zero_approx():
+		return false
+	var travelled := float(mount.get_meta("travel_distance", 0.0))
+	var distance := minf(maxf(0.0, delta) * player.speed_scale * velocity.length(), maxf(0.0, 1.6 - travelled))
+	mount.position += velocity.normalized() * distance
+	travelled += distance
+	mount.set_meta("travel_distance", travelled)
+	if travelled >= 1.5999:
+		player.speed_scale = 0.0
+		return true
+	return false
