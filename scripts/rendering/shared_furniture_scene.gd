@@ -320,7 +320,7 @@ func build_wall_geometry(parent: Node3D, base: Dictionary, height_units: float) 
 		var size := bounds.size / Scale.UNITS_PER_METER
 		_wall_piece(mount, Vector3(center.x, (height - cap_thickness) * 0.5, center.y), Vector3(size.x, height - cap_thickness, size.y), plaster)
 		_wall_piece(mount, Vector3(center.x, height - cap_thickness * 0.5, center.y), Vector3(size.x, cap_thickness, size.y), cap_material)
-	_build_cutaway_rim(mount, base["edges"], height)
+	WallSection.attach_rim(mount, base["edges"], height)
 	if preview_art:
 		_build_room_wall_finishes(mount, base["edges"], height - cap_thickness, plaster)
 	for edge in base["edges"]:
@@ -372,36 +372,6 @@ func _build_room_wall_finishes(parent: Node3D, edges: Array, height: float, base
 		rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_apply_zone(rail, layer)
 	return mount
-
-# One batched, thin perimeter highlight inside the existing wall union.
-# A tiny render-only separation prevents depth fighting with the cut plane.
-func _build_cutaway_rim(parent: Node3D, edges: Array, height: float) -> void:
-	if edges.is_empty():
-		return
-	var vertices := PackedVector3Array()
-	for edge in edges:
-		var a: Vector2 = edge[0] / Scale.UNITS_PER_METER
-		var b: Vector2 = edge[1] / Scale.UNITS_PER_METER
-		var inward: Vector2 = -Vector2(edge[2]) * 0.018
-		var c := b + inward
-		var d := a + inward
-		for point in [a, b, c, a, c, d]:
-			vertices.append(Vector3(point.x, height + 0.0005, point.y))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var rim := MeshInstance3D.new()
-	rim.name = "CutawayRim"
-	rim.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_color = WallSection.RIM
-	rim.material_override = material
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(rim)
 
 # Openings share the same camera, depth buffer, shadows and wall geometry.
 # Each item retains its existing independent 2D gameplay collision.
