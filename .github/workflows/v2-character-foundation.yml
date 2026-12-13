@@ -4,6 +4,9 @@ on:
     branches: [restart/v2]
     paths:
       - 'dev/production/characters/**'
+      - 'dev/production/equipment/**'
+      - 'editor/review/character_assembly.gd'
+      - 'editor/review/assembled_character_render.gd'
       - 'dev/production/tests/test_garment_mapping.py'
       - '.github/workflows/v2-character-foundation.yml'
   workflow_dispatch:
@@ -104,3 +107,50 @@ jobs:
           print("V2_GARMENT_FITTING PASS")
           PY
           grep -F "V2_CLOTHED_CANDIDATE" .work/clothed-rig.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and verify equipment variants for native assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          python dev/production/tools/polyhaven_intake.py rough_linen material .work/assembly-fabric
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/equipment/build_kit.py -- "$PWD/.work/human-source" "$PWD/.work/assembly-fabric" "$PWD/.work/assembly-kit" 2>&1 | tee .work/assembly-kit.log
+          for component in helmet vest; do
+            for variant in navy charcoal; do
+              name="${component}_${variant}"
+              NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/assembly-kit/$name.glb" ".work/assembly-kit/$name-validation.json"
+            done
+          done
+          python dev/production/equipment/validate_kit.py .work/assembly-kit
+      - name: Verify exact Godot version and native character assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          release=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          filename=Godot_v4.8-stable_linux.x86_64.zip
+          verifier="$GITHUB_WORKSPACE/dev/production/tools/verify_release_checksum.py"
+          cd .work/tools
+          curl -fL --retry 3 --connect-timeout 20 --max-time 90 -o godot-checksums.txt "$release/SHA512-SUMS.txt"
+          if ! python3 "$verifier" godot.zip godot-checksums.txt "$filename" sha512; then
+            rm -f godot.zip
+            curl -fL --retry 3 --connect-timeout 20 --max-time 300 -o godot.zip "$release/$filename"
+          fi
+          python3 "$verifier" godot.zip godot-checksums.txt "$filename" sha512
+          unzip -oq godot.zip -d ../godot
+          chmod +x ../godot/Godot_v4.8-stable_linux.x86_64
+          cd ../..
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          "$godot" --version | grep -E '^4\.8\.stable(\.|$)'
+          "$godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee .work/character-import.log
+          timeout 30s "$godot" --headless --path "$GITHUB_WORKSPACE" --check-only --script res://editor/review/assembled_character_render.gd 2>&1 | tee .work/character-script-check.log
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/character-import.log .work/character-script-check.log; then exit 1; fi
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          export SE_CHARACTER_REVIEW="$PWD/.work/clothed-review"
+          export SE_KIT_REVIEW="$PWD/.work/assembly-kit"
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/assembled_character_render.gd 2>&1 | tee .work/assembled-character-render.log
+          grep -F "V2_CHARACTER_ASSEMBLY failures=0 characters=2" .work/assembled-character-render.log
+          test "$(grep -c '^V2_CHARACTER_FRAME ' .work/assembled-character-render.log)" -eq 2
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/assembled-character-render.log; then exit 1; fi
+          grep -E '^V2_CHARACTER_(FRAME|ASSEMBLY)' .work/assembled-character-render.log >> "$GITHUB_STEP_SUMMARY"
