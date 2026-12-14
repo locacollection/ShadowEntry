@@ -1680,55 +1680,66 @@ func _start_stance_smoke() -> void:
 	if not running:
 		_fail("Crouch fixture did not start.")
 
-func _door_route(point: Vector2,command: String) -> bool:
-	selected=1
-	_command("clear")
-	var entry: Dictionary=actors[1]
-	var node: int=entry["plan"].append(point)
-	if node<0:
-		return false
-	_command("edit")
-	selected_node=node
-	_command(command)
-	var sequence:=_node_actions(entry["plan"],node)
-	if sequence.size()!=1 or sequence[0].get("door_id")!="door_a":
-		return false
-	_command("toggle")
-	return running
-
 func _door_smoke_tick() -> void:
-	var f=actors[1]["follower"]
+	var entry: Dictionary=actors[1]
+	var f=entry["follower"]
 	if actors[0]["follower"].position_m!=door_smoke_origin_other:
 		_fail("Door interaction moved unrelated operator.")
 		return
+	var approach:=Vector2(7.25,3.7)
+	var far_side:=Vector2(5.4,3.7)
 	if smoke_stance_stage==5:
-		if door_runtime.state("door_a")!="closed" or not _door_route(Vector2(7.25,3.7),"action_door_open"):
-			_fail("Cannot author preview door-open waypoint.")
+		selected=1
+		_command("clear")
+		var plan=entry["plan"]
+		var node: int=plan.append(approach)
+		if door_runtime.state("door_a")!="closed" or node<0 or plan.append(far_side)>=0:
+			_fail("Closed door failed to reject unplanned crossing.")
+			return
+		_command("edit")
+		selected_node=node
+		_command("action_door_open")
+		if _node_actions(plan,node).size()!=1:
+			_fail("Cannot author planned door action.")
+			return
+		_command("extend")
+		var start_screen:=camera.unproject_position(Vector3(approach.x,0,approach.y))
+		var end_screen:=camera.unproject_position(Vector3(far_side.x,0,far_side.y))
+		_handle_event({"type":"down","point":start_screen,"id":23})
+		_handle_event({"type":"drag","point":end_screen,"id":23})
+		_handle_event({"type":"up","point":end_screen,"id":23})
+		_command("extend")
+		var nodes: Array=plan.snapshot()
+		if nodes.size()!=2 or Vector2(nodes[1]["point"]).distance_to(far_side)>0.002:
+			_fail("Touch extension through predicted open door failed.")
+			return
+		var unchanged: Array=plan.snapshot()
+		var empty_actions: Array[Dictionary]=[]
+		if plan.set_actions(node,empty_actions) or plan.snapshot()!=unchanged:
+			_fail("Removing required door action did not roll back.")
+			return
+		_command("edit")
+		selected_node=int(nodes[1]["id"])
+		_command("action_door_close")
+		if _node_actions(plan,selected_node).size()!=1 or door_runtime.state("door_a")!="closed":
+			_fail("Cannot schedule close without moving the real door.")
+			return
+		_command("toggle")
+		if not running:
+			_fail("Conditional route failed to start.")
 			return
 		smoke_stance_stage=6
+		print("V2_DOOR_PLAN_SMOKE PASS")
 		return
 	if running:
 		return
-	if smoke_stance_stage==6:
-		if f.status!="completed" or door_runtime.state("door_a")!="open" or f.position_m.distance_to(Vector2(7.25,3.7))>0.002:
-			_fail("Preview door-open waypoint failed.")
-			return
-		door_smoke_settle+=1
-		if door_smoke_settle<3:
-			return
-		if not _door_route(Vector2(5.4,3.7),"action_door_close"):
-			_fail("Cannot author route through opened preview doorway.")
-			return
-		smoke_stance_stage=7
-		door_smoke_settle=0
-		return
-	if f.status!="completed" or door_runtime.state("door_a")!="closed" or f.position_m.distance_to(Vector2(5.4,3.7))>0.002:
-		_fail("Preview door crossing/close waypoint failed.")
+	if f.status!="completed" or door_runtime.state("door_a")!="closed" or f.position_m.distance_to(far_side)>0.002:
+		_fail("Scheduled door sequence failed: "+str({"status":f.status,"door":door_runtime.state("door_a"),"position":f.position_m}))
 		return
 	door_smoke_settle+=1
 	if door_smoke_settle<3:
 		return
-	if actors[1]["clearance"].segment_clear(Vector2(5.4,3.7),Vector2(7.25,3.7)):
+	if entry["clearance"].segment_clear(far_side,approach):
 		_fail("Closed preview door failed to block route.")
 		return
 	print("V2_DOOR_PREVIEW_SMOKE PASS open=true crossed=true closed=true other_unchanged=true")
