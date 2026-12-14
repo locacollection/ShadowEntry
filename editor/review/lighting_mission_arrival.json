@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "civilian_arrival_review",
+  "map_id": "lighting_review",
+  "time_limit_s": 90,
+  "objectives": [
+    {
+      "id": "arrival_a",
+      "label": "Civilian A reaches destination",
+      "type": "civilian_arrival",
+      "entity_id": "civilian_a"
+    },
+    {
+      "id": "hall_finish",
+      "label": "Charcoal: reach final hall checkpoint",
+      "type": "reach",
+      "actor_id": "spawn_b",
+      "room_id": "hall",
+      "point_m": [
+        8.8,
+        4.8
+      ],
+      "radius_m": 0.25
+    }
+  ]
+}
