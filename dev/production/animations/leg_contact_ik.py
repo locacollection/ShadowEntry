@@ -42,15 +42,21 @@ def solve_leg(obj,side,offset,goal_world=None,thigh_limit=25,calf_limit=30):
     set_world_rotation(obj,bones[2],old[2])
     return (world_head(obj,names[2])-goal).length<.002
 
-def try_bake(obj,scene,traces,candidates,axis,source_speed):
+def try_bake(obj,scene,traces,candidates,axis,source_speed,axis_fit=False):
     from contact_correction import independent_edges,independent_metrics
     edges=independent_edges(traces)
     before=independent_metrics(edges,{f:[(0.,0.)]*len(traces[f]) for f in edges},axis)
     report={"applied":False,"before":before,"after":before,"trials":0}
+    if axis_fit:
+        from axis_contact_fit import evaluate,score
+        before=evaluate(edges,{f:[(0.,0.)]*len(traces[f]) for f in edges},axis,source_speed)
+        report.update(before=before,after=before,method="constrained_requested_axis_v1")
+        if before is None:return traces,report
+    best=None
     names=[n+"_"+side for side in ("l","r") for n in ("thigh","calf","foot")]
     count=len(traces["ball_l"])
     # Evaluate complete candidates before touching any authored keyframes.
-    for _,offsets,predicted in candidates[:16]:
+    for _,offsets,predicted in candidates[:24 if axis_fit else 16]:
         report["trials"]+=1
         scene.frame_set(0)
         keys=[]; measured={f:[] for f in traces}; valid=True
@@ -74,6 +80,19 @@ def try_bake(obj,scene,traces,candidates,axis,source_speed):
         bpy.context.view_layer.update()
         if not valid: continue
         actual=independent_metrics(independent_edges(measured),{f:[(0.,0.)]*count for f in edges},axis)
+        if axis_fit:
+            actual=evaluate(independent_edges(measured),{f:[(0.,0.)]*count for f in edges},axis,source_speed)
+            if actual is None or score(actual)>=score(before) or set(actual["reasons"])-set(before["reasons"]):
+                continue
+            # Reject new continuity or floor violations; preserve all existing
+            # native gates. Compare measured candidates, not predictions.
+            if any(max(math.dist(a,b) for a,b in zip(measured[f],measured[f][1:]))>max(.18,max(math.dist(a,b) for a,b in zip(traces[f],traces[f][1:])))+1e-6 for f in traces):
+                continue
+            if best is None or score(actual)<score(best[0]):
+                best=(actual,keys,measured,offsets,predicted)
+            if not actual["reasons"]:
+                break
+            continue
         if actual is None or actual["residual_mps"]>=before["residual_mps"]-1e-5 or actual["direction_dot"]<math.cos(math.radians(30)) or not .12<=actual["speed_mps"]<=2. or abs(actual["speed_mps"]-source_speed)>max(.20,.45*source_speed):
             continue
         previous=None
@@ -93,5 +112,28 @@ def try_bake(obj,scene,traces,candidates,axis,source_speed):
                 p=world_head(obj,name)
                 if math.dist((p.x,p.z,-p.y),measured[name][frame])>.002:raise ValueError("Keyed IK pose mismatch")
         report.update(applied=True,after=actual,predicted=predicted,max_offset_m=max(math.hypot(*p) for seq in offsets.values() for p in seq))
+        return measured,report
+    if axis_fit and best is not None:
+        actual,keys,measured,offsets,predicted=best
+        previous=None
+        for frame,values in enumerate(keys):
+            scene.frame_set(frame+1)
+            for i,(name,q) in enumerate(zip(names,values)):
+                if previous is not None and previous[i].dot(q)<0:q.negate()
+                bone=obj.pose.bones[name]
+                bone.rotation_quaternion=q
+                bone.keyframe_insert("rotation_quaternion",frame=frame+1,group=name)
+            previous=values
+        scene.frame_set(0)
+        for frame in range(count):
+            scene.frame_set(frame+1)
+            bpy.context.view_layer.update()
+            for name in measured:
+                p=world_head(obj,name)
+                if math.dist((p.x,p.z,-p.y),measured[name][frame])>.002:
+                    raise ValueError("Keyed axis-contact IK pose mismatch")
+        report.update(applied=True,after=actual,predicted=predicted,
+            max_offset_m=max(math.hypot(*p) for seq in offsets.values() for p in seq),
+            max_step_m=max(math.dist(a,b) for seq in offsets.values() for a,b in zip(seq,seq[1:])))
         return measured,report
     return traces,report

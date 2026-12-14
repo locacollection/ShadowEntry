@@ -87,7 +87,7 @@ def main(folder,baseline,source):
             source_license=row["source_license"],source_credit=row["source_credit"],
             native_pelvis_height=height,standing_reference=stand,crouch_reference=crouch_height,
             posture_adaptation=posture,source_motion_modified=posture["source_motion_modified"],
-            requested_axis_contact=slip)
+            requested_axis_contact=slip,axis_contact_fit=row.get("axis_contact_fit"))
         results.append(result)
         print("V2_CROUCH_NATIVE_QUALITY",json.dumps(result,allow_nan=False),flush=True)
     (folder/"crouch_quality_report.json").write_text(json.dumps({"schema":1,"approval":False,"clips":results,"standing_reference":stand,"crouch_reference":crouch_height},indent=2,allow_nan=False)+"\n")
