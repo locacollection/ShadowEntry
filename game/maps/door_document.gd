@@ -27,7 +27,7 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 				var start:=float(opening["start_m"])
 				var hinge_at:=start+gap if row["hinge"]=="start" else start+width-gap
 				var direction:=along if row["hinge"]=="start" else -along
-				found={"id":row["opening_id"],"hinge":a+along*hinge_at,"direction":direction,"width":width-2.0*gap,"height":height-jamb-0.025,"thickness":float(row["thickness_m"]),"swing":float(row["swing"]),"seconds":float(row["seconds"]),"initial":row["initial"],"channels":Geometry._mask(row["channels"]),"center":a+along*(start+width*0.5)}
+				found={"id":row["opening_id"],"hinge":a+along*hinge_at,"direction":direction,"width":width-2.0*gap,"height":height-jamb-0.035,"thickness":float(row["thickness_m"]),"swing":float(row["swing"]),"seconds":float(row["seconds"]),"initial":row["initial"],"channels":Geometry._mask(row["channels"]),"center":a+along*(start+width*0.5)}
 		if found.is_empty():
 			return {"ok":false,"doors":{}}
 		result[row["opening_id"]]=found
