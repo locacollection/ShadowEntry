@@ -109,6 +109,7 @@ jobs:
           grep -F "V2_CIVILIAN_VISIBILITY failures=0" .work/fixture/civilian-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/mission_entities_test.gd 2>&1 | tee .work/fixture/mission-entities-test.log
           grep -F "V2_MISSION_ENTITIES failures=0" .work/fixture/mission-entities-test.log
+          grep -F "V2_CIVILIAN_CHECK_IN failures=0" .work/fixture/mission-entities-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/mission_state_test.gd 2>&1 | tee .work/fixture/mission-state-test.log
           grep -F "V2_MISSION_STATE failures=0" .work/fixture/mission-state-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/mission_session_test.gd 2>&1 | tee .work/fixture/mission-session-test.log

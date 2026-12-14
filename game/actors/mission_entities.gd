@@ -4,6 +4,8 @@ const Document=preload("res://game/maps/mission_entities_document.gd")
 const Map=preload("res://game/maps/map_document.gd")
 const Civilian=preload("res://game/actors/civilian_state.gd")
 const Clearance=preload("res://game/planning/route_clearance.gd")
+const Field=preload("res://game/environment/visibility_field.gd")
+const CHECK_RANGE:=1.5
 var active:=false
 var _entries: Dictionary={}
 var _definitions: Dictionary={}
@@ -87,7 +89,7 @@ func reset() -> bool:
 		var radius:=float(definition["radius"])
 		_entries[id]={"state":Civilian.new(),"radius":radius,"clearance":Clearance.new(_space,_map,radius,_height)}
 		var entity: Civilian=_entries[id]["state"]
-		if not entity.configure(definition["points"],_speed,_clear.bind(id)):
+		if not entity.configure(definition["points"],_speed,_clear.bind(id),float(definition["dwell_s"])):
 			_entries=previous
 			return false
 	return true
@@ -100,6 +102,22 @@ func tick(delta: float,playing: bool) -> Dictionary:
 		var entity: Civilian=_entries[id]["state"]
 		distances[id]=entity.tick(delta,playing)
 	return distances
+
+## Check-in is a fictional non-combat interaction. Require the actual
+## requesting observer's fresh sight, not shared or explored visibility.
+func check_in(id: String,observer: Dictionary,field: Field) -> String:
+	if not active or not _entries.has(id) or field==null or not Field.valid_observer(observer):
+		return "invalid"
+	var entity:=state(id)
+	if Vector2(observer["point"]).distance_to(entity.position_m)>CHECK_RANGE:
+		return "out_of_range"
+	var p:=entity.position_m
+	var targets:=PackedVector3Array([Vector3(p.x,_height*0.62,p.y),Vector3(p.x,_height*0.88,p.y)])
+	var observers: Array[Dictionary]=[observer]
+	if not field.visible_samples(observers,targets):
+		return "not_visible"
+	entity.check_in()
+	return "done"
 
 func snapshot() -> Dictionary:
 	var result: Dictionary={}

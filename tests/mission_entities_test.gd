@@ -102,5 +102,30 @@ func _run() -> void:
 	invalid=spec.duplicate(true)
 	invalid["entities"][1]["loop_m"]=invalid["entities"][0]["loop_m"].duplicate(true)
 	check(not rejected.configure(space,data,invalid,0.8,1.8,_occupants) and rejected.ids().is_empty(),"Reject overlapping population atomically")
+	# Check-in requires the requesting observer, not another observer or fog.
+	registry.active=true
+	var entity:=registry.state("civilian_a")
+	var position:=entity.position_m
+	var eye:=position+Vector2(0,-1)
+	var observer: Dictionary={"point":eye,"yaw":PI,"height":1.55}
+	var untouched:=registry.snapshot()
+	check(registry.check_in("missing",observer,field)=="invalid","Unknown civilian rejected")
+	check(registry.check_in("civilian_a",observer,field)=="not_visible" and registry.snapshot()==untouched,"Facing away cannot check in")
+	observer["point"]=position+Vector2(0,-2)
+	observer["yaw"]=0.0
+	check(registry.check_in("civilian_a",observer,field)=="out_of_range" and registry.snapshot()==untouched,"Distant interaction rejected")
+	observer["point"]=eye
+	check(registry.check_in("civilian_a",observer,field)=="done" and entity.checked_in,"Visible nearby check-in completes")
+	check(registry.check_in("civilian_a",observer,field)=="done","Repeated valid check-in idempotent")
+	var held:=entity.snapshot()
+	for i in range(80):
+		registry.tick(0.05,true)
+	check(entity.snapshot()==held and not registry.state("civilian_b").checked_in and registry.state("civilian_b").distance_m>0.5,"Checked-in civilian holds; other continues")
+	registry.active=false
+	check(registry.reset() and not registry.state("civilian_a").checked_in,"Reset clears check-in")
+	invalid=spec.duplicate(true)
+	invalid["entities"][0]["dwell_s"]=-1
+	check(not Document.resolve(data,invalid)["ok"],"Reject invalid authored dwell")
+	print("V2_CIVILIAN_CHECK_IN failures=",failures)
 	print("V2_MISSION_ENTITIES failures=",failures)
 	quit(0 if failures==0 else 1)

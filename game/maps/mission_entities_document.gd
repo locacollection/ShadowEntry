@@ -12,6 +12,8 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 	for row in document["entities"]:
 		if not row is Dictionary or not Map._id(row.get("id")) or entities.has(row["id"]) or row.get("role")!="civilian" or not Map._number(row.get("radius_m"),0.25,0.4) or not row.get("loop_m") is Array or row["loop_m"].size()<2 or row["loop_m"].size()>Civilian.MAX_POINTS:
 			return {"ok":false,"entities":{}}
+		if not Map._number(row.get("dwell_s",Civilian.WAIT_SECONDS),0.1,10.0):
+			return {"ok":false,"entities":{}}
 		var points:=PackedVector2Array()
 		for point in row["loop_m"]:
 			if not Map._vector(point,2) or not bounds.has_point(Map.point(point)):
@@ -20,5 +22,5 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 		for i in range(points.size()):
 			if points[i].distance_to(points[(i+1)%points.size()])<0.1:
 				return {"ok":false,"entities":{}}
-		entities[row["id"]]={"role":"civilian","radius":float(row["radius_m"]),"points":points}
+		entities[row["id"]]={"role":"civilian","radius":float(row["radius_m"]),"points":points,"dwell_s":float(row.get("dwell_s",Civilian.WAIT_SECONDS))}
 	return {"ok":true,"entities":entities}
