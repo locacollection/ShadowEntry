@@ -85,6 +85,20 @@ grep -F 'V2_TACTICAL_POSE_HOLD_SMOKE PASS actors=2' "$dist/live-profile.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/live-profile.log"
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/live-profile.log"; then exit 1; fi
 
+# Review the exact default moderate-crouch playable configuration separately.
+# Keep the original forward-only and standing smoke checks above intact.
+timeout 240s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --moderate-live-smoke 2>&1 | tee "$dist/moderate-live.log"
+grep -F 'V2_MODERATE_PREVIEW_READY directions=8 transitions=16' "$dist/moderate-live.log"
+grep -F 'V2_LIVE_PROFILE_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_STANCE_PAUSE_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_MODERATE_PAUSE_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_MODERATE_DIRECTIONAL_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_STANCE_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_MODERATE_WAYPOINT_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_WAYPOINT_STANCE_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/moderate-live.log"
+if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/moderate-live.log"; then exit 1; fi
+
 # Automated review is the default; only explicit --apk requests export.
 if [[ "${1:-}" != "--apk" ]]; then
   echo "V2_PREVIEW_VALIDATION PASS (no APK requested)"
