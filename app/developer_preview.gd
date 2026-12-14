@@ -12,6 +12,7 @@ const Collision=preload("res://game/maps/map_collision.gd")
 const Clearance=preload("res://game/planning/route_clearance.gd")
 const Plan=preload("res://game/planning/route_plan.gd")
 const Follower=preload("res://game/actors/route_follower.gd")
+const Actions=preload("res://game/planning/waypoint_actions.gd")
 const PAYLOAD="res://preview_payload.zip"
 const CLIPS=["idle","walk_forward"]
 var actors: Array[Dictionary]=[]
@@ -31,6 +32,15 @@ var insert_button: Button
 var delete_button: Button
 var edit_button: Button
 var route_geometry:=ImmediateMesh.new()
+var action_panel: VBoxContainer
+var action_options: OptionButton
+var wait_seconds: SpinBox
+var go_button: Button
+var action_pick:=""
+var go_pulse:=false
+var action_signature:=""
+var smoke_action_ticks:=0
+var smoke_go_sent:=false
 const NODE_PICK_PX:=24.0
 const SEGMENT_PICK_PX:=24.0
 var events: Array[Dictionary]=[]
@@ -69,6 +79,7 @@ func _ready() -> void:
 		entry["clearance"]=clearance
 		entry["plan"]=Plan.new(p,clearance.segment_clear)
 		entry["follower"]=Follower.new(p,clearance.segment_clear)
+		entry["action_runner"]=Actions.new()
 		entry["follower"].facing_rad=float(entry["facing"])
 		_pose(entry,"idle",0.0)
 	ready_to_play=true
@@ -249,6 +260,43 @@ func _build_ui() -> void:
 			"delete": delete_button=button
 	insert_button.hide()
 	delete_button.hide()
+	go_button=Button.new()
+	go_button.text="Send go code"
+	go_button.custom_minimum_size=Vector2(130,56)
+	go_button.pressed.connect(func(): commands.append("go_signal"))
+	row.add_child(go_button)
+	go_button.hide()
+	action_panel=VBoxContainer.new()
+	panel.add_child(action_panel)
+	var action_row:=HBoxContainer.new()
+	action_panel.add_child(action_row)
+	wait_seconds=SpinBox.new()
+	wait_seconds.min_value=0.1
+	wait_seconds.max_value=30.0
+	wait_seconds.step=0.1
+	wait_seconds.value=1.0
+	wait_seconds.suffix=" s"
+	action_row.add_child(wait_seconds)
+	for item in [["Wait","wait"],["Fixed facing","fixed"],["Look at point","look"],["Release facing","release"],["Go gate","go"]]:
+		var button:=Button.new()
+		button.text=item[0]
+		button.custom_minimum_size=Vector2(100,48)
+		var command: String="action_"+item[1]
+		button.pressed.connect(func(): commands.append(command))
+		action_row.add_child(button)
+	var sequence_row:=HBoxContainer.new()
+	action_panel.add_child(sequence_row)
+	action_options=OptionButton.new()
+	action_options.custom_minimum_size=Vector2(220,48)
+	sequence_row.add_child(action_options)
+	for item in [["Earlier","earlier"],["Later","later"],["Remove action","remove"]]:
+		var button:=Button.new()
+		button.text=item[0]
+		button.custom_minimum_size=Vector2(100,48)
+		var command: String="action_"+item[1]
+		button.pressed.connect(func(): commands.append(command))
+		sequence_row.add_child(button)
+	action_panel.hide()
 	var hint:=Label.new()
 	hint.text="DEV PREVIEW | provisional assets | not a finished mission"
 	panel.add_child(hint)
@@ -285,6 +333,7 @@ func _reset_edit() -> void:
 	edit_mode=false
 	insert_mode=false
 	selected_node=-1
+	action_pick=""
 
 func _pick_node(plan,screen: Vector2) -> int:
 	var best:=NODE_PICK_PX
@@ -315,6 +364,26 @@ func _insert_at(plan,screen: Vector2) -> int:
 		previous=point
 	return plan.insert_before(before_id,chosen) if before_id>=0 else -1
 
+func _node_actions(plan,id: int) -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	for node in plan.snapshot():
+		if int(node["id"])==id:
+			for action in node["actions"]:
+				result.append(action)
+			break
+	return result
+
+func _append_action(action: Dictionary) -> bool:
+	var plan=actors[selected]["plan"]
+	var list:=_node_actions(plan,selected_node)
+	list.append(action)
+	if not Actions.valid_list(list) or not plan.set_actions(selected_node,list):
+		status.text="Invalid or full waypoint action list."
+		return false
+	action_signature=""
+	status.text="Waypoint action added."
+	return true
+
 func _handle_event(event: Dictionary) -> void:
 	var p:=_world_point(event["point"])
 	var kind: String=event["type"]
@@ -329,6 +398,21 @@ func _handle_event(event: Dictionary) -> void:
 		var entry: Dictionary=actors[selected]
 		var plan=entry["plan"]
 		if kind=="down" and pointer==-1:
+			if not action_pick.is_empty():
+				for node in plan.snapshot():
+					if int(node["id"])==selected_node:
+						var origin: Vector2=node["point"]
+						var offset:=p-origin
+						if offset.length()<0.05 or not p.is_finite():
+							status.text="Choose a point away from the waypoint."
+							return
+						if action_pick=="fixed":
+							_append_action({"type":"fixed","angle":atan2(offset.x,offset.y)})
+						else:
+							_append_action({"type":"look","point":p})
+						break
+				action_pick=""
+				return
 			if insert_mode:
 				selected_node=_insert_at(plan,event["point"])
 				insert_mode=false
@@ -382,6 +466,38 @@ func _command(command: String) -> void:
 	var entry: Dictionary=actors[selected]
 	var f=entry["follower"]
 	var plan=entry["plan"]
+	if command=="go_signal":
+		if running:
+			go_pulse=true
+		return
+	if command.begins_with("action_") and edit_mode and not running and selected_node>=0:
+		_reset_pointer()
+		insert_mode=false
+		action_pick=""
+		var kind:=command.trim_prefix("action_")
+		if kind in ["fixed","look"]:
+			action_pick=kind
+			status.text="Tap a point to define the facing direction."
+		elif kind=="wait":
+			_append_action({"type":"wait","seconds":wait_seconds.value})
+		elif kind in ["release","go"]:
+			_append_action({"type":kind})
+		elif kind in ["earlier","later","remove"]:
+			var list:=_node_actions(plan,selected_node)
+			var index:=action_options.selected
+			if index>=0 and index<list.size():
+				if kind=="remove":
+					list.remove_at(index)
+				else:
+					var next:=index+(-1 if kind=="earlier" else 1)
+					if next<0 or next>=list.size():
+						return
+					var item:=list[index]
+					list[index]=list[next]
+					list[next]=item
+				plan.set_actions(selected_node,list)
+				action_signature=""
+		return
 	if command=="edit" and not running:
 		_reset_pointer()
 		if edit_mode:
@@ -395,8 +511,7 @@ func _command(command: String) -> void:
 				status.text="Cannot rebase remaining route."
 				return
 			var replacement=Follower.new(f.position_m,entry["clearance"].segment_clear)
-			replacement.facing_rad=f.facing_rad
-			replacement.fixed_facing=f.fixed_facing
+			replacement.copy_facing(f)
 			entry["follower"]=replacement
 		if plan.snapshot().is_empty():
 			status.text="Draw a route before editing."
@@ -408,6 +523,7 @@ func _command(command: String) -> void:
 	if command=="insert" and edit_mode and not running:
 		_reset_pointer()
 		insert_mode=not insert_mode
+		action_pick=""
 		selected_node=-1
 		status.text="Tap a route segment to insert." if insert_mode else "Edit | Tap a waypoint."
 		return
@@ -420,14 +536,18 @@ func _command(command: String) -> void:
 			status.text="Cannot remove waypoint: action or blocked shortcut."
 		return
 	if command=="clear" and not running:
-		for node in plan.snapshot():
+		if f.status=="awaiting_action":
+			status.text="Resolve the pending waypoint action first."
+			return
+		var unexecuted: Array=plan.snapshot() if f.status=="idle" else f.remaining_nodes()
+		for node in unexecuted:
 			if not node["actions"].is_empty():
 				status.text="Route has actions | Explicit removal required."
 				return
 		_reset_edit()
 		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear)
 		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear)
-		entry["follower"].facing_rad=f.facing_rad
+		entry["follower"].copy_facing(f)
 		return
 	if command!="toggle":
 		return
@@ -443,7 +563,7 @@ func _command(command: String) -> void:
 			var follower=actor_entry["follower"]
 			if follower.status=="idle":
 				follower.load_route(actor_entry["plan"],float(clips["walk_forward"]["score"]["estimated_speed_mps"]))
-			if follower.resume():
+			if follower.resume() or follower.status=="awaiting_action":
 				any=true
 		running=any
 		status.text="Executing routes" if any else "Draw a route first."
@@ -474,15 +594,37 @@ func _draw_routes() -> void:
 			_line(previous,p,color)
 			if i==selected and not running:
 				var focused:=edit_mode and int(node["id"])==selected_node
-				_ring(p,0.13 if focused else 0.065,Color("#ffd76a") if focused else color,12)
+				_ring(p,0.13 if focused else 0.065,Color("#ffd76a") if focused or not node["actions"].is_empty() else color,12)
+				if not node["actions"].is_empty():
+					_ring(p,0.17,Color("#ffd76a"),12)
 			previous=p
 		_ring(f.position_m,0.38 if i==selected else 0.29,color,24)
+		var heading:=Vector2(sin(f.facing_rad),cos(f.facing_rad))
+		_line(f.position_m,f.position_m+heading*0.6,Color("#ffd76a") if f.fixed_facing or f.look_target!=null else color)
+		if i==selected and f.look_target is Vector2:
+			_line(f.position_m,f.look_target,Color("#ffd76a"))
 	route_geometry.surface_end()
 	edit_button.disabled=running
 	edit_button.text="Done editing" if edit_mode else "Edit route"
 	insert_button.visible=edit_mode and not running
 	insert_button.text="Cancel insert" if insert_mode else "Insert node"
 	delete_button.visible=edit_mode and not running and selected_node>=0
+	action_panel.visible=edit_mode and not running and selected_node>=0
+	if action_panel.visible:
+		var list:=_node_actions(actors[selected]["plan"],selected_node)
+		var signature:=str(selected)+":"+str(selected_node)+":"+str(list)
+		if signature!=action_signature:
+			action_signature=signature
+			action_options.clear()
+			for action in list:
+				action_options.add_item(actors[selected]["action_runner"].label(action))
+			if not list.is_empty():
+				action_options.select(list.size()-1)
+	go_button.visible=false
+	for entry in actors:
+		if running and entry["action_runner"].waiting_signal:
+			go_button.show()
+			break
 
 func _physics_process(delta: float) -> void:
 	if not ready_to_play:
@@ -551,6 +693,19 @@ func _physics_process(delta: float) -> void:
 			_fail("Smoke waypoint deletion changed identity.")
 			return
 		print("V2_ROUTE_EDITOR_SMOKE PASS")
+		_handle_event({"type":"down","point":goal_screen,"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		wait_seconds.value=0.3
+		_command("action_wait")
+		_command("action_fixed")
+		var facing_screen:=_screen_point(start+Vector2(0.8,0.6))
+		_handle_event({"type":"down","point":facing_screen,"id":7})
+		_handle_event({"type":"up","point":facing_screen,"id":7})
+		_command("action_go")
+		var sequence:=_node_actions(plan,first_id)
+		if sequence.size()!=3 or sequence[0]["type"]!="wait" or sequence[1]["type"]!="fixed" or sequence[2]["type"]!="go":
+			_fail("Smoke contextual action sequence failed.")
+			return
 		_command("toggle")
 		if not running:
 			_fail("Smoke execution did not start.")
@@ -578,30 +733,50 @@ func _physics_process(delta: float) -> void:
 			if not running:
 				_fail("Smoke resume failed.")
 				return
+	if smoke and smoke_resumed and running:
+		var follower=actors[1]["follower"]
+		var runner=actors[1]["action_runner"]
+		if follower.status=="awaiting_action":
+			smoke_action_ticks+=1
+			if runner.waiting_signal and smoke_action_ticks>=30 and not smoke_go_sent:
+				if not follower.fixed_facing or absf(follower.facing_rad)>0.01:
+					_fail("Smoke facing action not applied.")
+					return
+				_command("go_signal")
+				smoke_go_sent=true
 	var active:=false
 	clock+=delta
 	for entry in actors:
 		var f=entry["follower"]
 		var actor: Node3D=entry["actor"]
-		var travelled: float=f.tick(delta) if running else 0.0
+		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse)
+		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
 		if travelled>0:
 			entry["phase"]+=delta
 			var direction: Array=clips["walk_forward"]["score"]["direction_xz"]
-			actor.rotation.y=f.facing_rad-atan2(float(direction[0]),float(direction[1]))
+			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad-atan2(float(direction[0]),float(direction[1])),delta*8.0)
 			_pose(entry,"walk_forward",float(entry["phase"]))
 		elif running or f.status in ["idle","completed","blocked"]:
 			_pose(entry,"idle",clock)
-		if not f.paused:
+			if running and (f.fixed_facing or f.look_target!=null):
+				var direction: Array=clips["walk_forward"]["score"]["direction_xz"]
+				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad-atan2(float(direction[0]),float(direction[1])),delta*8.0)
+		if not f.paused or f.status=="awaiting_action":
 			active=true
+		if running and action_pending:
+			var progress: String=entry["action_runner"].progress()
+			if not progress.is_empty():
+				status.text=progress
+	go_pulse=false
 	if running and not active:
 		running=false
 		status.text="Route finished or blocked | clear to plan again."
 	_draw_routes()
 	if smoke and smoke_resumed and not running:
 		var goal: Vector2=actors[1]["start"]+Vector2(0.8,0)
-		if actors[1]["follower"].position_m.distance_to(goal)>0.002:
-			_fail("Smoke route failed.")
+		if actors[1]["follower"].position_m.distance_to(goal)>0.002 or not smoke_go_sent or smoke_action_ticks<30:
+			_fail("Smoke route or action sequence failed.")
 		else:
 			var other=actors[0]["follower"]
 			if other.position_m.distance_to(actors[0]["start"])>0.002:
@@ -611,5 +786,6 @@ func _physics_process(delta: float) -> void:
 			if not actors[1]["plan"].snapshot().is_empty() or actors[1]["plan"].anchor().distance_to(goal)>0.002:
 				_fail("Smoke clear did not preserve actor position.")
 				return
+			print("V2_WAYPOINT_ACTION_SMOKE PASS")
 			print("V2_ANDROID_PREVIEW_SMOKE PASS")
 			get_tree().quit(0)

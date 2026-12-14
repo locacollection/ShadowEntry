@@ -98,6 +98,8 @@ jobs:
           grep -F "V2_ENVIRONMENT failures=0" .work/fixture/environment-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/route_movement_test.gd 2>&1 | tee .work/fixture/route-movement-test.log
           grep -F "V2_ROUTE_MOVEMENT failures=0" .work/fixture/route-movement-test.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/waypoint_actions_test.gd 2>&1 | tee .work/fixture/waypoint-actions-test.log
+          grep -F "V2_WAYPOINT_ACTIONS failures=0" .work/fixture/waypoint-actions-test.log
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/*.log; then exit 1; fi
       - name: Review native architecture with real PBR source maps
         shell: bash

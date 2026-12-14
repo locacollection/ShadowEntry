@@ -34,6 +34,7 @@ grep -F 'V2_ANDROID_PREVIEW_READY actors=2' "$dist/smoke.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_ROUTE_EDITOR_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_PAUSED_ROUTE_EDIT_SMOKE PASS' "$dist/smoke.log"
+grep -F 'V2_WAYPOINT_ACTION_SMOKE PASS' "$dist/smoke.log"
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
 
 # Automated review is the default; only explicit --apk requests export.
