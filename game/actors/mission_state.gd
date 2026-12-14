@@ -7,10 +7,10 @@ var elapsed_s: float=0.0
 var completed: int=0
 var _definition: Dictionary={}
 
-func configure(map: Dictionary,document: Variant) -> bool:
+func configure(map: Dictionary,document: Variant,population: Variant=null) -> bool:
 	if not _definition.is_empty():
 		return false
-	var resolved:=Document.resolve(map,document)
+	var resolved:=Document.resolve(map,document,population)
 	if resolved.is_empty():
 		return false
 	_definition=resolved
@@ -43,7 +43,7 @@ func total() -> int:
 func remaining_s() -> float:
 	return maxf(0.0,float(_definition.get("time_limit",0.0))-elapsed_s)
 
-func tick(delta: float,positions: Dictionary,door_states: Dictionary) -> void:
+func tick(delta: float,positions: Dictionary,door_states: Dictionary,entity_states: Dictionary={}) -> void:
 	if status!="active" or not is_finite(delta) or delta<=0.0 or delta>1.0:
 		return
 	elapsed_s=minf(float(_definition["time_limit"]),elapsed_s+delta)
@@ -60,6 +60,9 @@ func tick(delta: float,positions: Dictionary,door_states: Dictionary) -> void:
 				achieved=point.distance_to(goal["point"])<=float(goal["radius"])
 		"door_state":
 			achieved=door_states.get(goal["door_id"])==goal["state"]
+		"civilian_check_in":
+			var state: Variant=entity_states.get(goal["entity_id"])
+			achieved=state is Dictionary and state.get("checked_in") is bool and state["checked_in"]
 	if achieved:
 		completed+=1
 		if completed==total():
