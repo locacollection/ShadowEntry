@@ -648,12 +648,12 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Package native gameplay visual review
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'pull_request' && github.head_ref == 'v2/visual-review-evidence') || github.event_name == 'workflow_dispatch'
         run: |
           python dev/production/package_visual_review.py gameplay
           echo "Native gameplay screenshot review: original PNG files, 16 MiB cap; not visual approval." >> "$GITHUB_STEP_SUMMARY"
       - name: Deliver compact gameplay screenshots
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'pull_request' && github.head_ref == 'v2/visual-review-evidence') || github.event_name == 'workflow_dispatch'
         id: visual_review_upload
         continue-on-error: true
         uses: actions/upload-artifact@v4
