@@ -28,7 +28,7 @@ func bind(actor: Node3D,skeleton: Skeleton3D,mounts: Dictionary) -> bool:
 			return false
 		var bone:=skeleton.global_transform*skeleton.get_bone_global_pose(index)
 		var offset:=bone.affine_inverse()*mount.global_transform
-		if not offset.is_finite() or not offset.basis.get_scale().is_equal_approx(Vector3.ONE):
+		if not offset.is_finite() or offset.basis.get_scale().distance_to(Vector3.ONE)>0.005:
 			return false
 		for existing in pending.values():
 			if existing["mount"]==mount or existing["socket"]==socket:
@@ -74,7 +74,7 @@ func inspect() -> String:
 		var bone:=_skeleton.global_transform*_skeleton.get_bone_global_pose(int(slot["bone_index"]))
 		var actual:=bone.affine_inverse()*mount.global_transform
 		var expected: Transform3D=slot["offset"]
-		if not actual.is_finite() or not actual.basis.get_scale().is_equal_approx(Vector3.ONE):
+		if not actual.is_finite() or actual.basis.get_scale().distance_to(Vector3.ONE)>0.005:
 			return "Equipment transform is invalid: "+id
 		var position_error:=actual.origin.distance_to(expected.origin)
 		var basis_error:=maxf((actual.basis.x-expected.basis.x).length(),maxf((actual.basis.y-expected.basis.y).length(),(actual.basis.z-expected.basis.z).length()))
