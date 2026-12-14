@@ -11,6 +11,7 @@ GROUPS = {
     "gameplay": {
         "gameplay-standing": ".work/android-preview-dist/equipment-review/gameplay-standing.png",
         "gameplay-crouched": ".work/android-preview-dist/equipment-review/gameplay-crouched.png",
+        "mission-arrival": ".work/android-preview-dist/equipment-review/mission-arrival.png",
         "oblique-equipped": ".work/android-preview-dist/equipment-review/oblique-equipped.png",
         "furnished-top": ".work/bedroom-review/integrated-top.png",
         "furnished-oblique": ".work/bedroom-review/integrated-angled.png",
