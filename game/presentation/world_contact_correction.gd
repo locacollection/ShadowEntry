@@ -148,3 +148,81 @@ static func leg(s: Skeleton3D,actor: Node3D,side: String,offset: Vector2) -> boo
 	var actual:=s.get_bone_global_pose(foot).origin
 	var error:=actor.global_transform.basis.inverse()*s.global_transform.basis*(actual-goal)
 	return error.length()<0.002
+
+
+const Review=preload("res://game/presentation/blend_contact_review.gd")
+
+## Evaluate every attempted pose on the actual target skeleton. A trial may
+## fail because of reach, orientation, or a newly introduced quality reason.
+static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: Array[Dictionary],body_step: Vector2,baseline: Dictionary) -> Dictionary:
+	var best: Dictionary=baseline.duplicate(true)
+	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0}
+	if rows.size()!=poses.size() or baseline.is_empty():
+		return {}
+	if baseline["status"]=="calibration_candidate":
+		return {"result":best,"correction":metadata}
+	var lift:=floor_lift(rows)
+	var zero:=PackedVector2Array()
+	zero.resize(rows.size())
+	var trials: Array[Dictionary]=[]
+	if lift>0.000001:
+		trials.append({"left":zero,"right":zero,"factor":0.0,"lift":lift})
+	for settings in [Vector2(0.12,0.015),Vector2(0.45,0.045),Vector2(1.0,0.12)]:
+		var left:=fit(rows,"ball_l",body_step,settings.x,settings.y)
+		var right:=fit(rows,"ball_r",body_step,settings.x,settings.y)
+		if left.size()!=rows.size() or right.size()!=rows.size():
+			return {}
+		for factor in [1.0,0.65,0.35]:
+			trials.append({"left":left,"right":right,"factor":factor,"lift":lift})
+	for trial in trials:
+		metadata["trials"]+=1
+		var measured: Array[Dictionary]=[]
+		var valid:=true
+		var max_offset:=0.0
+		var max_error:=0.0
+		var trial_lift:=float(trial["lift"])
+		var factor:=float(trial["factor"])
+		for i in range(rows.size()):
+			restore(s,poses[i])
+			var l: Vector2=trial["left"][i]*factor
+			var r: Vector2=trial["right"][i]*factor
+			max_offset=maxf(max_offset,maxf(l.length(),r.length()))
+			if not lift_pelvis(s,actor,trial_lift) or not leg(s,actor,"l",l) or not leg(s,actor,"r",r):
+				valid=false
+				break
+			var actual:=Review.sample(s,actor)
+			if actual.is_empty():
+				valid=false
+				break
+			for name in Review.FEET:
+				var delta:=l if name.ends_with("_l") else r
+				var expected: Vector3=rows[i][name]+Vector3(delta.x,trial_lift,delta.y)
+				var error: float=actual[name].distance_to(expected)
+				max_error=maxf(max_error,error)
+				if error>0.003:
+					valid=false
+					break
+			if not valid:
+				break
+			measured.append(actual)
+		if not valid:
+			metadata["rejected_ik"]+=1
+			continue
+		var result:=Review.measure(measured,body_step)
+		if result.is_empty():
+			return {}
+		var new_reason:=false
+		for reason in result["reasons"]:
+			if reason not in baseline["reasons"]:
+				new_reason=true
+		var improved: bool=result["reasons"].size()<best["reasons"].size() or (result["reasons"].size()==best["reasons"].size() and float(result["median_world_slip_mps"])<float(best["median_world_slip_mps"])-0.00001)
+		if new_reason or not improved:
+			metadata["rejected_quality"]+=1
+			continue
+		best=result
+		metadata["applied"]=true
+		metadata["lift_m"]=trial_lift
+		metadata["max_offset_m"]=max_offset
+		metadata["max_pose_error_m"]=max_error
+	restore(s,poses[-1])
+	return {"result":best,"correction":metadata}
