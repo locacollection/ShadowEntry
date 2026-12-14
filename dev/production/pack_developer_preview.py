@@ -63,12 +63,30 @@ folder = "directional-retarget"
 motion = read(f"{folder}/retarget_report.json")
 quality = read(f"{folder}/directional_quality_report.json")
 assert motion["approval"] is quality["approval"] is False and motion["source_family"] == "100STYLE"
-for name in ("walk_forward_mocap", "walk_back", "walk_left", "walk_right"):
+for name in ("walk_forward_mocap", "walk_left", "walk_right"):
     row, = (r for r in motion["clips"] if r["id"] == name)
     score, = (r for r in quality["clips"] if r["id"] == name)
     assert score["status"] == "calibration_candidate" and not score["reasons"]
     assert row["source_license"] == "CC-BY-4.0" and row["source_credit"] == "The 100STYLE Dataset - Ian Mason"
     model(folder, name, row["sha256"])
+# Pinned genuine source alternative, independently selected by PR #234.
+folder = "backward-retarget"
+motion = read(f"{folder}/retarget_report.json")
+quality = read(f"{folder}/backward_quality_report.json")
+comparison = read(f"{folder}/backward_contact_report.json")
+assert motion["approval"] is quality["approval"] is comparison["approval"] is False
+assert motion["source_family"] == "100STYLE_backward_review"
+name = "walk_back_alt_1"
+row, = (r for r in motion["clips"] if r["id"] == name)
+score, = (r for r in quality["clips"] if r["id"] == name)
+review, = (r for r in comparison["candidates"] if r["id"] == name)
+assert row["source_window_frames"] == [3075,3112] and row["source_recording"] == "Neutral_BW"
+assert row["source_license"] == "CC-BY-4.0" and row["source_credit"] == "The 100STYLE Dataset - Ian Mason"
+assert score["status"] == "calibration_candidate" and not score["reasons"]
+assert review["approval"] is False and review["passing"] == 3 and len(review["directions"]) == 3
+assert all(v["corrected"]["status"]=="calibration_candidate" and not v["corrected"]["reasons"] for v in review["directions"].values())
+model(folder, name, row["sha256"])
+print("V2_BACKWARD_PREVIEW_SELECTION", name, row["source_window_frames"], row["sha256"])
 total = sum((work / f).stat().st_size for f in files)
 if len(files)>100 or total>350*1024*1024:
     raise RuntimeError("Preview payload exceeds bounded mobile staging budget")
