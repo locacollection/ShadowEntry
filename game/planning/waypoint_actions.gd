@@ -7,6 +7,8 @@ var index:=0
 var elapsed:=0.0
 var waiting_signal:=false
 var stance_requested:=false
+var door_requested:=false
+var door_detail:=""
 var error:=""
 var _actions: Array=[]
 
@@ -30,6 +32,9 @@ static func valid(action: Variant) -> bool:
 			return (start is float or start is int) and (end is float or end is int) and (seconds is float or seconds is int) and is_finite(float(start)) and is_finite(float(end)) and is_finite(float(seconds)) and absf(angle_difference(float(start),float(end)))>=0.05 and float(seconds)>=0.2 and float(seconds)<=MAX_WAIT
 		"stance":
 			return action.get("value") in ["stand","crouch"]
+		"door":
+			var id: Variant=action.get("door_id")
+			return id is String and not id.is_empty() and id.length()<=64 and action.get("target") in ["open","closed"]
 		"release","go":
 			return true
 	return false
@@ -49,6 +54,7 @@ func label(action: Dictionary) -> String:
 		"look": return "Look at point"
 		"pie": return "Slice the Pie %.1fs"%float(action["seconds"])
 		"stance": return "Crouch" if action.get("value")=="crouch" else "Stand"
+		"door": return ("Open " if action.get("target")=="open" else "Close ")+String(action.get("door_id",""))
 		"release": return "Release facing"
 		"go": return "Wait for go code"
 	return "Invalid action"
@@ -62,6 +68,8 @@ func progress() -> String:
 	var detail:=label(action)
 	if action["type"] in ["wait","pie"]:
 		detail+=" (%.1fs left)"%maxf(0.0,float(action["seconds"])-elapsed)
+	if action["type"]=="door" and not door_detail.is_empty():
+		detail+=" | "+door_detail
 	return "%d/%d %s"%[index+1,_actions.size(),detail]
 
 func _reset() -> void:
@@ -70,12 +78,14 @@ func _reset() -> void:
 	elapsed=0.0
 	waiting_signal=false
 	stance_requested=false
+	door_requested=false
+	door_detail=""
 	_actions=[]
 	error=""
 
 ## Return true while a waypoint is pending. Never consume movement time here.
 ## Go is a one-tick pulse, accepted only by an already waiting gate.
-func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Variant=null) -> bool:
+func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Variant=null,doors: Variant=null,owner: int=-1) -> bool:
 	if follower.status!="awaiting_action":
 		_reset()
 		return false
@@ -132,6 +142,39 @@ func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Varia
 					return true
 				# A completed stance is observed on a later tick, after the
 				# pose transition owned by the simulation has finished.
+			"door":
+				if doors==null or owner<0:
+					error="Door controller unavailable"
+					return true
+				var id: String=action["door_id"]
+				var target: String=action["target"]
+				var result: String=""
+				if door_requested:
+					result=doors.progress(id,target,owner)
+					if result=="blocked":
+						doors.cancel(id,owner)
+						door_requested=false
+						elapsed=0.0
+					if result=="moving" or result=="blocked":
+						door_detail=result
+						return true
+				else:
+					elapsed+=delta
+					if not door_detail.is_empty() and elapsed<0.25:
+						return true
+					elapsed=0.0
+					result=doors.request(id,target,follower.position_m,owner)
+					if result=="started":
+						door_requested=true
+						door_detail="moving"
+						return true
+				if result!="done":
+					door_detail=result
+					if result in ["invalid","out_of_range"]:
+						error="Door action "+result
+					return true
+				# The physical leaf reaches its final pose before the action
+				# acknowledges the waypoint; movement starts on a later tick.
 			"go":
 				waiting_signal=true
 				if not can_signal:
@@ -141,6 +184,8 @@ func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Varia
 		elapsed=0.0
 		waiting_signal=false
 		stance_requested=false
+		door_requested=false
+		door_detail=""
 	var done:=node_id
 	_reset()
 	if follower.acknowledge_waypoint(done):
