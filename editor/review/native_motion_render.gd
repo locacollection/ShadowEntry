@@ -2,6 +2,7 @@ extends SceneTree
 ## Native playback and quantitative diagnostics. No gameplay approval.
 const Assembly = preload("res://editor/review/character_assembly.gd")
 const CLIPS := ["idle","walk_forward","run_forward","crouch_idle","crouch_walk"]
+const MOCAP_CLIPS := ["walk_forward_mocap","walk_back","walk_left","walk_right"]
 var failures := 0
 
 func _initialize() -> void:
@@ -171,7 +172,12 @@ func _run() -> void:
 	var character_dir := OS.get_environment("SE_CHARACTER_REVIEW")
 	var report := Assembly._read(dir.path_join("retarget_report.json"))
 	var base := Assembly._read(character_dir.path_join("clothed_report.json"))
-	if dir.is_empty() or character_dir.is_empty() or report.get("approval")!=false or report.get("target_sha256")!=base.get("sha256") or not report.get("clips") is Array or report["clips"].size()!=5:
+	var expected: Array= MOCAP_CLIPS if OS.get_environment("SE_MOTION_FAMILY")=="100STYLE" else CLIPS
+	if expected==MOCAP_CLIPS and report.get("source_family")!="100STYLE":
+		push_error("Wrong directional motion family")
+		quit(1)
+		return
+	if dir.is_empty() or character_dir.is_empty() or report.get("approval")!=false or report.get("target_sha256")!=base.get("sha256") or not report.get("clips") is Array or report["clips"].size()!=expected.size():
 		push_error("Missing verified motion inputs")
 		quit(1)
 		return
@@ -216,7 +222,7 @@ func _run() -> void:
 	camera.current=true
 	var seen := []
 	for row in report["clips"]:
-		if row.get("id") not in CLIPS or row.get("id") in seen:
+		if row.get("id") not in expected or row.get("id") in seen:
 			check(false,"Unexpected clip identity")
 			continue
 		seen.append(row["id"])

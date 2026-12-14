@@ -22,3 +22,11 @@ The extractor searches around measured windows for 24–64 frame cycles at 30 Hz
 A constant yaw normalization brings the measured average heading to the source rest heading. Horizontal root translation is removed from each frame while preserving vertical motion and local articulation. The exported GLB contains animation and hierarchy only, not the source character or texture assets. A separate re-read verifies its root drift and motion data. The original recorded seam is retained, not hidden by blending. These are source-stage candidates, not dressed-rig or visual approval.
 
 Next gate: retarget only measured cycle candidates onto the existing 53-bone dressed operator, verify glTF structure and Godot playback, repeat native seam and foot metrics, and review at gameplay zoom. Diagonal motion remains a separate requirement.
+
+## Dressed-rig directional retarget review
+
+PR #224 produced four cycle candidates (forward 43 frames, backward 38, left 38, right 39). Source-stage toe seams were 0.087, 0.044, 0.050 and 0.031 m respectively. These numbers are not native shoe contact results.
+
+The existing retarget solver now supports an explicit 100STYLE mode without replacing the baseline CC0 animations. It retains bounded lateral pelvis sway as well as vertical displacement, applies semantic joint and segment alignment, and produces a separate directional review directory. The review carries recording and cycle hashes, original frame ranges, license/credit, source speeds and expected native direction. All four must import into Godot on the same dressed 53-bone rest skeleton, without root drift or animated scale. Native foot traces are compared against source/bake traces; estimated planted-foot travel must point within 30 degrees of its intended cardinal axis and stay near scaled measured source speed. Failed candidates are classified as blocked, not used by the preview.
+
+No directional asset is registered for production or shipped by this change. Native measurements and subsequent gameplay-scale visual review are separate gates; diagonal locomotion is not yet qualified.

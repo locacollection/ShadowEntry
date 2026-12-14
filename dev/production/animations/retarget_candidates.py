@@ -1,4 +1,4 @@
-"""Bake real CC0 source motion onto the verified dressed rig for review only."""
+"""Bake verified licensed source motion onto the dressed rig for review only."""
 import bpy, hashlib, json, math, re, sys
 from pathlib import Path
 from mathutils import Vector, Quaternion
@@ -7,15 +7,24 @@ from motion_source import DIGEST
 from source_hierarchy import SourceHierarchy
 from scale_sanitizer import strip_redundant_scale
 
-motion,target,out=map(Path,sys.argv[sys.argv.index("--")+1:])
+args=sys.argv[sys.argv.index("--")+1:]
+mocap=len(args)==4 and args[3]=="--mocap"
+if len(args)!=3 and not mocap: raise ValueError("Expected motion, target, output and optional --mocap")
+motion,target,out=map(Path,args[:3])
 out.mkdir(parents=True,exist_ok=False)
-report=json.loads((motion/"motion_source_report.json").read_text())
-assert report["archive_sha256"]==DIGEST and report["approval"] is False
+report=json.loads((motion/("cycle_report.json" if mocap else "motion_source_report.json")).read_text())
+assert report["approval"] is False
+if mocap:
+    assert report["license"]=="CC-BY-4.0" and report["source_revision"]=="2afae61ddd67cdf2d6476beb49128b2044752801"
+    assert {row["id"] for row in report["clips"]}=={"walk_forward_mocap","walk_back","walk_left","walk_right"}
+    assert len(report["clips"])==4 and all(row["status"]=="cycle_candidate" and row["approval"] is False for row in report["clips"])
+else:
+    assert report["archive_sha256"]==DIGEST
 target_report=json.loads((target/"clothed_report.json").read_text())
 target_file=target/"clothed_candidate.glb"
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 assert target_report["sha256"]==sha(target_file) and target_report["rig"]=="se_humanoid_v1"
-CLIPS={"idle":"Idle_relaxed","walk_forward":"Walk_forwards","run_forward":"Run_jog_forwards","crouch_idle":"Idle_crouching","crouch_walk":"Walk_crouched_forwards"}
+CLIPS={row["id"]:row["id"] for row in report["clips"]} if mocap else {"idle":"Idle_relaxed","walk_forward":"Walk_forwards","run_forward":"Run_jog_forwards","crouch_idle":"Idle_crouching","crouch_walk":"Walk_crouched_forwards"}
 ALIASES={
  "pelvis":["pelvis","hips","hip"],"spine_01":["spine_01","spine","spine1","spine.001"],
  "spine_02":["spine_02","chest","spine2","spine.001","spine.002","spine1"],
@@ -90,9 +99,14 @@ def align_segment(desired,local_segment,source_segment):
 
 results=[]
 for label,clip in CLIPS.items():
-    matches=[(row,c) for row in report["models"] for c in row["clips"] if c["name"]==clip]
-    if len(matches)!=1: raise ValueError("Expected unique source clip "+clip)
-    row,meta=matches[0];source=motion/"models"/row["file"]
+    if mocap:
+        row=next(row for row in report["clips"] if row["id"]==clip)
+        meta=row
+        source=motion/(clip+".glb")
+    else:
+        matches=[(row,c) for row in report["models"] for c in row["clips"] if c["name"]==clip]
+        if len(matches)!=1: raise ValueError("Expected unique source clip "+clip)
+        row,meta=matches[0];source=motion/"models"/row["file"]
     assert sha(source)==row["sha256"]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=bpy.context.scene;scene.render.fps=30
@@ -112,8 +126,16 @@ for label,clip in CLIPS.items():
     src_rest={name:src.rest_world[s].to_quaternion().normalized() for name,s in links.items()}
     dst_rest={p.name:rest_world(dst,p.name) for p in bones}
     root_world=dst.matrix_world.to_quaternion().normalized()
-    moving=label in ("walk_forward","run_forward","crouch_walk")
+    moving=mocap or label in ("walk_forward","run_forward","crouch_walk")
     alignment=facing_alignment(src,dst,links)
+    expected_direction=None
+    if mocap:
+        right=(dst.matrix_world @ dst.data.bones["thigh_r"].head_local)-(dst.matrix_world @ dst.data.bones["thigh_l"].head_local)
+        right.z=0
+        right.normalize()
+        forward=Vector((0,0,1)).cross(right)
+        expected={"forward":forward,"backward":-forward,"left":-right,"right":right}[row["direction"]]
+        expected_direction=[float(expected.x),float(-expected.y)]
     segment_children={stem+"_"+side:child+"_"+side for side in ("l","r") for stem,child in (("thigh","calf"),("calf","foot"),("foot","ball"))}
     segment_children={name:child for name,child in segment_children.items() if name in links and child in links}
     local_segments={name:dst.data.bones[name].matrix_local.inverted().to_3x3() @ (dst.data.bones[child].head_local-dst.data.bones[name].head_local) for name,child in segment_children.items()}
@@ -158,7 +180,11 @@ for label,clip in CLIPS.items():
         dz=delta.z*ratio
         if abs(dz)>1.0: raise ValueError("Pelvis displacement outlier")
         world_to_hip=(dst.matrix_world @ hip.bone.matrix_local).to_3x3().inverted()
-        hip.location=world_to_hip @ Vector((0,0,dz))
+        horizontal=Vector((0,0,0))
+        if mocap:
+            horizontal=alignment @ Vector((delta.x*ratio,delta.y*ratio,0))
+            if horizontal.length>.35: raise ValueError("In-place pelvis displacement outlier")
+        hip.location=world_to_hip @ (horizontal+Vector((0,0,dz)))
         bpy.context.view_layer.update()
         correction=0.0
         if moving:
@@ -171,7 +197,7 @@ for label,clip in CLIPS.items():
             if not math.isfinite(correction) or abs(correction)>0.65:
                 raise ValueError("Ground correction outside bounded review range")
             dz+=correction
-            hip.location=world_to_hip @ Vector((0,0,dz))
+            hip.location=world_to_hip @ (horizontal+Vector((0,0,dz)))
             bpy.context.view_layer.update()
             actual_low=min((dst.matrix_world @ dst.pose.bones[name].head).z for name in toes)
             if abs(actual_low-source_low)>0.005:
@@ -181,6 +207,7 @@ for label,clip in CLIPS.items():
         samples.append(dz)
         for name in source_feet:
             sp=source_pose[links[name]].translation
+            if mocap: sp=alignment @ sp
             tp=dst.matrix_world @ dst.pose.bones[name].head
             source_feet[name].append([float(sp.x*ratio),float(sp.z*ratio),float(-sp.y*ratio)])
             target_feet[name].append([float(tp.x),float(tp.z),float(-tp.y)])
@@ -197,5 +224,7 @@ for label,clip in CLIPS.items():
     removed_scale_channels=strip_redundant_scale(file)
     (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
     results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"source_duration_s":duration,"time_stretch":time_stretch,"ground_offset_range_m":[min(ground_offsets),max(ground_offsets)],"retarget_method":"grounded_segment_v3" if moving else "rest_rotation_v1","approval":False})
+    if mocap:
+        results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v1"})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
-(out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results},indent=2)+"\n")
+(out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE" if mocap else "CC0_baseline"},indent=2)+"\n")
