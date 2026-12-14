@@ -3,6 +3,10 @@ on:
   pull_request:
     branches: [restart/v2]
     paths:
+      - 'app/developer_preview.gd'
+      - 'scenes/developer_preview.tscn'
+      - 'dev/production/pack_developer_preview.py'
+      - 'dev/production/build_developer_preview.sh'
       - 'dev/production/characters/**'
       - 'dev/production/animations/**'
       - 'dev/production/equipment/**'
@@ -361,3 +365,30 @@ jobs:
           test "$(grep '^V2_EQUIPPED_MOTION_FRAME ' .work/equipped-motion.log | sed 's/.*sha256=//' | sort -u | wc -l)" -eq 3
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/equipped-motion-check.log .work/equipped-motion.log; then exit 1; fi
           grep -E '^V2_EQUIPPED_' .work/equipped-motion.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Java for Android developer preview
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'v2/android-')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build separately installable Android developer preview
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'v2/android-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash dev/production/build_developer_preview.sh
+          echo "Android V2 developer preview: debug signed, candidate assets, no production approval." >> "$GITHUB_STEP_SUMMARY"
+          cat .work/android-preview-dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Deliver developer preview APK
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'v2/android-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowEntry-V2-Preview
+          path: |
+            .work/android-preview-dist/ShadowEntry-V2-Preview.apk
+            .work/android-preview-dist/SHA256SUMS.txt
+            .work/android-preview-dist/apk-info.txt
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
