@@ -72,7 +72,7 @@ def imported(asset):
         bpy.context.view_layer.update()
     root,dims,report=group_asset(asset,objs,m)
     expected=Vector((source_dims.y,source_dims.x,source_dims.z)) if yaw else source_dims
-    if (dims-expected).length()>.002:
+    if math.dist(tuple(dims),tuple(expected))>.002:
         raise ValueError("Orientation normalization unexpectedly changed dimensions")
     report["source_dimensions_m"]=list(source_dims)
     report["normalized_yaw_deg"]=yaw
