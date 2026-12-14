@@ -100,6 +100,8 @@ jobs:
           grep -F "V2_ROUTE_MOVEMENT failures=0" .work/fixture/route-movement-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/waypoint_actions_test.gd 2>&1 | tee .work/fixture/waypoint-actions-test.log
           grep -F "V2_WAYPOINT_ACTIONS failures=0" .work/fixture/waypoint-actions-test.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/door_interaction_test.gd 2>&1 | tee .work/fixture/door-interaction-test.log
+          grep -F "V2_DOOR_INTERACTION failures=0" .work/fixture/door-interaction-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/pose_transition_test.gd 2>&1 | tee .work/fixture/pose-transition-test.log
           grep -F "V2_POSE_TRANSITION failures=0" .work/fixture/pose-transition-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/blend_contact_review_test.gd 2>&1 | tee .work/fixture/blend-contact-test.log
