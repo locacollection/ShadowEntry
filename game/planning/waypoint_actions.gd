@@ -72,6 +72,9 @@ func progress() -> String:
 		detail+=" | "+door_detail
 	return "%d/%d %s"%[index+1,_actions.size(),detail]
 
+func pending_door() -> bool:
+	return node_id>=0 and index<_actions.size() and _actions[index].get("type")=="door"
+
 func _reset() -> void:
 	node_id=-1
 	index=0
