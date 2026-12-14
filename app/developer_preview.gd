@@ -162,7 +162,6 @@ func _ready() -> void:
 		entry["contact_runtime"]=ContactLibrary.Runtime.new()
 		entry["crouch_runtime"]=ContactLibrary.Runtime.new()
 		entry["floor_guard"]=FloorGuard.new()
-		entry["moderate_sampled"]=false
 		entry["follower"].facing_rad=float(entry["facing"])
 		_pose(entry,"idle",0.0,0.0)
 	ready_to_play=true
