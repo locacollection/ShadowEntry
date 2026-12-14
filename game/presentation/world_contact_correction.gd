@@ -235,8 +235,12 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0,"stride_scale":1.0,"method":"unchanged","constrained_trials":0}
 	if rows.size()!=poses.size() or baseline.is_empty():
 		return {}
+	var profile: Dictionary={"left":[],"right":[],"lift_m":0.0,"stride_scale":1.0,"samples":rows.size(),"approval":false}
+	for i in range(rows.size()):
+		profile["left"].append([0.0,0.0])
+		profile["right"].append([0.0,0.0])
 	if baseline["status"]=="calibration_candidate":
-		return {"result":best,"correction":metadata}
+		return {"result":best,"correction":metadata,"profile":profile}
 	var lift:=floor_lift(rows)
 	var zero:=PackedVector2Array()
 	zero.resize(rows.size())
@@ -337,5 +341,47 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 		metadata["max_pose_error_m"]=max_error
 		metadata["stride_scale"]=stride_scale
 		metadata["method"]=trial.get("method","periodic_least_squares")
+		profile["left"]=[]
+		profile["right"]=[]
+		for i in range(rows.size()):
+			var l: Vector2=trial["left"][i]*factor
+			var r: Vector2=trial["right"][i]*factor
+			profile["left"].append([l.x,l.y])
+			profile["right"].append([r.x,r.y])
+		profile["lift_m"]=trial_lift
+		profile["stride_scale"]=stride_scale
 	restore(s,poses[-1])
-	return {"result":best,"correction":metadata}
+	return {"result":best,"correction":metadata,"profile":profile}
+
+
+## Sample a persisted candidate correction without rerunning optimization.
+static func profile_valid(profile: Dictionary) -> bool:
+	var count:=int(profile.get("samples",0))
+	var lift:=float(profile.get("lift_m",-1.0))
+	var stride:=float(profile.get("stride_scale",0.0))
+	if profile.get("approval")!=false or count<20 or count>241 or not is_finite(lift) or lift<0 or lift>MAX_LIFT or not is_finite(stride) or stride<0.85-0.000001 or stride>1.15+0.000001:
+		return false
+	for key in ["left","right"]:
+		var seq: Variant=profile.get(key)
+		if not seq is Array or seq.size()!=count:
+			return false
+		var previous:=Vector2.ZERO
+		for i in range(count):
+			var pair: Variant=seq[i]
+			if not pair is Array or pair.size()!=2 or not (pair[0] is float or pair[0] is int) or not (pair[1] is float or pair[1] is int):
+				return false
+			var p:=Vector2(float(pair[0]),float(pair[1]))
+			if not p.is_finite() or p.length()>MAX_OFFSET+0.000001 or (i>0 and p.distance_to(previous)>MAX_STEP+0.000001):
+				return false
+			previous=p
+		if previous.distance_to(Vector2(float(seq[0][0]),float(seq[0][1])))>0.000001:
+			return false
+	return true
+
+static func profile_offset(profile: Dictionary,key: String,phase: float) -> Vector2:
+	var seq: Array=profile[key]
+	var index:=fposmod(phase,1.0)*float(seq.size()-1)
+	var i:=mini(floori(index),seq.size()-2)
+	var a:=Vector2(float(seq[i][0]),float(seq[i][1]))
+	var b:=Vector2(float(seq[i+1][0]),float(seq[i+1][1]))
+	return a.lerp(b,index-float(i))
