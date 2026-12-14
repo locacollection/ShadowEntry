@@ -22,7 +22,8 @@ static func _median(values: Array[float]) -> float:
 	var ordered:=values.duplicate()
 	ordered.sort()
 	var n:=ordered.size()
-	return (ordered[n/2-1]+ordered[n/2])*0.5 if n%2==0 else ordered[n/2]
+	var mid:=floori(float(n)*0.5)
+	return (ordered[mid-1]+ordered[mid])*0.5 if n%2==0 else ordered[mid]
 
 static func measure(rows: Array[Dictionary],body_step: Vector2) -> Dictionary:
 	if rows.size()<20 or not body_step.is_finite():
