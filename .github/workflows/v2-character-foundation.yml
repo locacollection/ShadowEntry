@@ -23,6 +23,7 @@ on:
       - 'editor/review/bedroom_candidates.gd'
       - 'editor/review/bedroom_placements.json'
       - 'editor/review/lighting_*.json'
+      - 'editor/review/interior_presentation_profile.json'
       - 'dev/production/bedroom/**'
       - 'game/planning/**'
       - 'game/actors/**'
@@ -242,6 +243,17 @@ jobs:
               assert body[:8]==b"\x89PNG\r\n\x1a\n" and hashlib.sha256(body).hexdigest()==digest
           print("V2_BEDROOM_VALIDATION PASS")
           PY
+      - name: Acquire and normalize licensed living room candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          for asset in sofa_03 modern_coffee_table_01; do
+            python dev/production/tools/polyhaven_intake.py "$asset" model ".work/bedroom-sources/$asset"
+          done
+          "$PWD/.work/blender-4.5.3-linux-x64/blender" --background --factory-startup --python-exit-code 1 --python dev/production/bedroom/author_interior_candidates.py -- "$PWD/.work/bedroom-sources" "$PWD/.work/interior-review"
+          for asset in sofa_03 modern_coffee_table_01; do
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/interior-review/$asset.glb" ".work/interior-review/$asset-validation.json"
+          done
       - name: Verify integrated character and furnished room
         shell: bash
         run: |
@@ -648,12 +660,12 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Package native gameplay visual review
-        if: (github.event_name == 'pull_request' && github.head_ref == 'v2/visual-review-evidence') || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'pull_request' && (github.head_ref == 'v2/visual-review-evidence' || github.head_ref == 'v2/visual-upgrade-interior')) || github.event_name == 'workflow_dispatch'
         run: |
           python dev/production/package_visual_review.py gameplay
           echo "Native gameplay screenshot review: original PNG files, 16 MiB cap; not visual approval." >> "$GITHUB_STEP_SUMMARY"
       - name: Deliver compact gameplay screenshots
-        if: (github.event_name == 'pull_request' && github.head_ref == 'v2/visual-review-evidence') || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'pull_request' && (github.head_ref == 'v2/visual-review-evidence' || github.head_ref == 'v2/visual-upgrade-interior')) || github.event_name == 'workflow_dispatch'
         id: visual_review_upload
         continue-on-error: true
         uses: actions/upload-artifact@v4

@@ -41,6 +41,19 @@ func _run() -> void:
 		check(float(day.get_node("Sun").light_energy)>float(night.get_node("Sun").light_energy),"Day and night illumination differ")
 		day.free()
 		night.free()
+	var presentation:=Env.load_profile("res://editor/review/interior_presentation_profile.json",map)
+	check(bool(presentation["ok"]),"Interior presentation profile is valid")
+	if presentation["ok"]:
+		var interior:=Rig.build(map,presentation["profile"],"day")
+		check(interior!=null,"Warm interior preview rig builds")
+		if interior!=null:
+			var lights:=interior.get_node("LocalLights")
+			var shadow_count:=0
+			for light in lights.get_children():
+				if light.shadow_enabled:
+					shadow_count+=1
+			check(lights.get_child_count()==4 and shadow_count==2,"Bounded presentation lighting budget")
+			interior.free()
 	var bad := profile.duplicate(true)
 	bad["map_id"]="another_map"
 	check(not Env.validate(bad,map).is_empty(),"Reject mismatched map")

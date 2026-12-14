@@ -25,7 +25,7 @@ def model(folder, name, digest, validation=None):
     if checks["issues"]["numErrors"] != 0:
         raise RuntimeError(f"Invalid GLB: {name}")
 
-for name in ("wood_floor", "plaster_grey_04"):
+for name in ("wood_floor", "plaster_grey_04", "rough_linen"):
     folder = f"bedroom-sources/{name}"
     report = read(f"{folder}/manifest.json")
     assert report["license"] == "CC0-1.0" and report["approval"] is False
@@ -38,6 +38,11 @@ folder = "bedroom-review"
 room = read(f"{folder}/room_report.json")
 assert room["approval"] is False
 for asset in room["assets"]:
+    model(folder, asset["id"], asset["sha256"])
+folder = "interior-review"
+interior = read(f"{folder}/interior_report.json")
+assert interior["approval"] is False and {r["id"] for r in interior["assets"]}=={"sofa_03","modern_coffee_table_01"}
+for asset in interior["assets"]:
     model(folder, asset["id"], asset["sha256"])
 for palette in ("navy", "charcoal"):
     folder = "appearance-" + palette

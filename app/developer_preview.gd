@@ -2,6 +2,7 @@ extends Node3D
 ## Explicitly isolated developer preview. The production mission catalog is unchanged.
 const Assembly=preload("res://editor/review/character_assembly.gd")
 const Candidates=preload("res://editor/review/bedroom_candidates.gd")
+const InteriorCandidates=preload("res://game/presentation/interior_candidates.gd")
 const Materials=preload("res://editor/review/candidate_materials.gd")
 const Motion=preload("res://editor/review/equipped_room_motion.gd")
 const PoseTransition=preload("res://game/presentation/pose_transition.gd")
@@ -501,6 +502,22 @@ func _door_occupants() -> Array[Dictionary]:
 		result.append_array(mission_entities.occupants())
 	return result
 
+# Thin textile layers only; no furniture proxy or change to physical clearance.
+func _add_floor_textile(source: StandardMaterial3D,center: Vector2,extent: Vector2,tint: Color) -> void:
+	var material:=source.duplicate() as StandardMaterial3D
+	material.albedo_color=tint
+	material.uv1_scale=Vector3(extent.x/0.6,extent.y/0.6,1.0)
+	material.normal_scale=0.5
+	var mesh:=PlaneMesh.new()
+	mesh.size=extent
+	mesh.material=material
+	var rug:=MeshInstance3D.new()
+	rug.name="TextileFloorLayer"
+	rug.mesh=mesh
+	rug.position=Vector3(center.x,0.004,center.y)
+	rug.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rug)
+
 func _build_room(directory: String) -> String:
 	var loaded:=Map.load_document("res://editor/review/lighting_layout.json")
 	if not loaded["ok"]:
@@ -511,21 +528,32 @@ func _build_room(directory: String) -> String:
 		return String(result["error"])
 	map=result["map"]
 	add_child(result["root"])
-	var env:=Env.load_profile("res://editor/review/lighting_profile.json",map)
+	var interior:=InteriorCandidates.build(map,directory.path_join("interior-review"))
+	if not interior["ok"]:
+		return "Living room candidate placement or validation failed."
+	map=interior["map"]
+	add_child(interior["root"])
+	var env:=Env.load_profile("res://editor/review/interior_presentation_profile.json",map)
 	var floor_mat:=Materials.load_candidate(directory.path_join("bedroom-sources/wood_floor"),"wood_floor",1.7)
 	var wall_mat:=Materials.load_candidate(directory.path_join("bedroom-sources/plaster_grey_04"),"plaster_grey_04",2.0)
-	if not env["ok"] or floor_mat==null or wall_mat==null:
+	var textile:=Materials.load_candidate(directory.path_join("bedroom-sources/rough_linen"),"rough_linen",0.6)
+	if not env["ok"] or floor_mat==null or wall_mat==null or textile==null:
 		return "Material or lighting validation failed."
+	wall_mat.albedo_color=Color("#d9cfc0")
+	wall_mat.normal_scale=0.65
+	floor_mat.normal_scale=0.85
 	var glass:=_paint(Color(0.70,0.83,0.89,0.20),0.18)
 	glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	var architecture:=Architecture.build(map,floor_mat,wall_mat,_paint(Color("#444b50"),0.85))
-	var details:=Architecture.build_details(map,_paint(Color("#d9d5ca"),0.55),_paint(Color("#ddd9d0"),0.65),glass)
+	var architecture:=Architecture.build(map,floor_mat,wall_mat,_paint(Color("#33363a"),0.78))
+	var details:=Architecture.build_details(map,_paint(Color("#57483b"),0.62),_paint(Color("#c4b39d"),0.72),glass)
 	var collision:=Collision.build(map)
 	var day:=Rig.build(map,env["profile"],"day")
 	for item in [architecture,details,collision,day]:
 		if item==null:
 			return "World construction failed."
 		add_child(item)
+	_add_floor_textile(textile,Vector2(3.5,2.85),Vector2(3.1,3.25),Color("#777166"))
+	_add_floor_textile(textile,Vector2(8.5,4.0),Vector2(1.75,3.4),Color("#716658"))
 	for i in range(2):
 		var spawn: Dictionary=map["spawns"][i]
 		var palette: String=Assembly.PALETTES[i]
@@ -617,10 +645,11 @@ func _build_room(directory: String) -> String:
 			gait_speeds[id]=_gait_speed(id)
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=9.5
+	camera.size=8.5
 	add_child(camera)
-	camera.position=Vector3(7.8,18,4.0)
-	camera.look_at(Vector3(7.8,0,4.0),Vector3(0,0,-1))
+	var focus:=Vector3(6.7,0,3.6)
+	camera.position=focus+Vector3(0,18,6.55)
+	camera.look_at(focus)
 	camera.current=true
 	camera_gestures=CameraGestures.new(camera,Map.rect(map["bounds_m"]))
 	route_mesh=MeshInstance3D.new()
@@ -878,16 +907,57 @@ func _pose(entry: Dictionary,id: String,dt: float,phase_dt: float) -> void:
 	if not entry["pose_transition"].advance(id,state["source"],entry["skeleton"],state["indices"][i],state["player"],state["clip"],dt,phase_dt):
 		_fail("Invalid animation transition input.")
 
+func _hud_theme() -> Theme:
+	var theme:=Theme.new()
+	theme.default_font_size=16
+	for type in ["Button","OptionButton"]:
+		for state_name in ["normal","hover","pressed","disabled","focus"]:
+			var style:=StyleBoxFlat.new()
+			style.bg_color=Color("#171f27") if state_name in ["normal","disabled"] else Color("#233c4c")
+			style.border_color=Color("#4da8cc") if state_name in ["hover","pressed","focus"] else Color("#46525b")
+			style.set_border_width_all(1)
+			style.set_corner_radius_all(6)
+			style.content_margin_left=9
+			style.content_margin_right=9
+			style.content_margin_top=5
+			style.content_margin_bottom=5
+			theme.set_stylebox(state_name,type,style)
+		theme.set_color("font_color",type,Color("#e7edf2"))
+		theme.set_color("font_disabled_color",type,Color("#89939b"))
+	theme.set_color("font_color","Label",Color("#edf1f4"))
+	theme.set_color("font_outline_color","Label",Color("#10161c"))
+	theme.set_constant("outline_size","Label",5)
+	return theme
+
 func _build_ui() -> void:
 	var layer:=CanvasLayer.new()
 	add_child(layer)
 	var panel:=VBoxContainer.new()
 	layer.add_child(panel)
-	panel.position=Vector2(16,12)
-	panel.add_theme_constant_override("separation",6)
+	var margin:=MarginContainer.new()
+	layer.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for side in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+side,12)
+	var layout:=VBoxContainer.new()
+	layout.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	margin.add_child(layout)
+	layout.theme=_hud_theme()
+	panel.reparent(layout,false)
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_constant_override("separation",4)
+	var spacer:=Control.new()
+	spacer.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	layout.add_child(spacer)
+	var footer:=VBoxContainer.new()
+	footer.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	footer.add_theme_constant_override("separation",4)
+	layout.add_child(footer)
 	status=Label.new()
 	status.text="Loading V2 developer preview..."
-	status.add_theme_font_size_override("font_size",22)
+	status.add_theme_font_size_override("font_size",16)
 	panel.add_child(status)
 	var row:=HBoxContainer.new()
 	panel.add_child(row)
@@ -1028,6 +1098,29 @@ func _build_ui() -> void:
 	panel.add_child(mission_attempt_label)
 	mission_goal_label=Label.new()
 	panel.add_child(mission_goal_label)
+	mission_label.reparent(panel,false)
+	var details:=VBoxContainer.new()
+	details.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	panel.add_child(details)
+	for item in [hint,equipment_label,door_label,fog_button,mission_row,mission_attempt_label]:
+		item.reparent(details,false)
+	details.hide()
+	var details_button:=Button.new()
+	details_button.text="Mission / tools"
+	details_button.custom_minimum_size=Vector2(128,48)
+	details_button.pressed.connect(func(): details.visible=not details.visible)
+	row.add_child(details_button)
+	action_panel.reparent(footer,false)
+	edit_row.reparent(footer,false)
+	edit_row.alignment=BoxContainer.ALIGNMENT_CENTER
+	for container in [row,edit_row,action_panel,action_row,sequence_row,door_row,civilian_row,mission_row]:
+		container.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for item in row.get_children():
+		if item is Button:
+			item.custom_minimum_size=Vector2(112,48)
+	for item in edit_row.get_children():
+		if item is Button:
+			item.custom_minimum_size=Vector2(112,48)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not ready_to_play:
