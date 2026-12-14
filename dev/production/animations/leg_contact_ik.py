@@ -15,11 +15,11 @@ def set_world_rotation(obj,bone,rotation):
     bone.rotation_quaternion=(rest.inverted()@parent.inverted()@rotation).normalized()
     bpy.context.view_layer.update()
 
-def solve_leg(obj,side,offset):
+def solve_leg(obj,side,offset,goal_world=None,thigh_limit=25,calf_limit=30):
     names=[n+"_"+side for n in ("thigh","calf","foot")]
     bones=[obj.pose.bones[n] for n in names]
     a,b,c=[world_head(obj,n) for n in names]
-    goal=c+Vector((offset[0],-offset[1],0))
+    goal=Vector(goal_world) if goal_world is not None else c+Vector((offset[0],-offset[1],0))
     if (goal-c).length<1e-7: return True
     upper=(b-a).length;lower=(c-b).length
     d=(goal-a).length
@@ -32,12 +32,12 @@ def solve_leg(obj,side,offset):
     knee=a+axis*along+bend.normalized()*h
     old=[world_rotation(obj,p) for p in bones]
     q=(b-a).normalized().rotation_difference((knee-a).normalized())@old[0]
-    if 2*math.acos(min(1.,abs(q.normalized().dot(old[0]))))>math.radians(25): return False
+    if 2*math.acos(min(1.,abs(q.normalized().dot(old[0]))))>math.radians(thigh_limit): return False
     set_world_rotation(obj,bones[0],q)
     b=world_head(obj,names[1]);c=world_head(obj,names[2])
     current=world_rotation(obj,bones[1])
     q=(c-b).normalized().rotation_difference((goal-b).normalized())@current
-    if 2*math.acos(min(1.,abs(q.normalized().dot(old[1]))))>math.radians(30): return False
+    if 2*math.acos(min(1.,abs(q.normalized().dot(old[1]))))>math.radians(calf_limit): return False
     set_world_rotation(obj,bones[1],q)
     set_world_rotation(obj,bones[2],old[2])
     return (world_head(obj,names[2])-goal).length<.002
