@@ -27,6 +27,11 @@ s=s.replace('config/name="Shadow Entry V2"', 'config/name="Shadow Entry V2 Previ
 p.write_text(s)
 PY
 
+# Test the independent equipment contract outside the exported game.
+timeout 30s "$godot" --headless --path "$root" --script res://tests/equipment_presentation_test.gd 2>&1 | tee "$dist/equipment-test.log"
+grep -F 'V2_EQUIPMENT_PRESENTATION_TEST failures=0' "$dist/equipment-test.log"
+if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/equipment-test.log"; then exit 1; fi
+
 # Run the exact staged preview on desktop using the same input assets.
 "$godot" --headless --path "$stage" --editor --import 2>&1 | tee "$dist/import.log"
 timeout 30s "$godot" --headless --path "$stage" --check-only --script res://app/developer_preview.gd 2>&1 | tee "$dist/check.log"
