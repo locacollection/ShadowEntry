@@ -72,7 +72,7 @@ static func valid_observer(row: Variant) -> bool:
 		return false
 	return Map._number(row.get("yaw"),-TAU,TAU) and Map._number(row.get("height"),0.2,2.5)
 
-func _sees(observer: Dictionary,target: Vector3) -> bool:
+func _sees(observer: Dictionary,target: Vector3,count_floor_ray: bool=true) -> bool:
 	var origin: Vector2=observer["point"]
 	var offset:=Vector2(target.x,target.z)-origin
 	if offset.length_squared()>RANGE_M*RANGE_M:
@@ -87,7 +87,8 @@ func _sees(observer: Dictionary,target: Vector3) -> bool:
 	var q:=PhysicsRayQueryParameters3D.create(from,target,Collision.VISION_LAYER)
 	q.collide_with_areas=false
 	q.hit_from_inside=true
-	ray_count+=1
+	if count_floor_ray:
+		ray_count+=1
 	return _space.intersect_ray(q).is_empty()
 
 ## Entity visibility is evaluated against the actual 3D world, not fog cells.
@@ -98,6 +99,23 @@ func visible_target(target: Vector3) -> bool:
 	for observer in observers:
 		if _sees(observer,target):
 			return true
+	return false
+
+## Fresh observer snapshots for entity presentation; no explored-cell shortcut
+## and no modification of the sampled floor state or its ray counter.
+func visible_samples(rows: Array[Dictionary],targets: PackedVector3Array) -> bool:
+	if _space==null or rows.size()>MAX_OBSERVERS or targets.is_empty() or targets.size()>8:
+		return false
+	for row in rows:
+		if not valid_observer(row):
+			return false
+	for point in targets:
+		if not point.is_finite():
+			return false
+	for row in rows:
+		for point in targets:
+			if _sees(row,point,false):
+				return true
 	return false
 
 func refresh(rows: Array[Dictionary]) -> bool:
