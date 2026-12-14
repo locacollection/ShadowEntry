@@ -93,7 +93,9 @@ for label,clip in CLIPS.items():
     hip=dst.pose.bones["pelvis"]; source_hip=links["pelvis"]
     source_rest_hip=src.rest_world[source_hip].translation
     count=round(meta["duration_s"]*30)
-    samples=[]; moved=set(); first={}
+    samples=[]; moved=set(); first={}; previous={}
+    source_feet={name:[] for name in ('foot_l','foot_r','ball_l','ball_r')}
+    target_feet={name:[] for name in source_feet}
     for frame in range(count+1):
         t=min(hi,lo+frame/30.0)
         source_pose=src.world(t)
@@ -108,7 +110,8 @@ for label,clip in CLIPS.items():
             if p.name in links:
                 desired=source_pose[links[p.name]].to_quaternion().normalized() @ src_rest[p.name].inverted() @ dst_rest[p.name]
                 q=(local_rest.inverted() @ parent.inverted() @ desired).normalized()
-                if p.name in first and q.dot(first[p.name])<0: q.negate()
+                if p.name in previous and q.dot(previous[p.name])<0: q.negate()
+                previous[p.name]=q.copy()
                 if p.name not in first: first[p.name]=q.copy()
                 if abs(q.dot(first[p.name]))<.9999: moved.add(p.name)
                 p.rotation_quaternion=q
@@ -121,6 +124,12 @@ for label,clip in CLIPS.items():
         hip.location=(dst.matrix_world @ hip.bone.matrix_local).to_3x3().inverted() @ Vector((0,0,dz))
         hip.keyframe_insert("location",frame=frame+1,group=hip.name)
         samples.append(dz)
+        bpy.context.view_layer.update()
+        for name in source_feet:
+            sp=source_pose[links[name]].translation
+            tp=dst.matrix_world @ dst.pose.bones[name].head
+            source_feet[name].append([float(sp.x*ratio),float(sp.z*ratio),float(-sp.y*ratio)])
+            target_feet[name].append([float(tp.x),float(tp.z),float(-tp.y)])
     if len(moved)<5: raise ValueError("Insufficient transferred motion "+clip)
     baked=dst.animation_data.action;baked.name=label
     # Source node data was sampled directly; no source objects entered this scene.
@@ -132,6 +141,7 @@ for label,clip in CLIPS.items():
     file=out/(label+".glb")
     bpy.ops.export_scene.gltf(filepath=str(file),export_format="GLB",use_selection=True,export_animations=True,export_animation_mode="ACTIVE_ACTIONS",export_frame_range=True)
     removed_scale_channels=strip_redundant_scale(file)
+    (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
     results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"approval":False})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results},indent=2)+"\n")
