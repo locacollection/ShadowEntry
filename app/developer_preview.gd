@@ -17,6 +17,15 @@ const Fog=preload("res://game/presentation/fog_overlay.gd")
 const Civilian=preload("res://game/actors/civilian_state.gd")
 const MissionEntities=preload("res://game/actors/mission_entities.gd")
 const MissionState=preload("res://game/actors/mission_state.gd")
+const MissionCatalog=preload("res://game/maps/developer_mission_catalog.gd")
+const MissionSession=preload("res://game/actors/mission_session.gd")
+const SESSION_KEY="v2_developer_mission_session"
+var mission_catalog: MissionCatalog
+var mission_session: MissionSession
+var mission_picker: OptionButton
+var mission_attempt_label: Label
+var pending_mission_id: String=""
+var catalog_smoke:=false
 var mission: MissionState
 var mission_label: Label
 var mission_goal_label: Label
@@ -232,9 +241,8 @@ func _ready() -> void:
 		_fail("Civilian candidate initialization failed.")
 		return
 	civilian_active=not smoke
-	mission=MissionState.new()
-	if not mission.configure(map,Assembly._read("res://editor/review/lighting_mission.json")):
-		_fail("Invalid developer mission definition.")
+	if not _configure_mission_catalog():
+		_fail("Invalid developer mission catalog or selected definition.")
 		return
 	mission_enabled=not smoke
 	# Preserve baseline render/animation comparisons. Normal preview enables fog.
@@ -972,9 +980,22 @@ func _build_ui() -> void:
 	mission_restart_dialog=ConfirmationDialog.new()
 	mission_restart_dialog.title="Restart mission?"
 	mission_restart_dialog.dialog_text="Discard current routes and mission progress?"
-	mission_restart_dialog.confirmed.connect(func(): commands.append("restart_mission"))
+	mission_restart_dialog.confirmed.connect(func(): commands.append("load_mission:"+pending_mission_id))
 	add_child(mission_restart_dialog)
-	restart.pressed.connect(func(): mission_restart_dialog.popup_centered())
+	restart.pressed.connect(func(): _confirm_mission(mission_session.selected_id if mission_session!=null else ""))
+	mission_picker=OptionButton.new()
+	mission_picker.custom_minimum_size=Vector2(180,48)
+	mission_row.add_child(mission_picker)
+	var load_button:=Button.new()
+	load_button.text="Load mission"
+	load_button.custom_minimum_size=Vector2(125,48)
+	mission_row.add_child(load_button)
+	load_button.pressed.connect(func(): 
+		if mission_picker.selected>=0 and mission_session!=null:
+			_confirm_mission(String(mission_picker.get_item_metadata(mission_picker.selected)))
+	)
+	mission_attempt_label=Label.new()
+	panel.add_child(mission_attempt_label)
 	mission_goal_label=Label.new()
 	panel.add_child(mission_goal_label)
 
@@ -1164,7 +1185,13 @@ func _handle_event(event: Dictionary) -> void:
 				status.text="Planning | route added."
 
 func _command(command: String) -> void:
-	if command=="restart_mission":
+	if command=="restart_mission" or command.begins_with("load_mission:"):
+		if mission_restarting or mission_session==null:
+			return
+		var target:=mission_session.selected_id if command=="restart_mission" else command.trim_prefix("load_mission:")
+		if not mission_catalog.contains(target) or not mission_session.begin(target,mission):
+			status.text="Invalid mission selection."
+			return
 		if mission_restarting:
 			return
 		mission_restarting=true
@@ -1787,6 +1814,8 @@ func _physics_process(delta: float) -> void:
 	if mission!=null:
 		mission_label.text="Mission: %s | %d/%d | %.0fs left"%[mission.status.capitalize(),mission.completed,mission.total(),ceilf(mission.remaining_s())] if mission_enabled else "Mission: review mode"
 		mission_goal_label.text=String(mission.current_goal().get("label","All objectives complete")) if mission_enabled else ""
+		var best:=mission_session.best_seconds(mission_session.selected_id)
+		mission_attempt_label.text="%s | Attempt %d | Best %s | Results %d"%[mission_catalog.title(mission_session.selected_id),mission_session.attempt_id,("%.2fs"%best) if best>=0.0 else "none",mission_session.history().size()]
 	if door_label!=null:
 		door_label.text="Door: "+door_runtime.state("door_a")
 	if equipment_label!=null:
@@ -1800,6 +1829,9 @@ func _physics_process(delta: float) -> void:
 	if stance_button!=null:
 		var selected_stance=actors[selected]["stance"]
 		stance_button.text="Stance: "+selected_stance.requested+(" (queued)" if selected_stance.pending() else "")
+	if catalog_smoke:
+		_catalog_smoke_tick()
+		return
 	if live_smoke and smoke_stance_stage>0:
 		_stance_smoke_tick()
 		return
@@ -2035,7 +2067,7 @@ func _review_civilian_visibility() -> void:
 		evidence[id]={"travel_m":entity.distance_m,"arrivals":entity.arrivals,"pose_transitions":row["pose"].transition_count,"reveals":row["visibility"].reveals,"hides":row["visibility"].hides,"pause_exact":true,"approval":false}
 	print("V2_CIVILIAN_PREVIEW PASS ",JSON.stringify(evidence["civilian_a"]))
 	print("V2_MISSION_ENTITIES_PREVIEW PASS ",JSON.stringify({"entities":evidence,"approval":false}))
-	get_tree().set_meta("v2_mission_restart_probe",true)
+	get_tree().set_meta("v2_mission_restart_probe","retry")
 	_command("restart_mission")
 
 func _tick_mission(delta: float) -> void:
@@ -2047,12 +2079,51 @@ func _tick_mission(delta: float) -> void:
 		states[id]=door_runtime.state(id)
 	mission.tick(delta,positions,states)
 	if mission.terminal():
+		mission_session.record(mission)
 		for entry in actors:
 			entry["follower"].pause()
 		running=false
 		tactical_hold=true
 		_reset_edit()
 		status.text="Mission complete | Restart to replay." if mission.status=="succeeded" else "Mission failed: time limit | Restart to retry."
+
+func _configure_mission_catalog() -> bool:
+	mission_catalog=MissionCatalog.new()
+	var documents: Dictionary={
+		"room_inspection":Assembly._read("res://editor/review/lighting_mission.json"),
+		"hall_review":Assembly._read("res://editor/review/lighting_mission_hall.json")
+	}
+	if not mission_catalog.configure(map,Assembly._read("res://editor/review/lighting_missions.json"),documents):
+		return false
+	var tree:=get_tree()
+	if tree.has_meta(SESSION_KEY):
+		mission_session=tree.get_meta(SESSION_KEY) as MissionSession
+	else:
+		mission_session=MissionSession.new()
+		if not mission_session.configure(mission_catalog):
+			return false
+		tree.set_meta(SESSION_KEY,mission_session)
+	if mission_session==null or not mission_catalog.contains(mission_session.selected_id):
+		return false
+	mission=MissionState.new()
+	if not mission.configure(map,mission_catalog.document(mission_session.selected_id)):
+		return false
+	mission_picker.clear()
+	for id in mission_catalog.ids():
+		mission_picker.add_item(mission_catalog.title(id))
+		var index:=mission_picker.item_count-1
+		mission_picker.set_item_metadata(index,id)
+		if id==mission_session.selected_id:
+			mission_picker.select(index)
+	return true
+
+func _confirm_mission(id: String) -> void:
+	if not ready_to_play or mission_catalog==null or not mission_catalog.contains(id):
+		return
+	pending_mission_id=id
+	mission_restart_dialog.title="Replay mission?" if id==mission_session.selected_id else "Load mission?"
+	mission_restart_dialog.dialog_text="Discard current routes and load "+mission_catalog.title(id)+"?"
+	mission_restart_dialog.popup_centered()
 
 func _reload_mission() -> void:
 	var tree:=get_tree()
@@ -2064,6 +2135,7 @@ func _reload_mission() -> void:
 
 func _verify_mission_restart() -> void:
 	await get_tree().physics_frame
+	var stage:=String(get_tree().get_meta("v2_mission_restart_probe",""))
 	get_tree().remove_meta("v2_mission_restart_probe")
 	if mission.status!="planning" or mission.elapsed_s!=0.0 or mission.completed!=0 or running or door_runtime.state("door_a")!="closed" or mission_entities.ids()!=["civilian_a","civilian_b"]:
 		_fail("Restart did not restore authored mission state.")
@@ -2081,7 +2153,42 @@ func _verify_mission_restart() -> void:
 	if counts["visible"]!=0 or counts["explored"]!=0 or counts["unknown"]!=counts["supported"]:
 		_fail("Restart retained explored fog.")
 		return
-	print("V2_MISSION_RESTART_PREVIEW PASS")
+	if stage=="retry":
+		var history:=mission_session.history()
+		if mission.mission_id()!="room_inspection" or mission_session.attempt_id!=2 or history.size()!=1 or history[0]["status"]!="succeeded" or mission_session.best_seconds("room_inspection")<=0.0:
+			_fail("Replay lost or duplicated original result.")
+			return
+		print("V2_MISSION_RESTART_PREVIEW PASS")
+		get_tree().set_meta("v2_mission_restart_probe","switch")
+		_command("load_mission:hall_review")
+		return
+	if stage!="switch" or mission.mission_id()!="hall_review" or mission.total()!=2 or mission_session.attempt_id!=3 or mission_session.history().size()!=1 or mission_session.best_seconds("hall_review")!=-1.0:
+		_fail("Mission switch retained previous goals or result.")
+		return
+	# Run the second mission using the same native route follower.
+	ready_to_play=true
+	smoke_started=true
+	catalog_smoke=true
+	smoke_stance_stage=8
+	mission_enabled=true
+	civilian_active=true
+	selected=1
+	var plan=actors[1]["plan"]
+	if plan.append(Vector2(8.8,4))<0 or plan.append(Vector2(8.8,4.8))<0:
+		_fail("Second mission route invalid.")
+		return
+	_command("toggle")
+	if not running:
+		_fail("Second mission did not start.")
+
+func _catalog_smoke_tick() -> void:
+	if running:
+		return
+	var history:=mission_session.history()
+	if mission.status!="succeeded" or mission.completed!=2 or history.size()!=2 or history[0]["mission_id"]!="room_inspection" or history[1]["mission_id"]!="hall_review" or history[1]["attempt"]!=3 or history[1]["status"]!="succeeded" or mission_session.best_seconds("hall_review")<=0.0 or mission_session.record(mission):
+		_fail("Second mission or attempt history failed: "+str(history))
+		return
+	print("V2_MISSION_SELECTION_PREVIEW PASS ",JSON.stringify({"attempts":mission_session.attempt_id,"history":history,"selected":mission_session.selected_id}))
 	print("V2_ANDROID_PREVIEW_SMOKE PASS")
 	get_tree().quit(0)
 
