@@ -98,3 +98,10 @@ func tick(delta: float) -> float:
 		paused=true
 		status="completed"
 	return travelled
+
+## Paused route editing may inspect only the unexecuted suffix.
+func remaining_nodes() -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	for i in range(_cursor,_route.size()):
+		result.append(_route[i].duplicate(true))
+	return result

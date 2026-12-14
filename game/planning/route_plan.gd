@@ -96,3 +96,19 @@ func replace_points(points: PackedVector2Array,allow_action_removal: bool=false)
 		_next_id+=1
 	_nodes=replacement
 	return true
+
+## Rebase an interrupted route at the current position without recycling IDs.
+## Only an unchanged suffix of the current plan can be carried forward.
+func rebase_remaining(start: Vector2, remaining: Array[Dictionary]) -> bool:
+	if not start.is_finite() or remaining.size()>_nodes.size():
+		return false
+	var offset:=_nodes.size()-remaining.size()
+	var previous:=start
+	for i in range(remaining.size()):
+		var node:=remaining[i]
+		if node!=_nodes[offset+i] or not _valid_segment(previous,node["point"]):
+			return false
+		previous=node["point"]
+	_anchor=start
+	_nodes=remaining.duplicate(true)
+	return true

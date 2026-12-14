@@ -23,6 +23,16 @@ var running:=false
 var ready_to_play:=false
 var dragging:=false
 var pointer:=-1
+var edit_mode:=false
+var insert_mode:=false
+var selected_node:=-1
+var drag_offset:=Vector2.ZERO
+var insert_button: Button
+var delete_button: Button
+var edit_button: Button
+var route_geometry:=ImmediateMesh.new()
+const NODE_PICK_PX:=24.0
+const SEGMENT_PICK_PX:=24.0
 var events: Array[Dictionary]=[]
 var commands: Array[String]=[]
 var status: Label
@@ -192,8 +202,11 @@ func _build_room(directory: String) -> String:
 	route_mesh=MeshInstance3D.new()
 	add_child(route_mesh)
 	route_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	route_material.albedo_color=Color("#64e0f6")
+	route_material.albedo_color=Color.WHITE
 	route_material.no_depth_test=true
+	route_material.vertex_color_use_as_albedo=true
+	route_geometry.clear_surfaces()
+	route_mesh.mesh=route_geometry
 	return ""
 
 func _pose(entry: Dictionary,id: String,seconds: float) -> void:
@@ -221,6 +234,21 @@ func _build_ui() -> void:
 		var command: String=item[1]
 		button.pressed.connect(func(): commands.append(command))
 		row.add_child(button)
+	var edit_row:=HBoxContainer.new()
+	panel.add_child(edit_row)
+	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"]]:
+		var button:=Button.new()
+		button.text=item[0]
+		button.custom_minimum_size=Vector2(130,56)
+		var command: String=item[1]
+		button.pressed.connect(func(): commands.append(command))
+		edit_row.add_child(button)
+		match command:
+			"edit": edit_button=button
+			"insert": insert_button=button
+			"delete": delete_button=button
+	insert_button.hide()
+	delete_button.hide()
 	var hint:=Label.new()
 	hint.text="DEV PREVIEW | provisional assets | not a finished mission"
 	panel.add_child(hint)
@@ -229,7 +257,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not ready_to_play:
 		return
 	if event is InputEventScreenTouch:
-		events.append({"type":"down" if event.pressed else "up","point":event.position,"id":event.index})
+		events.append({"type":"cancel" if event.canceled else ("down" if event.pressed else "up"),"point":event.position,"id":event.index})
 	elif event is InputEventScreenDrag:
 		events.append({"type":"drag","point":event.position,"id":event.index})
 	elif not OS.has_feature("mobile"):
@@ -244,13 +272,81 @@ func _world_point(screen: Vector2) -> Vector2:
 	var p:=origin+direction*(-origin.y/direction.y)
 	return Vector2(p.x,p.z)
 
+func _screen_point(p: Vector2) -> Vector2:
+	return camera.unproject_position(Vector3(p.x,0,p.y))
+
+func _reset_pointer() -> void:
+	dragging=false
+	pointer=-1
+	drag_offset=Vector2.ZERO
+
+func _reset_edit() -> void:
+	_reset_pointer()
+	edit_mode=false
+	insert_mode=false
+	selected_node=-1
+
+func _pick_node(plan,screen: Vector2) -> int:
+	var best:=NODE_PICK_PX
+	var id:=-1
+	for node in plan.snapshot():
+		var distance:=screen.distance_to(_screen_point(node["point"]))
+		if distance<best:
+			best=distance
+			id=int(node["id"])
+	return id
+
+func _insert_at(plan,screen: Vector2) -> int:
+	var best:=SEGMENT_PICK_PX
+	var before_id:=-1
+	var chosen:=Vector2.ZERO
+	var previous: Vector2=plan.anchor()
+	for node in plan.snapshot():
+		var point: Vector2=node["point"]
+		var a:=_screen_point(previous)
+		var b:=_screen_point(point)
+		if a.distance_squared_to(b)>0.0001:
+			var near:=Geometry2D.get_closest_point_to_segment(screen,a,b)
+			var distance:=near.distance_to(screen)
+			if distance<best and near.distance_to(a)>5.0 and near.distance_to(b)>5.0:
+				best=distance
+				before_id=int(node["id"])
+				chosen=_world_point(near)
+		previous=point
+	return plan.insert_before(before_id,chosen) if before_id>=0 else -1
+
 func _handle_event(event: Dictionary) -> void:
 	var p:=_world_point(event["point"])
 	var kind: String=event["type"]
-	if kind=="up" and int(event["id"])==pointer:
-		dragging=false
-		pointer=-1
+	var id:=int(event["id"])
+	if kind=="up" or kind=="cancel":
+		if id==pointer:
+			_reset_pointer()
+		return
 	if running:
+		return
+	if edit_mode:
+		var entry: Dictionary=actors[selected]
+		var plan=entry["plan"]
+		if kind=="down" and pointer==-1:
+			if insert_mode:
+				selected_node=_insert_at(plan,event["point"])
+				insert_mode=false
+				status.text="Node inserted." if selected_node>=0 else "No valid segment at that position."
+				return
+			selected_node=_pick_node(plan,event["point"])
+			if selected_node>=0:
+				for node in plan.snapshot():
+					if int(node["id"])==selected_node:
+						drag_offset=node["point"]-p
+						break
+				pointer=id
+				dragging=true
+				status.text="Waypoint selected | Drag to reposition."
+			else:
+				status.text="Tap an existing waypoint to edit."
+		elif kind=="drag" and dragging and id==pointer and selected_node>=0:
+			status.text="Waypoint moved." if plan.move_node(selected_node,p+drag_offset) else "Blocked edit | Previous position preserved."
 		return
 	if kind=="down" and pointer==-1:
 		for i in range(actors.size()):
@@ -258,12 +354,16 @@ func _handle_event(event: Dictionary) -> void:
 			if f.position_m.distance_to(p)<0.55:
 				selected=i
 				if f.status!="idle":
-					status.text="Clear the previous route before drawing again."
+					status.text="Pause and edit, or clear the previous route."
 					return
-				pointer=int(event["id"])
+				var plan=actors[i]["plan"]
+				if not plan.snapshot().is_empty():
+					status.text="Existing route retained | Use Edit route."
+					return
+				pointer=id
 				dragging=true
 				return
-	elif kind=="drag" and dragging and int(event["id"])==pointer:
+	elif kind=="drag" and dragging and id==pointer:
 		var entry: Dictionary=actors[selected]
 		var plan=entry["plan"]
 		var nodes: Array=plan.snapshot()
@@ -276,61 +376,113 @@ func _handle_event(event: Dictionary) -> void:
 
 func _command(command: String) -> void:
 	if command in ["0","1"]:
-		dragging=false
-		pointer=-1
+		_reset_edit()
 		selected=int(command)
 		return
+	var entry: Dictionary=actors[selected]
+	var f=entry["follower"]
+	var plan=entry["plan"]
+	if command=="edit" and not running:
+		_reset_pointer()
+		if edit_mode:
+			_reset_edit()
+			return
+		if f.status=="awaiting_action":
+			status.text="Resolve the pending waypoint action first."
+			return
+		if f.status!="idle":
+			if not plan.rebase_remaining(f.position_m,f.remaining_nodes()):
+				status.text="Cannot rebase remaining route."
+				return
+			var replacement=Follower.new(f.position_m,entry["clearance"].segment_clear)
+			replacement.facing_rad=f.facing_rad
+			replacement.fixed_facing=f.fixed_facing
+			entry["follower"]=replacement
+		if plan.snapshot().is_empty():
+			status.text="Draw a route before editing."
+			return
+		edit_mode=true
+		selected_node=-1
+		status.text="Edit | Tap a waypoint or insert on a segment."
+		return
+	if command=="insert" and edit_mode and not running:
+		_reset_pointer()
+		insert_mode=not insert_mode
+		selected_node=-1
+		status.text="Tap a route segment to insert." if insert_mode else "Edit | Tap a waypoint."
+		return
+	if command=="delete" and edit_mode and not running and selected_node>=0:
+		_reset_pointer()
+		if plan.remove_node(selected_node):
+			selected_node=-1
+			status.text="Waypoint removed."
+		else:
+			status.text="Cannot remove waypoint: action or blocked shortcut."
+		return
 	if command=="clear" and not running:
-		dragging=false
-		pointer=-1
-		var entry: Dictionary=actors[selected]
-		var f=entry["follower"]
+		for node in plan.snapshot():
+			if not node["actions"].is_empty():
+				status.text="Route has actions | Explicit removal required."
+				return
+		_reset_edit()
 		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear)
 		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear)
 		entry["follower"].facing_rad=f.facing_rad
 		return
 	if command!="toggle":
 		return
-	dragging=false
-	pointer=-1
+	_reset_edit()
 	if running:
-		for entry in actors:
-			entry["follower"].pause()
+		for actor_entry in actors:
+			actor_entry["follower"].pause()
 		running=false
 		status.text="Paused | Play to resume."
 	else:
 		var any:=false
-		for entry in actors:
-			var f=entry["follower"]
-			if f.status=="idle":
-				f.load_route(entry["plan"],float(clips["walk_forward"]["score"]["estimated_speed_mps"]))
-			if f.resume():
+		for actor_entry in actors:
+			var follower=actor_entry["follower"]
+			if follower.status=="idle":
+				follower.load_route(actor_entry["plan"],float(clips["walk_forward"]["score"]["estimated_speed_mps"]))
+			if follower.resume():
 				any=true
 		running=any
 		status.text="Executing routes" if any else "Draw a route first."
 
+func _line(a: Vector2,b: Vector2,color: Color) -> void:
+	route_geometry.surface_set_color(color)
+	route_geometry.surface_add_vertex(Vector3(a.x,0.05,a.y))
+	route_geometry.surface_add_vertex(Vector3(b.x,0.05,b.y))
+
+func _ring(center: Vector2,radius: float,color: Color,sides: int=16) -> void:
+	for j in range(sides):
+		var a:=center+Vector2.from_angle(TAU*j/float(sides))*radius
+		var b:=center+Vector2.from_angle(TAU*(j+1)/float(sides))*radius
+		_line(a,b,color)
+
 func _draw_routes() -> void:
-	var mesh:=ImmediateMesh.new()
-	mesh.surface_begin(Mesh.PRIMITIVE_LINES,route_material)
+	route_geometry.clear_surfaces()
+	route_geometry.surface_begin(Mesh.PRIMITIVE_LINES,route_material)
 	for i in range(actors.size()):
 		var entry: Dictionary=actors[i]
 		var f=entry["follower"]
 		var plan=entry["plan"]
-		var previous: Vector2=plan.anchor()
-		for node in plan.snapshot():
+		var previous: Vector2=f.position_m if f.status!="idle" else plan.anchor()
+		var nodes: Array=f.remaining_nodes() if f.status!="idle" else plan.snapshot()
+		var color:=Color("#64e0f6") if i==selected else Color("#687a89")
+		for node in nodes:
 			var p: Vector2=node["point"]
-			mesh.surface_add_vertex(Vector3(previous.x,0.05,previous.y))
-			mesh.surface_add_vertex(Vector3(p.x,0.05,p.y))
+			_line(previous,p,color)
+			if i==selected and not running:
+				var focused:=edit_mode and int(node["id"])==selected_node
+				_ring(p,0.13 if focused else 0.065,Color("#ffd76a") if focused else color,12)
 			previous=p
-		var center: Vector2=f.position_m
-		var radius:=0.38 if i==selected else 0.29
-		for j in range(24):
-			var a:=center+Vector2.from_angle(TAU*j/24.0)*radius
-			var b:=center+Vector2.from_angle(TAU*(j+1)/24.0)*radius
-			mesh.surface_add_vertex(Vector3(a.x,0.05,a.y))
-			mesh.surface_add_vertex(Vector3(b.x,0.05,b.y))
-	mesh.surface_end()
-	route_mesh.mesh=mesh
+		_ring(f.position_m,0.38 if i==selected else 0.29,color,24)
+	route_geometry.surface_end()
+	edit_button.disabled=running
+	edit_button.text="Done editing" if edit_mode else "Edit route"
+	insert_button.visible=edit_mode and not running
+	insert_button.text="Cancel insert" if insert_mode else "Insert node"
+	delete_button.visible=edit_mode and not running and selected_node>=0
 
 func _physics_process(delta: float) -> void:
 	if not ready_to_play:
@@ -362,6 +514,43 @@ func _physics_process(delta: float) -> void:
 		if actors[1]["plan"].snapshot().size()!=1 or pointer!=-1:
 			_fail("Smoke valid touch route failed.")
 			return
+		var plan=actors[1]["plan"]
+		var first_id:=int(plan.snapshot()[0]["id"])
+		_handle_event({"type":"down","point":start_screen,"id":7})
+		_handle_event({"type":"drag","point":goal_screen+Vector2(0,30),"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		if plan.snapshot().size()!=1:
+			_fail("Smoke appended accidental second route.")
+			return
+		_command("edit")
+		_handle_event({"type":"down","point":goal_screen,"id":7})
+		if selected_node!=first_id:
+			_fail("Smoke failed to select original waypoint.")
+			return
+		var original: Vector2=plan.snapshot()[0]["point"]
+		_handle_event({"type":"drag","point":blocked_screen,"id":7})
+		if plan.snapshot()[0]["point"]!=original:
+			_fail("Smoke moved waypoint through wall.")
+			return
+		var moved_screen:=_screen_point(start+Vector2(0.8,0.3))
+		_handle_event({"type":"drag","point":moved_screen,"id":7})
+		if plan.snapshot()[0]["point"].distance_to(start+Vector2(0.8,0.3))>0.002:
+			_fail("Smoke valid waypoint drag failed.")
+			return
+		_handle_event({"type":"drag","point":goal_screen,"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		_command("insert")
+		var middle_screen:=_screen_point(start+Vector2(0.4,0))
+		_handle_event({"type":"down","point":middle_screen,"id":7})
+		_handle_event({"type":"up","point":middle_screen,"id":7})
+		if plan.snapshot().size()!=2 or selected_node<=first_id or int(plan.snapshot()[1]["id"])!=first_id:
+			_fail("Smoke waypoint insertion changed identity.")
+			return
+		_command("delete")
+		if plan.snapshot().size()!=1 or int(plan.snapshot()[0]["id"])!=first_id:
+			_fail("Smoke waypoint deletion changed identity.")
+			return
+		print("V2_ROUTE_EDITOR_SMOKE PASS")
 		_command("toggle")
 		if not running:
 			_fail("Smoke execution did not start.")
@@ -372,6 +561,12 @@ func _physics_process(delta: float) -> void:
 			smoke_paused=true
 			_command("toggle")
 			smoke_hold=follower.position_m
+			var original: Array=actors[1]["plan"].snapshot()
+			_command("edit")
+			if not edit_mode or actors[1]["plan"].anchor().distance_to(smoke_hold)>0.002 or actors[1]["plan"].snapshot()!=original:
+				_fail("Smoke paused route rebase failed.")
+				return
+			print("V2_PAUSED_ROUTE_EDIT_SMOKE PASS")
 	if smoke and smoke_paused and not smoke_resumed:
 		if running or actors[1]["follower"].position_m.distance_to(smoke_hold)>0.0001:
 			_fail("Smoke pause failed.")
