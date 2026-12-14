@@ -3,6 +3,7 @@ import json, math, sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"animations"))
 import locomotion_quality as quality
+from phase_alignment import align
 
 IDS={"walk_forward_mocap","walk_back","walk_left","walk_right"}
 # Actual native measurements from PR #225, job 151374636591.
@@ -12,6 +13,7 @@ def main(folder):
     report=json.loads((folder/"retarget_report.json").read_text())
     assert report["approval"] is False and report["source_family"]=="100STYLE"
     assert len(report["clips"])==4 and {r["id"] for r in report["clips"]}==IDS
+    reference=json.loads((folder/"walk_forward_mocap-native-trace.json").read_text())["feet"]
     results=[]
     for row in report["clips"]:
         id=row["id"]
@@ -38,6 +40,7 @@ def main(folder):
         r["comparison_to_pr225"]={"previous_residual_mps":BASELINE[id],"change_mps":None if residual is None else residual-BASELINE[id]}
         r["contact_correction"]=row.get("contact_correction")
         r["leg_contact_ik"]=row.get("leg_contact_ik")
+        r["phase_alignment"]=align(reference,native["feet"])
         results.append(r)
         print("V2_DIRECTIONAL_NATIVE_QUALITY",json.dumps(r,allow_nan=False,separators=(",",":")))
     (folder/"directional_quality_report.json").write_text(json.dumps({"schema":1,"approval":False,"clips":results},indent=2,allow_nan=False)+"\n")
