@@ -253,6 +253,9 @@ func _handle_event(event: Dictionary) -> void:
 			var f=actors[i]["follower"]
 			if f.position_m.distance_to(p)<0.55:
 				selected=i
+				if f.status!="idle":
+					status.text="Clear the previous route before drawing again."
+					return
 				pointer=int(event["id"])
 				dragging=true
 				return
@@ -269,9 +272,13 @@ func _handle_event(event: Dictionary) -> void:
 
 func _command(command: String) -> void:
 	if command in ["0","1"]:
+		dragging=false
+		pointer=-1
 		selected=int(command)
 		return
 	if command=="clear" and not running:
+		dragging=false
+		pointer=-1
 		var entry: Dictionary=actors[selected]
 		var f=entry["follower"]
 		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear)
@@ -280,6 +287,8 @@ func _command(command: String) -> void:
 		return
 	if command!="toggle":
 		return
+	dragging=false
+	pointer=-1
 	if running:
 		for entry in actors:
 			entry["follower"].pause()
