@@ -62,10 +62,27 @@ def choose(src,candidates,direction):
                      "cross_axis_speed_mps":minor,"toe_seam_m":foot,"mean_rotation_seam_rad":mean,
                      "max_rotation_seam_rad":peak,"toe_velocity_seam_mps":velocity,
                      "heading_seam_deg":math.degrees(heading),"score":score}
-                if best is None or score<best["score"]: best=row
-    if best is None: return None
+                seam_ok=foot<=.10 and mean<=.24 and peak<=.85 and velocity<=1.2
+                if best is not None and best["status"]=="cycle_candidate" and (not seam_ok or score>=best["score"]):
+                    continue
+                if best is not None and best["status"]!="cycle_candidate" and not seam_ok and score>=best["score"]:
+                    continue
+                seq=[frame(i) for i in range(start,end+1)]
+                travel=sum(flat(y[1]-x[1]).length for x,y in zip(seq,seq[1:]))
+                coherence=flat(b[1]-a[1]).length/max(.001,travel)
+                yaw_excursion=max(abs(angle(a[2],x[2])) for x in seq)
+                contacts=[]; lifts=[]
+                for toe in toes:
+                    points=[x[0][toe].translation for x in seq]
+                    low=min(p.z for p in points)
+                    contacts.append(sum(max(x.z,y.z)<=low+.04 and (y-x).length*FPS<=.35 for x,y in zip(points,points[1:])))
+                    lifts.append(max(p.z for p in points)-low)
+                motion_ok=coherence>=.8 and yaw_excursion<=math.radians(25) and min(contacts)>=3 and min(lifts)>=.025
+                row.update(direction_coherence=coherence,heading_excursion_deg=math.degrees(yaw_excursion),toe_contact_samples=contacts,toe_lift_m=lifts)
+                row["status"]="cycle_candidate" if seam_ok and motion_ok else ("blocked_seam" if not seam_ok else "blocked_motion")
+                if best is None or (row["status"]=="cycle_candidate" and best["status"]!="cycle_candidate") or ((row["status"]=="cycle_candidate")== (best["status"]=="cycle_candidate") and score<best["score"]):
+                    best=row
     # No snapping the last pose to the first or hiding a poor seam.
-    best["status"]="cycle_candidate" if (best["toe_seam_m"]<=.10 and best["mean_rotation_seam_rad"]<=.24 and best["max_rotation_seam_rad"]<=.85 and best["toe_velocity_seam_mps"]<=1.2) else "blocked_seam"
     return best
 
 def export_cycle(src,row,path):
