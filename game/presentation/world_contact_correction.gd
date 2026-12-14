@@ -232,7 +232,7 @@ const Review=preload("res://game/presentation/blend_contact_review.gd")
 ## fail because of reach, orientation, or a newly introduced quality reason.
 static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: Array[Dictionary],body_step: Vector2,baseline: Dictionary) -> Dictionary:
 	var best: Dictionary=baseline.duplicate(true)
-	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0}
+	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0,"stride_scale":1.0,"method":"unchanged","constrained_trials":0}
 	if rows.size()!=poses.size() or baseline.is_empty():
 		return {}
 	if baseline["status"]=="calibration_candidate":
@@ -250,8 +250,39 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 			return {}
 		for factor in [1.0,0.65,0.35]:
 			trials.append({"left":left,"right":right,"factor":factor,"lift":lift})
+	# Rank additional trials using predicted translations only to save IK work.
+	# Actual pose and original classifier remain the acceptance authority.
+	var advanced: Array[Dictionary]=[]
+	for scale in [1.0,0.925,0.85,1.075,1.15]:
+		var trial_step: Vector2=body_step*float(scale)
+		for robust in [false,true]:
+			var left:=fit_constrained(rows,"ball_l",trial_step,robust)
+			var right:=fit_constrained(rows,"ball_r",trial_step,robust)
+			if left.size()!=rows.size() or right.size()!=rows.size():
+				return {}
+			var predicted: Array[Dictionary]=[]
+			for i in range(rows.size()):
+				var sample: Dictionary={}
+				for name in Review.FEET:
+					var offset: Vector2=left[i] if name.ends_with("_l") else right[i]
+					var point: Vector3=rows[i][name]
+					sample[name]=point+Vector3(offset.x,lift,offset.y)
+				predicted.append(sample)
+			var score:=Review.measure(predicted,trial_step)
+			if score.is_empty():
+				return {}
+			advanced.append({"left":left,"right":right,"factor":1.0,"lift":lift,"stride_scale":scale,"method":"robust_projected" if robust else "projected","rank":float(score["median_world_slip_mps"])+0.05*float(score["reasons"].size())+0.02*absf(float(scale)-1.0)})
+	advanced.sort_custom(func(a,b): return float(a["rank"])<float(b["rank"]))
+	trials.append_array(advanced)
 	for trial in trials:
+		var is_advanced: bool=trial.has("stride_scale")
+		if is_advanced and best["status"]=="calibration_candidate":
+			break
 		metadata["trials"]+=1
+		if is_advanced:
+			metadata["constrained_trials"]+=1
+		var stride_scale:=float(trial.get("stride_scale",1.0))
+		var trial_step:=body_step*stride_scale
 		var measured: Array[Dictionary]=[]
 		var valid:=true
 		var max_offset:=0.0
@@ -284,7 +315,7 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 		if not valid:
 			metadata["rejected_ik"]+=1
 			continue
-		var result:=Review.measure(measured,body_step)
+		var result:=Review.measure(measured,trial_step)
 		if result.is_empty():
 			return {}
 		var new_reason:=false
@@ -292,7 +323,11 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 			if reason not in baseline["reasons"]:
 				new_reason=true
 		var improved: bool=result["reasons"].size()<best["reasons"].size() or (result["reasons"].size()==best["reasons"].size() and float(result["median_world_slip_mps"])<float(best["median_world_slip_mps"])-0.00001)
-		if new_reason or not improved:
+		# A higher calibrated speed cannot "pass" merely because its
+		# allowed relative error is higher. Keep the original absolute gate.
+		var original_gate:=maxf(0.15,body_step.length()*FPS*0.35)
+		var speed_only_pass: bool=result["status"]=="calibration_candidate" and float(result["median_world_slip_mps"])>original_gate
+		if new_reason or not improved or (is_advanced and speed_only_pass):
 			metadata["rejected_quality"]+=1
 			continue
 		best=result
@@ -300,5 +335,7 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 		metadata["lift_m"]=trial_lift
 		metadata["max_offset_m"]=max_offset
 		metadata["max_pose_error_m"]=max_error
+		metadata["stride_scale"]=stride_scale
+		metadata["method"]=trial.get("method","periodic_least_squares")
 	restore(s,poses[-1])
 	return {"result":best,"correction":metadata}
