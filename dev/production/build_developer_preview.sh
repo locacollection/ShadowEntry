@@ -40,6 +40,8 @@ grep -F 'V2_CAMERA_GESTURE_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_POSE_TRANSITION_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_DIRECTIONAL_PREVIEW_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_DIAGONAL_BLEND_SMOKE PASS' "$dist/smoke.log"
+grep -F 'V2_BLEND_CONTACT_REVIEW PASS reviewed=8 approved=0' "$dist/smoke.log"
+test "$(grep -c '^V2_BLEND_CONTACT {' "$dist/smoke.log")" -eq 8
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
 
 # Automated review is the default; only explicit --apk requests export.
