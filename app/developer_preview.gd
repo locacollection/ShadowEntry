@@ -12,6 +12,13 @@ const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
 const Equipment=preload("res://game/presentation/equipment_presentation.gd")
 const Doors=preload("res://game/maps/door_runtime.gd")
 const DoorRoute=preload("res://game/planning/door_route_validator.gd")
+const Visibility=preload("res://game/environment/visibility_field.gd")
+const Fog=preload("res://game/presentation/fog_overlay.gd")
+var visibility_field: Visibility
+var fog_overlay: Fog
+var fog_button: Button
+var visibility_elapsed:=0.0
+var visibility_door_state:=""
 var extend_mode:=false
 var extend_button: Button
 var door_runtime: Doors
@@ -197,6 +204,18 @@ func _ready() -> void:
 		entry["floor_guard"]=FloorGuard.new()
 		entry["follower"].facing_rad=float(entry["facing"])
 		_pose(entry,"idle",0.0,0.0)
+	visibility_field=Visibility.new()
+	if not visibility_field.configure(get_world_3d().direct_space_state,map):
+		_fail("Visibility field initialization failed.")
+		return
+	fog_overlay=Fog.new()
+	add_child(fog_overlay)
+	if not fog_overlay.configure(visibility_field,map):
+		_fail("Fog overlay initialization failed.")
+		return
+	# Preserve baseline render/animation comparisons. Normal preview enables fog.
+	fog_overlay.visible=not smoke
+	visibility_elapsed=1.0
 	ready_to_play=true
 	status.text="Planning | Drag a route from the selected operator."
 	print("V2_ANDROID_PREVIEW_READY actors=2")
@@ -837,6 +856,11 @@ func _build_ui() -> void:
 	door_label=Label.new()
 	door_label.text="Door: loading"
 	panel.add_child(door_label)
+	fog_button=Button.new()
+	fog_button.text="Fog of war"
+	fog_button.custom_minimum_size=Vector2(130,48)
+	fog_button.pressed.connect(func(): commands.append("fog"))
+	panel.add_child(fog_button)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not ready_to_play:
@@ -1024,6 +1048,11 @@ func _handle_event(event: Dictionary) -> void:
 				status.text="Planning | route added."
 
 func _command(command: String) -> void:
+	if command=="fog":
+		if is_instance_valid(fog_overlay):
+			fog_overlay.visible=not fog_overlay.visible
+			visibility_elapsed=1.0
+		return
 	if command=="camera":
 		_reset_pointer()
 		camera_gestures.reset_gesture()
@@ -1266,6 +1295,29 @@ func _draw_routes() -> void:
 		if running and entry["action_runner"].waiting_signal:
 			go_button.show()
 			break
+
+func _visibility_observers() -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	for entry in actors:
+		var actor: Node3D=entry["actor"]
+		var stance=entry["stance"]
+		var eye:=1.55 if stance.current=="stand" else (1.30 if moderate_enabled else 1.05)
+		result.append({"point":Vector2(actor.position.x,actor.position.z),"yaw":wrapf(actor.rotation.y,-PI,PI),"height":eye})
+	return result
+
+func _update_visibility(delta: float) -> bool:
+	if visibility_field==null or fog_overlay==null:
+		return false
+	fog_button.text="Fog: on" if fog_overlay.visible else "Fog: off"
+	# Fixed-rate presentation sampling, not one ray per cell per frame.
+	# Invalidate immediately on a settled door state change.
+	visibility_elapsed+=delta
+	var state:=door_runtime.state("door_a")
+	if visibility_elapsed<0.20 and state==visibility_door_state:
+		return true
+	visibility_elapsed=0.0
+	visibility_door_state=state
+	return visibility_field.refresh(_visibility_observers()) and fog_overlay.update_mask()
 
 func _physics_process(delta: float) -> void:
 	if not ready_to_play:
@@ -1581,6 +1633,9 @@ func _physics_process(delta: float) -> void:
 	if running and not active:
 		running=false
 		status.text="Crouch direction unsupported | Stand, then resume." if stance_blocked else "Route finished or blocked | clear to plan again."
+	if (not smoke or smoke_stance_stage>=5) and not _update_visibility(delta):
+		_fail("Visibility refresh failed.")
+		return
 	_draw_routes()
 	if door_label!=null:
 		door_label.text="Door: "+door_runtime.state("door_a")
@@ -1742,6 +1797,12 @@ func _door_smoke_tick() -> void:
 	if entry["clearance"].segment_clear(far_side,approach):
 		_fail("Closed preview door failed to block route.")
 		return
+	var counts:=visibility_field.counts()
+	if visibility_field.samples<2 or counts["visible"]<=0 or counts["unknown"]<=0 or not fog_overlay.update_mask():
+		_fail("Incomplete live visibility evidence.")
+		return
+	fog_overlay.visible=true
+	print("V2_VISIBILITY_PREVIEW PASS ",JSON.stringify({"counts":counts,"samples":visibility_field.samples,"last_rays":visibility_field.ray_count,"approval":false}))
 	print("V2_DOOR_PREVIEW_SMOKE PASS open=true crossed=true closed=true other_unchanged=true")
 	print("V2_ANDROID_PREVIEW_SMOKE PASS")
 	get_tree().quit(0)

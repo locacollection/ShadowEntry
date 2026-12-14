@@ -101,6 +101,22 @@ grep -F 'V2_MODERATE_DIRECTIONAL_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_STANCE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_WAYPOINT_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_DOOR_PLAN_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_VISIBILITY_PREVIEW PASS' "$dist/moderate-live.log"
+python - "$dist/moderate-live.log" <<'PY'
+import json,sys
+from pathlib import Path
+prefix="V2_VISIBILITY_PREVIEW PASS "
+rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith(prefix)]
+assert len(rows)==1
+r=rows[0]
+c=r["counts"]
+assert r["approval"] is False and r["samples"]>=2
+assert c["supported"]==c["visible"]+c["explored"]+c["unknown"]
+assert 0<c["visible"]<c["supported"]<=8192 and c["unknown"]>0
+assert 0<=r["last_rays"]<=c["supported"]*2
+print("V2_VISIBILITY_PREVIEW_CONTRACT PASS")
+PY
+
 grep -F 'V2_DOOR_PREVIEW_SMOKE PASS open=true crossed=true closed=true other_unchanged=true' "$dist/moderate-live.log"
 grep -F 'V2_EQUIPMENT_SLOT_ISOLATION PASS actors=2' "$dist/moderate-live.log"
 grep -F 'V2_EQUIPMENT_LIVE_REVIEW PASS' "$dist/moderate-live.log"
