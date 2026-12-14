@@ -40,6 +40,9 @@ func current_goal() -> Dictionary:
 func total() -> int:
 	return _definition["objectives"].size() if not _definition.is_empty() else 0
 
+func failure_reason() -> String:
+	return "time_limit" if status=="failed" else ""
+
 func remaining_s() -> float:
 	return maxf(0.0,float(_definition.get("time_limit",0.0))-elapsed_s)
 
