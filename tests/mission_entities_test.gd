@@ -3,6 +3,8 @@ const Map=preload("res://game/maps/map_document.gd")
 const Collision=preload("res://game/maps/map_collision.gd")
 const Document=preload("res://game/maps/mission_entities_document.gd")
 const Registry=preload("res://game/actors/mission_entities.gd")
+const Field=preload("res://game/environment/visibility_field.gd")
+const Clearance=preload("res://game/planning/route_clearance.gd")
 var failures:=0
 var external: Array[Dictionary]=[]
 
@@ -46,6 +48,31 @@ func _run() -> void:
 		quit(1)
 		return
 	check(registry.ids()==["civilian_a","civilian_b"],"Stable sorted IDs")
+	# Independently verify observer fixtures at both ends of each authored
+	# loop. The old northern observer at z=1 is inside the north wall.
+	var field:=Field.new()
+	var sight_clearance:=Clearance.new(space,data,0.3,1.8)
+	check(field.configure(space,data),"Entity fixture visibility field")
+	var resolved:=Document.resolve(data,spec)
+	for id in registry.ids():
+		for point in resolved["entities"][id]["points"]:
+			var target_point: Vector2=point
+			var offset:=Vector2(0,-1) if id=="civilian_a" else Vector2(0,1)
+			var eye_point:=target_point+offset
+			var direction:=target_point-eye_point
+			var heading:=atan2(direction.x,direction.y)
+			var targets:=PackedVector3Array([Vector3(target_point.x,1.116,target_point.y),Vector3(target_point.x,1.584,target_point.y)])
+			var rows: Array[Dictionary]=[{"point":eye_point,"yaw":heading,"height":1.55}]
+			check(sight_clearance.segment_clear(eye_point,eye_point),"Observer stands inside clear hall: "+id)
+			check(field.visible_samples(rows,targets),"Interior observer reveals target: "+id)
+			rows[0]["yaw"]=wrapf(heading+PI,-PI,PI)
+			check(not field.visible_samples(rows,targets),"Facing away hides target: "+id)
+			if id=="civilian_b":
+				var old_point:=target_point+Vector2(0,-1)
+				rows[0]={"point":old_point,"yaw":0.0,"height":1.55}
+				check(not sight_clearance.segment_clear(old_point,old_point),"Old observer intersects wall")
+				check(not field.visible_samples(rows,targets),"Wall still blocks observer inside solid geometry")
+
 	check(registry.state("missing")==null and registry.occupants().is_empty(),"Unknown ID and inactive occupancy")
 	var initial:=registry.snapshot()
 	registry.active=true
