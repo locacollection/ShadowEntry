@@ -23,7 +23,7 @@ func _run() -> void:
 		return
 	var data: Dictionary=loaded["document"]
 	var manifest:=_read("res://editor/review/lighting_missions.json")
-	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json"),"civilian_assistance":_read("res://editor/review/lighting_mission_assistance.json"),"civilian_arrival_review":_read("res://editor/review/lighting_mission_arrival.json")}
+	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json"),"civilian_assistance":_read("res://editor/review/lighting_mission_assistance.json"),"civilian_arrival_review":_read("res://editor/review/lighting_mission_arrival.json"),"deadline_review":_read("res://editor/review/lighting_mission_deadline.json")}
 	var population:=_read("res://editor/review/lighting_entities.json")
 	var overrides: Dictionary={"civilian_arrival_review":_read("res://editor/review/lighting_entities_arrival.json")}
 	var invalid:=manifest.duplicate(true)
@@ -39,7 +39,7 @@ func _run() -> void:
 	if not catalog.configure(data,manifest,documents,population,overrides):
 		quit(1)
 		return
-	check(catalog.ids()==["room_inspection","hall_review","civilian_assistance","civilian_arrival_review"],"Authored order retained")
+	check(catalog.ids()==["room_inspection","hall_review","civilian_assistance","civilian_arrival_review","deadline_review"],"Authored order retained")
 	check(catalog.population("room_inspection")==population and catalog.population("civilian_arrival_review")==overrides["civilian_arrival_review"],"Mission-specific population isolation")
 	var population_copy:=catalog.population("civilian_arrival_review")
 	population_copy["entities"].clear()
@@ -90,5 +90,21 @@ func _run() -> void:
 	var history:=session.history()
 	history.clear()
 	check(session.history().size()==4,"History copies do not mutate records")
+	check(session.begin("deadline_review",assistance),"Deadline selection")
+	var deadline:=Mission.new()
+	check(deadline.configure(data,catalog.document("deadline_review")) and deadline.start(),"Deadline mission configured")
+	deadline.tick(1.0,{"spawn_b":Vector2(8.8,4)}, {})
+	for i in range(4):
+		deadline.tick(1.0,{}, {})
+	check(deadline.status=="failed" and deadline.failure_reason()=="time_limit" and deadline.completed==1,"Deadline records explicit reason")
+	check(session.record(deadline) and not session.record(deadline) and session.best_seconds("deadline_review")==-1.0,"Failed result not best")
+	check(session.begin("deadline_review",deadline),"Retry failed mission")
+	var fresh:=Mission.new()
+	check(fresh.configure(data,catalog.document("deadline_review")) and fresh.start(),"Retry starts fresh")
+	fresh.tick(0.5,{"spawn_b":Vector2(8.8,4)}, {})
+	fresh.tick(0.5,{"spawn_b":Vector2(8.8,4.8)}, {})
+	check(session.record(fresh) and session.best_seconds("deadline_review")==1.0,"Retry success records best")
+	var deadline_results:=session.history()
+	check(deadline_results.size()==6 and deadline_results[4]["failure_reason"]=="time_limit" and deadline_results[5]["failure_reason"]=="","Preserve failure and success records independently")
 	print("V2_MISSION_SESSION failures=",failures)
 	quit(0 if failures==0 else 1)
