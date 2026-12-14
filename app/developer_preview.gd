@@ -1918,17 +1918,29 @@ func _review_civilian_visibility() -> void:
 		phases[id]=row["pose"].phase
 		var model: Node3D=row["model"]
 		var point:=entity.position_m
-		var observer: Array[Dictionary]=[{"point":point+Vector2(0,-1),"yaw":PI,"height":1.55}]
+		# Review from the interior side of each authored hall loop. The
+		# northern loop is at z=2; subtracting 1 m placed the observer
+		# inside the north wall at z=1, correctly blocking both rays.
+		var offset:=Vector2(0,-1) if id=="civilian_a" else Vector2(0,1)
+		var observer_point:=point+offset
+		var toward: Vector2=point-observer_point
+		var reveal_yaw:=atan2(toward.x,toward.y)
+		var hide_yaw:=wrapf(reveal_yaw+PI,-PI,PI)
+		var observer: Array[Dictionary]=[{"point":observer_point,"yaw":hide_yaw,"height":1.55}]
 		await get_tree().physics_frame
+		var observer_clearance:=Clearance.new(get_world_3d().direct_space_state,map,0.3,1.8)
+		if not observer_clearance.segment_clear(observer_point,observer_point):
+			_fail("Civilian review observer is physically obstructed: "+id+" point="+str(observer_point))
+			return
 		if not row["visibility"].refresh(visibility_field,observer) or model.visible:
 			_fail("Unseen civilian model leaked: "+id)
 			return
-		observer[0]["yaw"]=0.0
+		observer[0]["yaw"]=reveal_yaw
 		if not row["visibility"].refresh(visibility_field,observer) or not model.visible:
-			_fail("Civilian model did not reveal: "+id)
+			_fail("Civilian model did not reveal: "+id+" observer="+str(observer_point)+" target="+str(point)+" yaw="+str(reveal_yaw))
 			return
 		await RenderingServer.frame_post_draw
-		observer[0]["yaw"]=PI
+		observer[0]["yaw"]=hide_yaw
 		await get_tree().physics_frame
 		if not row["visibility"].refresh(visibility_field,observer) or model.visible:
 			_fail("Civilian model remained visible: "+id)
