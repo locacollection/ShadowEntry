@@ -57,7 +57,8 @@ var commands: Array[String]=[]
 var status: Label
 var route_mesh: MeshInstance3D
 var route_material:=StandardMaterial3D.new()
-var clock:=0.0
+var tactical_hold:=true
+var smoke_pose_hold: Array[Dictionary]=[]
 var smoke:=false
 var smoke_started:=false
 var smoke_paused:=false
@@ -713,6 +714,7 @@ func _command(command: String) -> void:
 		for actor_entry in actors:
 			actor_entry["follower"].pause()
 		running=false
+		tactical_hold=true
 		status.text="Paused | Play to resume."
 	else:
 		var any:=false
@@ -723,6 +725,7 @@ func _command(command: String) -> void:
 			if follower.resume() or follower.status=="awaiting_action":
 				any=true
 		running=any
+		tactical_hold=not any
 		status.text="Executing routes" if any else "Draw a route first."
 
 func _line(a: Vector2,b: Vector2,color: Color) -> void:
@@ -918,6 +921,10 @@ func _physics_process(delta: float) -> void:
 			smoke_paused=true
 			_command("toggle")
 			smoke_hold=follower.position_m
+			smoke_pose_hold.clear()
+			for entry in actors:
+				var actor: Node3D=entry["actor"]
+				smoke_pose_hold.append({"pose":WorldContact.capture(entry["skeleton"]),"phase":entry["pose_transition"].phase,"clip":entry["pose_transition"].clip_id,"yaw":actor.rotation.y})
 			var original: Array=actors[1]["plan"].snapshot()
 			_command("edit")
 			if not edit_mode or actors[1]["plan"].anchor().distance_to(smoke_hold)>0.002 or actors[1]["plan"].snapshot()!=original:
@@ -928,8 +935,16 @@ func _physics_process(delta: float) -> void:
 		if running or actors[1]["follower"].position_m.distance_to(smoke_hold)>0.0001:
 			_fail("Smoke pause failed.")
 			return
+		for i in range(actors.size()):
+			var entry: Dictionary=actors[i]
+			var held: Dictionary=smoke_pose_hold[i]
+			var actor: Node3D=entry["actor"]
+			if WorldContact.capture(entry["skeleton"])!=held["pose"] or entry["pose_transition"].phase!=held["phase"] or entry["pose_transition"].clip_id!=held["clip"] or actor.rotation.y!=held["yaw"]:
+				_fail("Tactical pause changed a displayed pose, phase or facing.")
+				return
 		smoke_pause_ticks+=1
 		if smoke_pause_ticks>=12:
+			print("V2_TACTICAL_POSE_HOLD_SMOKE PASS actors=2")
 			_command("toggle")
 			smoke_resumed=true
 			if not running:
@@ -947,7 +962,6 @@ func _physics_process(delta: float) -> void:
 				_command("go_signal")
 				smoke_go_sent=true
 	var active:=false
-	clock+=delta
 	for entry in actors:
 		var f=entry["follower"]
 		var actor: Node3D=entry["actor"]
@@ -977,7 +991,7 @@ func _physics_process(delta: float) -> void:
 					var pair: Array=weights.keys()
 					pair.sort()
 					smoke_diagonal_seen[str(pair)]=true
-		elif running or f.status in ["idle","completed","blocked"]:
+		elif not tactical_hold and (running or f.status in ["idle","completed","blocked"]):
 			_pose(entry,"idle",delta,delta)
 			if running and (f.fixed_facing or f.look_target!=null):
 				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
