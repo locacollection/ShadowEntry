@@ -59,6 +59,16 @@ for name in ("idle", "walk_forward"):
     score, = (r for r in quality["clips"] if r["id"] == name)
     assert score["status"] == "calibration_candidate" and not score["reasons"]
     model(folder, name, row["sha256"])
+folder = "directional-retarget"
+motion = read(f"{folder}/retarget_report.json")
+quality = read(f"{folder}/directional_quality_report.json")
+assert motion["approval"] is quality["approval"] is False and motion["source_family"] == "100STYLE"
+for name in ("walk_forward_mocap", "walk_back", "walk_left", "walk_right"):
+    row, = (r for r in motion["clips"] if r["id"] == name)
+    score, = (r for r in quality["clips"] if r["id"] == name)
+    assert score["status"] == "calibration_candidate" and not score["reasons"]
+    assert row["source_license"] == "CC-BY-4.0" and row["source_credit"] == "The 100STYLE Dataset - Ian Mason"
+    model(folder, name, row["sha256"])
 total = sum((work / f).stat().st_size for f in files)
 if len(files)>100 or total>350*1024*1024:
     raise RuntimeError("Preview payload exceeds bounded mobile staging budget")

@@ -131,3 +131,16 @@ func remaining_nodes() -> Array[Dictionary]:
 	for i in range(_cursor,_route.size()):
 		result.append(_route[i].duplicate(true))
 	return result
+
+## Query the next route tangent without advancing simulation.
+func next_displacement() -> Vector2:
+	if _cursor>=_route.size():
+		return Vector2.ZERO
+	var point: Vector2=_route[_cursor]["point"]
+	return point-position_m
+
+func set_speed_mps(speed: float) -> bool:
+	if not is_finite(speed) or speed<=0.0 or speed>10.0:
+		return false
+	_speed=speed
+	return true

@@ -42,3 +42,9 @@ Low toe height is only a contact hypothesis, not proof of a planted shoe. This i
 ## Independent leg IK correction
 
 PR #226 passed all four workflows but applied no shared pelvis corrections, and the three rejected native residuals remained unchanged. The new offline experiment fits independent periodic offsets for each ankle. The maximum offset and per-frame change remain 0.065 m and 0.018 m. A two-segment geometric solve preserves thigh and shin lengths and the authored bend plane, retains the original world foot rotation and vertical toe position, and rejects unreachable or excessive rotations. Whole-cycle trials are evaluated on actual Blender bone positions before committing any keyframe; a rejected trial leaves the prior animation intact. Native Godot playback and the unchanged numerical thresholds still decide calibration eligibility. This is not a runtime foot-locking system or production approval.
+
+## Interactive directional review
+
+PR #227 passed all four workflows; actual native contact residuals for backward, left and right improved to 0.1818, 0.1307 and 0.1461 m/s. All four now qualify for calibration, not production approval.
+
+The developer preview stages only verified calibrated mocap candidates and resolves walking direction relative to the operator's facing using actual rig anatomical axes. Movement cadence uses measured projected contact speed, and pose playback follows traveled distance. Existing fixed-facing and look-at-point commands retain their facing independently of translation. Nearest-cardinal selection is an explicit temporary approximation for diagonal travel; genuine diagonal motion/blending remains a future qualification requirement. Preview smoke checks a four-direction closed route at fixed facing, plus the existing camera, route, pause and waypoint actions. Desktop CI is not device or visual approval.
