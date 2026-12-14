@@ -463,6 +463,7 @@ jobs:
           export SE_CROUCH_BLEND_WORK="$PWD/.work"
           timeout 180s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://editor/review/crouch_blend_review.gd 2>&1 | tee .work/crouch-blend.log
           grep -F 'V2_CROUCH_BLEND_REVIEW PASS reviewed=8 actors=2' .work/crouch-blend.log
+          grep -F 'V2_CROUCH_DIAGONAL_REFINEMENT ' .work/crouch-blend.log >> "$GITHUB_STEP_SUMMARY"
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/crouch-blend.log; then exit 1; fi
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
@@ -477,6 +478,7 @@ jobs:
           assert len(report["directions"])==8 and {r["direction"] for r in report["directions"]}==labels
           passing={r["direction"] for r in report["directions"] if r["status"]=="calibration_candidate"}
           assert len(report["profiles"])==report["passing"]==len(passing)
+          assert labels-{"forward_negative_x"} <= passing, "Previously qualified crouch directions regressed"
           assert {r["direction"] for r in report["profiles"]}==passing
           print("## Moderate crouch blend review")
           for row in report["directions"]:
