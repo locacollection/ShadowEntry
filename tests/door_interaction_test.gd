@@ -29,7 +29,13 @@ func _run() -> void:
 	var loaded:=Map.load_document("res://editor/review/lighting_layout.json")
 	var data: Dictionary=loaded["document"]
 	var spec: Variant=JSON.parse_string(FileAccess.get_file_as_string("res://editor/review/lighting_doors.json"))
-	check(loaded["ok"] and Definition.resolve(data,spec)["ok"],"Door references real opening")
+	var resolved:=Definition.resolve(data,spec)
+	if not loaded["ok"] or not resolved["ok"]:
+		check(false,"Door references real opening: "+str(resolved))
+		quit(1)
+		return
+	check(Definition._valid_swing(1) and Definition._valid_swing(1.0) and Definition._valid_swing(-1) and Definition._valid_swing(-1.0),"Accept equivalent authored and JSON numeric swing")
+	check(not Definition._valid_swing(true) and not Definition._valid_swing("1") and not Definition._valid_swing(0.5) and not Definition._valid_swing(NAN),"Reject malformed swing")
 	var invalid: Dictionary=spec.duplicate(true)
 	invalid["doors"][0]["opening_id"]="window_a"
 	check(not Definition.resolve(data,invalid)["ok"],"Reject window as door")
@@ -40,7 +46,12 @@ func _run() -> void:
 	root.add_child(collision)
 	var doors:=Doors.new()
 	root.add_child(doors)
-	check(doors.configure(data,spec,StandardMaterial3D.new(),_occupants),"Create native door")
+	if not doors.configure(data,spec,StandardMaterial3D.new(),_occupants):
+		check(false,"Create native door")
+		doors.free()
+		collision.free()
+		quit(1)
+		return
 	await physics_frame
 	await physics_frame
 	var space:=root.find_world_3d().direct_space_state
