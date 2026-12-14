@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "civilian_assistance",
+  "map_id": "lighting_review",
+  "time_limit_s": 120,
+  "objectives": [
+    {
+      "id": "hall_arrival",
+      "label": "Charcoal: reach the hall checkpoint",
+      "type": "reach",
+      "actor_id": "spawn_b",
+      "room_id": "hall",
+      "point_m": [
+        8.8,
+        4
+      ],
+      "radius_m": 0.25
+    },
+    {
+      "id": "assist_a",
+      "label": "Check in civilian A",
+      "type": "civilian_check_in",
+      "entity_id": "civilian_a"
+    },
+    {
+      "id": "assist_b",
+      "label": "Check in civilian B",
+      "type": "civilian_check_in",
+      "entity_id": "civilian_b"
+    }
+  ]
+}

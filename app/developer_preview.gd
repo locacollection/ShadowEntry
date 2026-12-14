@@ -27,6 +27,7 @@ var mission_attempt_label: Label
 var pending_mission_id: String=""
 var catalog_smoke:=false
 var check_in_smoke:=false
+var assistance_smoke:=false
 var civilian_picker: OptionButton
 var mission: MissionState
 var mission_label: Label
@@ -2104,7 +2105,8 @@ func _tick_mission(delta: float) -> void:
 	var states: Dictionary={}
 	for id in door_runtime.doors:
 		states[id]=door_runtime.state(id)
-	mission.tick(delta,positions,states)
+	var entity_states:=mission_entities.snapshot() if mission_entities!=null else {}
+	mission.tick(delta,positions,states,entity_states)
 	if mission.terminal():
 		mission_session.record(mission)
 		for entry in actors:
@@ -2118,9 +2120,11 @@ func _configure_mission_catalog() -> bool:
 	mission_catalog=MissionCatalog.new()
 	var documents: Dictionary={
 		"room_inspection":Assembly._read("res://editor/review/lighting_mission.json"),
-		"hall_review":Assembly._read("res://editor/review/lighting_mission_hall.json")
+		"hall_review":Assembly._read("res://editor/review/lighting_mission_hall.json"),
+		"civilian_assistance":Assembly._read("res://editor/review/lighting_mission_assistance.json")
 	}
-	if not mission_catalog.configure(map,Assembly._read("res://editor/review/lighting_missions.json"),documents):
+	var population:=Assembly._read("res://editor/review/lighting_entities.json")
+	if not mission_catalog.configure(map,Assembly._read("res://editor/review/lighting_missions.json"),documents,population):
 		return false
 	var tree:=get_tree()
 	if tree.has_meta(SESSION_KEY):
@@ -2133,7 +2137,7 @@ func _configure_mission_catalog() -> bool:
 	if mission_session==null or not mission_catalog.contains(mission_session.selected_id):
 		return false
 	mission=MissionState.new()
-	if not mission.configure(map,mission_catalog.document(mission_session.selected_id)):
+	if not mission.configure(map,mission_catalog.document(mission_session.selected_id),population):
 		return false
 	mission_picker.clear()
 	for id in mission_catalog.ids():
@@ -2189,6 +2193,41 @@ func _verify_mission_restart() -> void:
 		get_tree().set_meta("v2_mission_restart_probe","switch")
 		_command("load_mission:hall_review")
 		return
+	if stage=="assistance":
+		if mission.mission_id()!="civilian_assistance" or mission.total()!=3 or mission_session.attempt_id!=4 or mission_session.history().size()!=2:
+			_fail("Assistance mission selection lost prior results.")
+			return
+		for id in mission_entities.ids():
+			if mission_entities.state(id).checked_in:
+				_fail("Restart retained a completed civilian interaction.")
+				return
+		ready_to_play=true
+		smoke_started=true
+		catalog_smoke=true
+		assistance_smoke=true
+		smoke_stance_stage=8
+		mission_enabled=true
+		civilian_active=true
+		selected=1
+		var entry: Dictionary=actors[1]
+		var route=entry["plan"]
+		var first: int=route.append(Vector2(8.8,4))
+		var approach: int=route.append(Vector2(8.8,4.8))
+		var south: int=route.append(Vector2(9.65,4.8))
+		var north: int=route.append(Vector2(9.65,3.0))
+		if first<0 or approach<0 or south<0 or north<0:
+			_fail("Assistance mission route blocked.")
+			return
+		var south_actions: Array[Dictionary]=[{"type":"check_in","entity_id":"civilian_a"}]
+		var north_actions: Array[Dictionary]=[{"type":"fixed","angle":PI},{"type":"wait","seconds":1.0},{"type":"check_in","entity_id":"civilian_b"}]
+		if not route.set_actions(south,south_actions) or not route.set_actions(north,north_actions):
+			_fail("Cannot author assistance mission interactions.")
+			return
+		entry["follower"].set_fixed_facing(0.0)
+		_command("toggle")
+		if not running:
+			_fail("Assistance mission did not start.")
+		return
 	if stage!="switch" or mission.mission_id()!="hall_review" or mission.total()!=2 or mission_session.attempt_id!=3 or mission_session.history().size()!=1 or mission_session.best_seconds("hall_review")!=-1.0:
 		_fail("Mission switch retained previous goals or result.")
 		return
@@ -2211,6 +2250,15 @@ func _verify_mission_restart() -> void:
 func _catalog_smoke_tick() -> void:
 	if running:
 		return
+	if assistance_smoke:
+		var history:=mission_session.history()
+		if mission.status!="succeeded" or mission.completed!=3 or history.size()!=3 or history[2]["mission_id"]!="civilian_assistance" or history[2]["status"]!="succeeded" or history[2]["attempt"]!=4 or not mission_entities.state("civilian_a").checked_in or not mission_entities.state("civilian_b").checked_in:
+			_fail("Assistance mission objectives failed: "+str({"mission":mission.snapshot(),"entities":mission_entities.snapshot(),"history":history}))
+			return
+		print("V2_ASSISTANCE_MISSION_PREVIEW PASS ",JSON.stringify({"mission":mission.snapshot(),"history":history,"checked_in":2}))
+		print("V2_ANDROID_PREVIEW_SMOKE PASS")
+		get_tree().quit(0)
+		return
 	if check_in_smoke:
 		var entity:=mission_entities.state("civilian_a")
 		var other:=mission_entities.state("civilian_b")
@@ -2218,8 +2266,8 @@ func _catalog_smoke_tick() -> void:
 			_fail("Civilian check-in waypoint did not complete: "+str(entity.snapshot()))
 			return
 		print("V2_CIVILIAN_CHECK_IN_PREVIEW PASS ",JSON.stringify({"entity":"civilian_a","checked_in":true,"other_unchanged":true,"history_count":mission_session.history().size()}))
-		print("V2_ANDROID_PREVIEW_SMOKE PASS")
-		get_tree().quit(0)
+		get_tree().set_meta("v2_mission_restart_probe","assistance")
+		_command("load_mission:civilian_assistance")
 		return
 	var history:=mission_session.history()
 	if mission.status!="succeeded" or mission.completed!=2 or history.size()!=2 or history[0]["mission_id"]!="room_inspection" or history[1]["mission_id"]!="hall_review" or history[1]["attempt"]!=3 or history[1]["status"]!="succeeded" or mission_session.best_seconds("hall_review")<=0.0 or mission_session.record(mission):

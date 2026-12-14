@@ -1,9 +1,10 @@
 extends RefCounted
 ## Authored developer mission goals, separate from geometry and AI.
 const Map=preload("res://game/maps/map_document.gd")
+const Population=preload("res://game/maps/mission_entities_document.gd")
 const MAX_OBJECTIVES:=16
 
-static func resolve(map: Dictionary,document: Variant) -> Dictionary:
+static func resolve(map: Dictionary,document: Variant,population: Variant=null) -> Dictionary:
 	if not Map.validate(map).is_empty() or not document is Dictionary or document.get("schema")!=1 or document.get("map_id")!=map["id"] or not Map._id(document.get("id")) or not Map._number(document.get("time_limit_s"),5.0,1800.0) or not document.get("objectives") is Array or document["objectives"].is_empty() or document["objectives"].size()>MAX_OBJECTIVES:
 		return {}
 	var rooms: Dictionary={}
@@ -17,6 +18,12 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 		for opening in wall["openings"]:
 			if opening["kind"]=="doorway":
 				doorways[opening["id"]]=true
+	var entities: Dictionary={}
+	if population!=null:
+		var resolved:=Population.resolve(map,population)
+		if not resolved["ok"]:
+			return {}
+		entities=resolved["entities"]
 	var goals: Array[Dictionary]=[]
 	var ids: Dictionary={}
 	for row in document["objectives"]:
@@ -40,6 +47,10 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 					return {}
 				goal["door_id"]=row["door_id"]
 				goal["state"]=row["state"]
+			"civilian_check_in":
+				if not Map._id(row.get("entity_id")) or not entities.has(row["entity_id"]):
+					return {}
+				goal["entity_id"]=row["entity_id"]
 			_:
 				return {}
 		goals.append(goal)
