@@ -7,7 +7,7 @@ var _rows: Dictionary={}
 var _order: Array[String]=[]
 var default_id: String=""
 
-func configure(map: Dictionary,manifest: Variant,documents: Dictionary,population: Variant=null) -> bool:
+func configure(map: Dictionary,manifest: Variant,documents: Dictionary,population: Variant=null,population_overrides: Dictionary={}) -> bool:
 	if not _rows.is_empty() or not manifest is Dictionary or manifest.get("schema")!=1 or manifest.get("map_id")!=map.get("id") or not manifest.get("missions") is Array or manifest["missions"].is_empty() or manifest["missions"].size()>MAX_MISSIONS:
 		return false
 	var rows: Dictionary={}
@@ -18,13 +18,17 @@ func configure(map: Dictionary,manifest: Variant,documents: Dictionary,populatio
 		var id: String=row["id"]
 		if not documents.has(id):
 			return false
-		var definition:=Goals.resolve(map,documents[id],population)
+		var selected_population: Variant=population_overrides.get(id,population)
+		var definition:=Goals.resolve(map,documents[id],selected_population)
 		if definition.is_empty() or definition["id"]!=id:
 			return false
-		rows[id]={"title":row["title"],"document":documents[id].duplicate(true),"total":definition["objectives"].size(),"limit":definition["time_limit"]}
+		rows[id]={"title":row["title"],"document":documents[id].duplicate(true),"total":definition["objectives"].size(),"limit":definition["time_limit"],"population":selected_population.duplicate(true) if selected_population is Dictionary else null}
 		order.append(id)
 	if not rows.has(manifest.get("default_id")) or documents.size()!=rows.size():
 		return false
+	for id in population_overrides:
+		if not rows.has(id) or not population_overrides[id] is Dictionary:
+			return false
 	_rows=rows
 	_order=order
 	default_id=manifest["default_id"]
@@ -41,3 +45,8 @@ func title(id: String) -> String:
 
 func document(id: String) -> Dictionary:
 	return _rows[id]["document"].duplicate(true) if contains(id) else {}
+
+func population(id: String) -> Dictionary:
+	if not contains(id) or not _rows[id]["population"] is Dictionary:
+		return {}
+	return _rows[id]["population"].duplicate(true)
