@@ -5,6 +5,7 @@ const Candidates=preload("res://editor/review/bedroom_candidates.gd")
 const Materials=preload("res://editor/review/candidate_materials.gd")
 const Motion=preload("res://editor/review/equipped_room_motion.gd")
 const PoseTransition=preload("res://game/presentation/pose_transition.gd")
+const BlendReview=preload("res://game/presentation/blend_contact_review.gd")
 const Map=preload("res://game/maps/map_document.gd")
 const Env=preload("res://game/environment/environment_document.gd")
 const Rig=preload("res://game/environment/environment_rig.gd")
@@ -267,6 +268,59 @@ func _pose_movement(entry: Dictionary,mix: Dictionary,dt: float,distance: float)
 		var state: Dictionary=clips[id]
 		states.append({"source":state["source"],"player":state["player"],"clip":state["clip"],"mapping":state["indices"][i],"weight":mix["weights"][id],"speed":gait_speeds[id],"offset":state["score"]["phase_alignment"]["phase_offset_cycles"]})
 	return entry["pose_transition"].advance_directional(states,entry["skeleton"],dt,distance)
+
+# Run complete cycles on the actual equipped skeleton after the route smoke.
+# This is a quantitative review, not a claim that the blended gait looks good.
+func _review_blended_contact() -> bool:
+	var entry: Dictionary=actors[1]
+	var skeleton: Skeleton3D=entry["skeleton"]
+	var actor: Node3D=entry["actor"]
+	var original=entry["pose_transition"]
+	var results: Array[Dictionary]=[]
+	var directions: Array[Vector2]=[Vector2(0,1),Vector2(1,1),Vector2(1,0),Vector2(1,-1),Vector2(0,-1),Vector2(-1,-1),Vector2(-1,0),Vector2(-1,1)]
+	var labels:=["forward","forward_positive_x","positive_x","back_positive_x","back","back_negative_x","negative_x","forward_negative_x"]
+	for j in range(directions.size()):
+		var direction:=directions[j].normalized()
+		var mix:=_mix(direction,0.0)
+		if mix.is_empty():
+			return false
+		var stride:=0.0
+		for id in mix["weights"]:
+			var clip: Animation=clips[id]["clip"]
+			stride+=float(mix["weights"][id])*float(gait_speeds[id])*clip.length
+		var count:=roundi(stride/float(mix["speed"])*BlendReview.FPS)
+		if count<20 or count>240 or not is_finite(stride):
+			return false
+		var step:=stride/float(count)
+		var rows: Array[Dictionary]=[]
+		entry["pose_transition"]=PoseTransition.new()
+		if not _pose_movement(entry,mix,PoseTransition.DURATION,0.0):
+			return false
+		for i in range(count+1):
+			if i>0 and not _pose_movement(entry,mix,1.0/BlendReview.FPS,step):
+				return false
+			var row:=BlendReview.sample(skeleton,actor)
+			if row.is_empty():
+				return false
+			rows.append(row)
+		var result:=BlendReview.measure(rows,direction*step)
+		if result.is_empty():
+			return false
+		result["direction"]=labels[j]
+		result["weights"]=mix["weights"]
+		result["stride_m"]=stride
+		result["samples"]=rows.size()
+		result["nominal_speed_mps"]=mix["speed"]
+		results.append(result)
+		print("V2_BLEND_CONTACT ",JSON.stringify(result))
+	entry["pose_transition"]=original
+	var file:=FileAccess.open("user://blend_contact_report.json",FileAccess.WRITE)
+	if file==null:
+		return false
+	file.store_string(JSON.stringify({"schema":1,"approval":false,"sample_fps":BlendReview.FPS,"directions":results}))
+	file.close()
+	print("V2_BLEND_CONTACT_REVIEW PASS reviewed=",results.size()," approved=0 blocked=",results.filter(func(row): return row["status"]=="blocked").size())
+	return results.size()==8
 
 func _gait_speed(id: String) -> float:
 	var score: Dictionary=clips[id]["score"]
@@ -929,6 +983,9 @@ func _physics_process(delta: float) -> void:
 			return
 		print("V2_DIRECTIONAL_PREVIEW_SMOKE PASS ",smoke_seen)
 		print("V2_DIAGONAL_BLEND_SMOKE PASS ",smoke_diagonal_seen)
+		if not _review_blended_contact():
+			_fail("Native blended contact review failed to produce valid evidence.")
+			return
 		print("V2_ANDROID_PREVIEW_SMOKE PASS")
 		get_tree().quit(0)
 		return
