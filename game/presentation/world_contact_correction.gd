@@ -50,6 +50,82 @@ static func fit(rows: Array[Dictionary],name: String,body_step: Vector2,smooth: 
 	output.append(output[0])
 	return output
 
+## Local projection prevents a single noisy seam sample from shrinking the
+## correction across an entire cycle. All original displacement limits apply.
+static func _project_offsets(values: PackedVector2Array) -> PackedVector2Array:
+	var n:=values.size()
+	for sweep in range(8):
+		for i in range(n):
+			values[i]=values[i].limit_length(MAX_OFFSET)
+		for j in range(n):
+			var i:=j if sweep%2==0 else n-1-j
+			var next: int=(i+1)%n
+			var delta:=values[next]-values[i]
+			var length:=delta.length()
+			if length>MAX_STEP:
+				var correction:=delta*(0.5*(length-MAX_STEP)/length)
+				values[i]+=correction
+				values[next]-=correction
+	return values
+
+static func fit_constrained(rows: Array[Dictionary],name: String,body_step: Vector2,robust: bool) -> PackedVector2Array:
+	var n:=rows.size()-1
+	var output:=PackedVector2Array()
+	if n<20 or not body_step.is_finite():
+		return output
+	var minimum:=INF
+	for row in rows:
+		var p: Vector3=row[name]
+		minimum=minf(minimum,p.y)
+	var contacts:=PackedByteArray()
+	var desired:=PackedVector2Array()
+	contacts.resize(n)
+	desired.resize(n)
+	output.resize(n)
+	for i in range(n):
+		var a: Vector3=rows[i][name]
+		var b: Vector3=rows[i+1][name]
+		contacts[i]=1 if maxf(a.y,b.y)<=minimum+0.035 and absf(b.y-a.y)*FPS<=0.35 else 0
+		desired[i]=-(Vector2(b.x-a.x,b.z-a.z)+body_step)
+	# Projected gradient on cyclic translation differences. Robust loss
+	# caps the influence of isolated discontinuities but does not alter the
+	# contact samples or the actual measurement used to accept a candidate.
+	for iteration in range(180):
+		var gradient:=PackedVector2Array()
+		gradient.resize(n)
+		for i in range(n):
+			var next: int=(i+1)%n
+			var delta:=output[next]-output[i]
+			var g:=delta*0.10
+			if contacts[i]==1:
+				var residual:=delta-desired[i]
+				if robust:
+					residual=residual.limit_length(0.003)
+				g+=residual
+			gradient[i]-=g
+			gradient[next]+=g
+		for i in range(n):
+			output[i]-=(gradient[i]+output[i]*0.012)*0.20
+		output=_project_offsets(output)
+	# Remove global translation bias. Final common rescale is a strict
+	# numerical guarantee after local projection, not the main constraint.
+	var average:=Vector2.ZERO
+	for p in output:
+		average+=p
+	average/=float(n)
+	var peak:=0.0
+	var max_step:=0.0
+	for i in range(n):
+		output[i]-=average
+		peak=maxf(peak,output[i].length())
+	for i in range(n):
+		max_step=maxf(max_step,output[i].distance_to(output[(i+1)%n]))
+	var factor:=minf(1.0,minf(MAX_OFFSET/maxf(peak,0.000001),MAX_STEP/maxf(max_step,0.000001)))
+	for i in range(n):
+		output[i]*=factor
+	output.append(output[0])
+	return output
+
 static func floor_lift(rows: Array[Dictionary]) -> float:
 	var minimum:=INF
 	for row in rows:
