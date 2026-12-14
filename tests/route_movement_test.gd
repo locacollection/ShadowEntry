@@ -90,6 +90,28 @@ func _run() -> void:
 		if follower.paused:
 			break
 	check(follower.status=="completed" and follower.position_m.is_equal_approx(Vector2(5.8,3.6)),"No overshoot at final waypoint")
+	# Verify interrupted route suffix preserves actions and monotonic IDs.
+	var paused_plan:=Plan.new(Vector2.ZERO,_dynamic_clear)
+	var consumed_id:=paused_plan.append(Vector2(0.2,0))
+	var future_id:=paused_plan.append(Vector2(1,0))
+	check(paused_plan.set_actions(future_id,actions),"Future action assigned")
+	var interrupted:=Follower.new(Vector2.ZERO,_dynamic_clear)
+	check(interrupted.load_route(paused_plan,1.0) and interrupted.resume(),"Interrupted route loads")
+	interrupted.tick(0.4)
+	interrupted.pause()
+	var remaining:=interrupted.remaining_nodes()
+	check(remaining.size()==1 and int(remaining[0]["id"])==future_id,"Only future waypoint remains")
+	var unchanged:=paused_plan.snapshot()
+	var tampered:=remaining.duplicate(true)
+	tampered[0]["actions"]=[]
+	check(not paused_plan.rebase_remaining(interrupted.position_m,tampered) and paused_plan.snapshot()==unchanged,"Reject changed action data on rebase")
+	check(paused_plan.rebase_remaining(interrupted.position_m,remaining),"Rebase valid suffix")
+	check(paused_plan.anchor().is_equal_approx(Vector2(0.4,0)) and paused_plan.snapshot()[0]["actions"]==actions,"Current anchor and action preserved")
+	var fresh_id:=paused_plan.insert_before(future_id,Vector2(0.7,0))
+	check(fresh_id>future_id and fresh_id>consumed_id,"Never recycle consumed waypoint IDs")
+	check(interrupted.load_route(paused_plan,1.0) and interrupted.resume(),"Edited suffix can resume")
+	interrupted.tick(0.7)
+	check(interrupted.status=="awaiting_action" and interrupted.pending_waypoint_id==future_id,"Edited route preserves pending action handoff")
 	var dynamic_plan := Plan.new(Vector2.ZERO,_dynamic_clear)
 	dynamic_plan.append(Vector2(1,0))
 	var moving := Follower.new(Vector2.ZERO,_dynamic_clear)
