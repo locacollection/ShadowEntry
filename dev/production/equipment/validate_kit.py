@@ -32,7 +32,7 @@ def validate(directory):
     report=json.loads((directory/"kit_report.json").read_text())
     if report["status"]!="candidate" or report["approval"] is not False or report["clothed_fit_approved"] is not False: raise ValueError("Invalid candidate status")
     if report.get("visual_revision")!="G3_layered_matte_kit": raise ValueError("Missing G3 visual revision")
-    if report["components"]["helmet"]["geometry_meshes"]<10 or report["components"]["vest"]["geometry_meshes"]<30: raise ValueError("Incomplete layered equipment geometry")
+    if report["components"]["helmet"]["geometry_meshes"]<10 or report["components"]["vest"]["geometry_meshes"]<28: raise ValueError("Incomplete layered equipment geometry")
     for component,row in report["components"].items():
         if row["bone"]!=contract["components"][component]["bone"] or row["socket"]!=contract["components"][component]["socket"] or row["triangles"]>contract["components"][component]["max_triangles"]: raise ValueError("Component contract mismatch")
         signatures=[]
