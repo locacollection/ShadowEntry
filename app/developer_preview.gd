@@ -28,6 +28,11 @@ var pending_mission_id: String=""
 var catalog_smoke:=false
 var check_in_smoke:=false
 var assistance_smoke:=false
+var arrival_smoke:=false
+var arrival_pause_ticks:=0
+var arrival_pause_done:=false
+var arrival_hold: Dictionary={}
+var arrival_pose_hold: Dictionary={}
 var civilian_picker: OptionButton
 var mission: MissionState
 var mission_label: Label
@@ -240,13 +245,13 @@ func _ready() -> void:
 	if not fog_overlay.configure(visibility_field,map):
 		_fail("Fog overlay initialization failed.")
 		return
+	if not _configure_mission_catalog():
+		_fail("Invalid developer mission catalog or selected definition.")
+		return
 	if moderate_enabled and not _build_civilians(directory):
 		_fail("Civilian candidate initialization failed.")
 		return
 	civilian_active=not smoke
-	if not _configure_mission_catalog():
-		_fail("Invalid developer mission catalog or selected definition.")
-		return
 	mission_enabled=not smoke
 	# Preserve baseline render/animation comparisons. Normal preview enables fog.
 	fog_overlay.visible=not smoke
@@ -413,7 +418,7 @@ func _build_civilians(directory: String) -> bool:
 		return false
 	var height:=float(report.get("height_m",0))
 	civilian_speed=_gait_speed("walk_forward")
-	var spec:=Assembly._read("res://editor/review/lighting_entities.json")
+	var spec:=mission_catalog.population(mission_session.selected_id)
 	mission_entities=MissionEntities.new()
 	add_child(mission_entities)
 	if not mission_entities.configure(get_world_3d().direct_space_state,map,spec,civilian_speed,height,_operator_occupants):
@@ -2121,10 +2126,11 @@ func _configure_mission_catalog() -> bool:
 	var documents: Dictionary={
 		"room_inspection":Assembly._read("res://editor/review/lighting_mission.json"),
 		"hall_review":Assembly._read("res://editor/review/lighting_mission_hall.json"),
-		"civilian_assistance":Assembly._read("res://editor/review/lighting_mission_assistance.json")
+		"civilian_assistance":Assembly._read("res://editor/review/lighting_mission_assistance.json"),
+		"civilian_arrival_review":Assembly._read("res://editor/review/lighting_mission_arrival.json")
 	}
 	var population:=Assembly._read("res://editor/review/lighting_entities.json")
-	if not mission_catalog.configure(map,Assembly._read("res://editor/review/lighting_missions.json"),documents,population):
+	if not mission_catalog.configure(map,Assembly._read("res://editor/review/lighting_missions.json"),documents,population,{"civilian_arrival_review":Assembly._read("res://editor/review/lighting_entities_arrival.json")}):
 		return false
 	var tree:=get_tree()
 	if tree.has_meta(SESSION_KEY):
@@ -2137,7 +2143,7 @@ func _configure_mission_catalog() -> bool:
 	if mission_session==null or not mission_catalog.contains(mission_session.selected_id):
 		return false
 	mission=MissionState.new()
-	if not mission.configure(map,mission_catalog.document(mission_session.selected_id),population):
+	if not mission.configure(map,mission_catalog.document(mission_session.selected_id),mission_catalog.population(mission_session.selected_id)):
 		return false
 	mission_picker.clear()
 	for id in mission_catalog.ids():
@@ -2192,6 +2198,32 @@ func _verify_mission_restart() -> void:
 		print("V2_MISSION_RESTART_PREVIEW PASS")
 		get_tree().set_meta("v2_mission_restart_probe","switch")
 		_command("load_mission:hall_review")
+		return
+	if stage=="arrival":
+		if mission.mission_id()!="civilian_arrival_review" or mission.total()!=2 or mission_session.attempt_id!=5 or mission_session.history().size()!=3:
+			_fail("Arrival mission selection lost prior results.")
+			return
+		var initial_entities:=mission_entities.snapshot()
+		if initial_entities["civilian_a"]["behavior"]!="once" or initial_entities["civilian_b"]["behavior"]!="stationary" or not is_equal_approx(mission_entities.state("civilian_b").yaw,PI/2.0):
+			_fail("Arrival mission did not load its independent population.")
+			return
+		ready_to_play=true
+		smoke_started=true
+		catalog_smoke=true
+		arrival_smoke=true
+		smoke_stance_stage=8
+		mission_enabled=true
+		civilian_active=true
+		selected=1
+		var arrival_plan=actors[1]["plan"]
+		var wait_node: int=arrival_plan.append(Vector2(8.8,4))
+		var arrival_actions: Array[Dictionary]=[{"type":"wait","seconds":4.0}]
+		if wait_node<0 or arrival_plan.append(Vector2(8.8,4.8))<0 or not arrival_plan.set_actions(wait_node,arrival_actions):
+			_fail("Arrival mission route invalid.")
+			return
+		_command("toggle")
+		if not running:
+			_fail("Arrival mission did not start.")
 		return
 	if stage=="assistance":
 		if mission.mission_id()!="civilian_assistance" or mission.total()!=3 or mission_session.attempt_id!=4 or mission_session.history().size()!=2:
@@ -2248,6 +2280,48 @@ func _verify_mission_restart() -> void:
 		_fail("Second mission did not start.")
 
 func _catalog_smoke_tick() -> void:
+	if arrival_smoke:
+		var moving:=mission_entities.state("civilian_a")
+		var stationary:=mission_entities.state("civilian_b")
+		if not arrival_pause_done:
+			if arrival_pause_ticks==0:
+				if not running:
+					_fail("Arrival mission stopped before pause fixture.")
+					return
+				if moving.distance_m>0.1 and not moving.arrived:
+					_command("toggle")
+					arrival_hold={"entities":mission_entities.snapshot(),"mission":mission.snapshot()}
+					for id in mission_entities.ids():
+						var row: Dictionary=civilian_models[id]
+						arrival_pose_hold[id]={"pose":WorldContact.capture(row["skeleton"]),"phase":row["pose"].phase}
+					arrival_pause_ticks=1
+			else:
+				if running or mission_entities.snapshot()!=arrival_hold["entities"] or mission.snapshot()!=arrival_hold["mission"]:
+					_fail("Arrival mission pause changed simulation.")
+					return
+				for id in mission_entities.ids():
+					var row: Dictionary=civilian_models[id]
+					if WorldContact.capture(row["skeleton"])!=arrival_pose_hold[id]["pose"] or row["pose"].phase!=arrival_pose_hold[id]["phase"]:
+						_fail("Arrival mission pause changed NPC pose.")
+						return
+				arrival_pause_ticks+=1
+				if arrival_pause_ticks>=12:
+					arrival_pause_done=true
+					_command("toggle")
+					if not running:
+						_fail("Arrival mission resume failed.")
+			return
+		if running:
+			return
+		var history:=mission_session.history()
+		var moving_pose: Dictionary=civilian_models["civilian_a"]
+		if mission.status!="succeeded" or mission.completed!=2 or history.size()!=4 or history[3]["mission_id"]!="civilian_arrival_review" or history[3]["attempt"]!=5 or not moving.arrived or moving.arrivals!=1 or moving.checked_in or absf(moving.distance_m-0.9)>0.005 or stationary.distance_m!=0.0 or stationary.status!="stationary" or moving_pose["pose"].transition_count<2 or moving_pose["pose"].clip_id!="idle":
+			_fail("Arrival mission contract failed: "+str({"mission":mission.snapshot(),"entities":mission_entities.snapshot(),"history":history}))
+			return
+		print("V2_ARRIVAL_MISSION_PREVIEW PASS ",JSON.stringify({"mission":mission.snapshot(),"history":history,"travel_m":moving.distance_m,"arrivals":moving.arrivals,"stationary_travel_m":stationary.distance_m,"pause_exact":arrival_pause_done,"pose_transitions":moving_pose["pose"].transition_count}))
+		print("V2_ANDROID_PREVIEW_SMOKE PASS")
+		get_tree().quit(0)
+		return
 	if running:
 		return
 	if assistance_smoke:
@@ -2256,8 +2330,8 @@ func _catalog_smoke_tick() -> void:
 			_fail("Assistance mission objectives failed: "+str({"mission":mission.snapshot(),"entities":mission_entities.snapshot(),"history":history}))
 			return
 		print("V2_ASSISTANCE_MISSION_PREVIEW PASS ",JSON.stringify({"mission":mission.snapshot(),"history":history,"checked_in":2}))
-		print("V2_ANDROID_PREVIEW_SMOKE PASS")
-		get_tree().quit(0)
+		get_tree().set_meta("v2_mission_restart_probe","arrival")
+		_command("load_mission:civilian_arrival_review")
 		return
 	if check_in_smoke:
 		var entity:=mission_entities.state("civilian_a")

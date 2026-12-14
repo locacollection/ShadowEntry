@@ -23,22 +23,31 @@ func _run() -> void:
 		return
 	var data: Dictionary=loaded["document"]
 	var manifest:=_read("res://editor/review/lighting_missions.json")
-	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json"),"civilian_assistance":_read("res://editor/review/lighting_mission_assistance.json")}
+	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json"),"civilian_assistance":_read("res://editor/review/lighting_mission_assistance.json"),"civilian_arrival_review":_read("res://editor/review/lighting_mission_arrival.json")}
 	var population:=_read("res://editor/review/lighting_entities.json")
+	var overrides: Dictionary={"civilian_arrival_review":_read("res://editor/review/lighting_entities_arrival.json")}
 	var invalid:=manifest.duplicate(true)
 	invalid["missions"][1]["id"]="room_inspection"
-	check(not Catalog.new().configure(data,invalid,documents,population),"Duplicate catalog ID rejected")
+	check(not Catalog.new().configure(data,invalid,documents,population,overrides),"Duplicate catalog ID rejected")
 	invalid=manifest.duplicate(true)
 	invalid["default_id"]="missing"
-	check(not Catalog.new().configure(data,invalid,documents,population),"Unknown default rejected")
+	check(not Catalog.new().configure(data,invalid,documents,population,overrides),"Unknown default rejected")
 	var wrong:=documents.duplicate(true)
 	wrong["hall_review"]["id"]="room_inspection"
-	check(not Catalog.new().configure(data,manifest,wrong,population),"Document identity mismatch rejected")
+	check(not Catalog.new().configure(data,manifest,wrong,population,overrides),"Document identity mismatch rejected")
 	var catalog:=Catalog.new()
-	if not catalog.configure(data,manifest,documents,population):
+	if not catalog.configure(data,manifest,documents,population,overrides):
 		quit(1)
 		return
-	check(catalog.ids()==["room_inspection","hall_review","civilian_assistance"],"Authored order retained")
+	check(catalog.ids()==["room_inspection","hall_review","civilian_assistance","civilian_arrival_review"],"Authored order retained")
+	check(catalog.population("room_inspection")==population and catalog.population("civilian_arrival_review")==overrides["civilian_arrival_review"],"Mission-specific population isolation")
+	var population_copy:=catalog.population("civilian_arrival_review")
+	population_copy["entities"].clear()
+	check(catalog.population("civilian_arrival_review")["entities"].size()==2,"Population returns independent copy")
+	check(not Catalog.new().configure(data,manifest,documents,population),"Arrival requires matching population override")
+	var extra:=overrides.duplicate(true)
+	extra["missing"]=population
+	check(not Catalog.new().configure(data,manifest,documents,population,extra),"Unknown population override rejected")
 	var copy:=catalog.document("hall_review")
 	copy["objectives"].clear()
 	check(catalog.document("hall_review")["objectives"].size()==2,"Catalog returns independent document")

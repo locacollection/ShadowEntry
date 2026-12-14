@@ -12,7 +12,7 @@ cp project.godot "$stage/"
 cp -r game "$stage/"
 cp app/developer_preview.gd "$stage/app/"
 cp scenes/developer_preview.tscn "$stage/scenes/"
-for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json lighting_entities.json lighting_mission.json lighting_missions.json lighting_mission_hall.json lighting_mission_assistance.json bedroom_placements.json; do
+for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json lighting_entities.json lighting_mission.json lighting_missions.json lighting_mission_hall.json lighting_mission_assistance.json lighting_mission_arrival.json lighting_entities_arrival.json bedroom_placements.json; do
   cp "editor/review/$file" "$stage/editor/review/"
 done
 python dev/production/pack_developer_preview.py "$work" "$stage/preview_payload.zip"
@@ -109,6 +109,20 @@ grep -F 'V2_MISSION_RESTART_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_SELECTION_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_CIVILIAN_CHECK_IN_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_ASSISTANCE_MISSION_PREVIEW PASS' "$dist/moderate-live.log"
+grep -F 'V2_ARRIVAL_MISSION_PREVIEW PASS' "$dist/moderate-live.log"
+python - "$dist/moderate-live.log" <<'PY'
+import json,sys
+from pathlib import Path
+prefix="V2_ARRIVAL_MISSION_PREVIEW PASS "
+rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith(prefix)]
+assert len(rows)==1
+r=rows[0]
+assert r["mission"]["status"]=="succeeded" and r["mission"]["completed"]==r["mission"]["total"]==2
+assert r["pause_exact"] is True and r["pose_transitions"]>=2 and r["arrivals"]==1
+assert abs(r["travel_m"]-.9)<.005 and r["stationary_travel_m"]==0 and 0<r["mission"]["elapsed_s"]<90
+assert [(h["attempt"],h["mission_id"],h["status"],h["completed"],h["total"]) for h in r["history"]]==[(1,"room_inspection","succeeded",4,4),(3,"hall_review","succeeded",2,2),(4,"civilian_assistance","succeeded",3,3),(5,"civilian_arrival_review","succeeded",2,2)]
+print("V2_ARRIVAL_MISSION_CONTRACT PASS")
+PY
 python - "$dist/moderate-live.log" <<'PY'
 import json,sys
 from pathlib import Path
