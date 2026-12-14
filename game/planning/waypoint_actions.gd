@@ -6,6 +6,7 @@ var node_id:=-1
 var index:=0
 var elapsed:=0.0
 var waiting_signal:=false
+var stance_requested:=false
 var error:=""
 var _actions: Array=[]
 
@@ -27,6 +28,8 @@ static func valid(action: Variant) -> bool:
 			var end: Variant=action.get("end")
 			var seconds: Variant=action.get("seconds")
 			return (start is float or start is int) and (end is float or end is int) and (seconds is float or seconds is int) and is_finite(float(start)) and is_finite(float(end)) and is_finite(float(seconds)) and absf(angle_difference(float(start),float(end)))>=0.05 and float(seconds)>=0.2 and float(seconds)<=MAX_WAIT
+		"stance":
+			return action.get("value") in ["stand","crouch"]
 		"release","go":
 			return true
 	return false
@@ -45,6 +48,7 @@ func label(action: Dictionary) -> String:
 		"fixed": return "Fixed facing"
 		"look": return "Look at point"
 		"pie": return "Slice the Pie %.1fs"%float(action["seconds"])
+		"stance": return "Crouch" if action.get("value")=="crouch" else "Stand"
 		"release": return "Release facing"
 		"go": return "Wait for go code"
 	return "Invalid action"
@@ -65,12 +69,13 @@ func _reset() -> void:
 	index=0
 	elapsed=0.0
 	waiting_signal=false
+	stance_requested=false
 	_actions=[]
 	error=""
 
 ## Return true while a waypoint is pending. Never consume movement time here.
 ## Go is a one-tick pulse, accepted only by an already waiting gate.
-func tick(follower,delta: float,playing: bool,go_pulse: bool=false) -> bool:
+func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Variant=null) -> bool:
 	if follower.status!="awaiting_action":
 		_reset()
 		return false
@@ -107,6 +112,26 @@ func tick(follower,delta: float,playing: bool,go_pulse: bool=false) -> bool:
 				follower.set_look_target(action["point"])
 			"release":
 				follower.release_facing()
+			"stance":
+				if stance==null:
+					error="Stance controller unavailable"
+					return true
+				var value: String=action["value"]
+				if not stance_requested:
+					if not stance.request(value):
+						error="Invalid stance request"
+						return true
+					stance_requested=true
+				if stance.requested!=value:
+					error="Waypoint stance request interrupted"
+					return true
+				if stance.pending():
+					return true
+				if stance.current!=value:
+					error="Waypoint stance did not settle"
+					return true
+				# A completed stance is observed on a later tick, after the
+				# pose transition owned by the simulation has finished.
 			"go":
 				waiting_signal=true
 				if not can_signal:
@@ -115,6 +140,7 @@ func tick(follower,delta: float,playing: bool,go_pulse: bool=false) -> bool:
 		index+=1
 		elapsed=0.0
 		waiting_signal=false
+		stance_requested=false
 	var done:=node_id
 	_reset()
 	if follower.acknowledge_waypoint(done):
