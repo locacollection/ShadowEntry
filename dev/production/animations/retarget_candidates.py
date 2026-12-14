@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from motion_source import DIGEST
 from source_hierarchy import SourceHierarchy
 from scale_sanitizer import strip_redundant_scale
+from contact_correction import correct as correct_contact
 
 args=sys.argv[sys.argv.index("--")+1:]
 mocap=len(args)==4 and args[3]=="--mocap"
@@ -146,6 +147,7 @@ for label,clip in CLIPS.items():
     time_stretch=1.8 if label=="run_forward" else 1.0
     count=round(duration*30*time_stretch)
     samples=[]; ground_offsets=[]; moved=set(); first={}; previous={}
+    hip_keys=[]
     source_feet={name:[] for name in ('foot_l','foot_r','ball_l','ball_r')}
     target_feet={name:[] for name in source_feet}
     for frame in range(count+1):
@@ -204,6 +206,7 @@ for label,clip in CLIPS.items():
                 raise ValueError("Ground correction did not converge")
         ground_offsets.append(correction)
         hip.keyframe_insert("location",frame=frame+1,group=hip.name)
+        hip_keys.append(hip.location.copy())
         samples.append(dz)
         for name in source_feet:
             sp=source_pose[links[name]].translation
@@ -211,6 +214,27 @@ for label,clip in CLIPS.items():
             tp=dst.matrix_world @ dst.pose.bones[name].head
             source_feet[name].append([float(sp.x*ratio),float(sp.z*ratio),float(-sp.y*ratio)])
             target_feet[name].append([float(tp.x),float(tp.z),float(-tp.y)])
+    contact_report=None
+    if mocap:
+        offsets,contact_report=correct_contact(target_feet,expected_direction,row["major_speed_mps"]*ratio)
+        if contact_report["applied"]:
+            # Modify only horizontal pelvis translation, re-evaluate actual
+            # skeleton poses; never report predicted traces as measured ones.
+            for frame,(x,z) in enumerate(offsets):
+                scene.frame_set(frame+1)
+                hip.location=hip_keys[frame]+world_to_hip@Vector((x,-z,0))
+                hip.keyframe_insert("location",frame=frame+1,group=hip.name)
+            for frame,(x,z) in enumerate(offsets):
+                scene.frame_set(frame+1)
+                bpy.context.view_layer.update()
+                for name in target_feet:
+                    tp=dst.matrix_world @ dst.pose.bones[name].head
+                    prior=target_feet[name][frame]
+                    actual=[float(tp.x),float(tp.z),float(-tp.y)]
+                    expected=[prior[0]+x,prior[1],prior[2]+z]
+                    if math.dist(actual,expected)>.002: raise ValueError("Contact translation verification failed")
+                    target_feet[name][frame]=actual
+        print("V2_CONTACT_CORRECTION",label,json.dumps(contact_report,allow_nan=False),flush=True)
     if len(moved)<5: raise ValueError("Insufficient transferred motion "+clip)
     baked=dst.animation_data.action;baked.name=label
     # Source node data was sampled directly; no source objects entered this scene.
@@ -225,6 +249,6 @@ for label,clip in CLIPS.items():
     (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
     results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"source_duration_s":duration,"time_stretch":time_stretch,"ground_offset_range_m":[min(ground_offsets),max(ground_offsets)],"retarget_method":"grounded_segment_v3" if moving else "rest_rotation_v1","approval":False})
     if mocap:
-        results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v1"})
+        results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v2" if contact_report["applied"] else "grounded_segment_mocap_v1","contact_correction":contact_report})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE" if mocap else "CC0_baseline"},indent=2)+"\n")
