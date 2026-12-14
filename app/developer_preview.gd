@@ -514,6 +514,43 @@ func _physics_process(delta: float) -> void:
 		if actors[1]["plan"].snapshot().size()!=1 or pointer!=-1:
 			_fail("Smoke valid touch route failed.")
 			return
+		var plan=actors[1]["plan"]
+		var first_id:=int(plan.snapshot()[0]["id"])
+		_handle_event({"type":"down","point":start_screen,"id":7})
+		_handle_event({"type":"drag","point":goal_screen+Vector2(0,30),"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		if plan.snapshot().size()!=1:
+			_fail("Smoke appended accidental second route.")
+			return
+		_command("edit")
+		_handle_event({"type":"down","point":goal_screen,"id":7})
+		if selected_node!=first_id:
+			_fail("Smoke failed to select original waypoint.")
+			return
+		var original: Vector2=plan.snapshot()[0]["point"]
+		_handle_event({"type":"drag","point":blocked_screen,"id":7})
+		if plan.snapshot()[0]["point"]!=original:
+			_fail("Smoke moved waypoint through wall.")
+			return
+		var moved_screen:=_screen_point(start+Vector2(0.8,0.3))
+		_handle_event({"type":"drag","point":moved_screen,"id":7})
+		if plan.snapshot()[0]["point"].distance_to(start+Vector2(0.8,0.3))>0.002:
+			_fail("Smoke valid waypoint drag failed.")
+			return
+		_handle_event({"type":"drag","point":goal_screen,"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		_command("insert")
+		var middle_screen:=_screen_point(start+Vector2(0.4,0))
+		_handle_event({"type":"down","point":middle_screen,"id":7})
+		_handle_event({"type":"up","point":middle_screen,"id":7})
+		if plan.snapshot().size()!=2 or selected_node<=first_id or int(plan.snapshot()[1]["id"])!=first_id:
+			_fail("Smoke waypoint insertion changed identity.")
+			return
+		_command("delete")
+		if plan.snapshot().size()!=1 or int(plan.snapshot()[0]["id"])!=first_id:
+			_fail("Smoke waypoint deletion changed identity.")
+			return
+		print("V2_ROUTE_EDITOR_SMOKE PASS")
 		_command("toggle")
 		if not running:
 			_fail("Smoke execution did not start.")
@@ -524,6 +561,12 @@ func _physics_process(delta: float) -> void:
 			smoke_paused=true
 			_command("toggle")
 			smoke_hold=follower.position_m
+			var original: Array=actors[1]["plan"].snapshot()
+			_command("edit")
+			if not edit_mode or actors[1]["plan"].anchor().distance_to(smoke_hold)>0.002 or actors[1]["plan"].snapshot()!=original:
+				_fail("Smoke paused route rebase failed.")
+				return
+			print("V2_PAUSED_ROUTE_EDIT_SMOKE PASS")
 	if smoke and smoke_paused and not smoke_resumed:
 		if running or actors[1]["follower"].position_m.distance_to(smoke_hold)>0.0001:
 			_fail("Smoke pause failed.")
