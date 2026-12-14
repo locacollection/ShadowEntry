@@ -39,6 +39,11 @@ room = read(f"{folder}/room_report.json")
 assert room["approval"] is False
 for asset in room["assets"]:
     model(folder, asset["id"], asset["sha256"])
+folder = "interior-review"
+interior = read(f"{folder}/interior_report.json")
+assert interior["approval"] is False and {r["id"] for r in interior["assets"]}=={"sofa_03","modern_coffee_table_01"}
+for asset in interior["assets"]:
+    model(folder, asset["id"], asset["sha256"])
 for palette in ("navy", "charcoal"):
     folder = "appearance-" + palette
     report = read(f"{folder}/clothed_report.json")
