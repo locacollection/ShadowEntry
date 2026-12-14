@@ -693,6 +693,19 @@ func _physics_process(delta: float) -> void:
 			_fail("Smoke waypoint deletion changed identity.")
 			return
 		print("V2_ROUTE_EDITOR_SMOKE PASS")
+		_handle_event({"type":"down","point":goal_screen,"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		wait_seconds.value=0.3
+		_command("action_wait")
+		_command("action_fixed")
+		var facing_screen:=_screen_point(start+Vector2(0.8,0.6))
+		_handle_event({"type":"down","point":facing_screen,"id":7})
+		_handle_event({"type":"up","point":facing_screen,"id":7})
+		_command("action_go")
+		var sequence:=_node_actions(plan,first_id)
+		if sequence.size()!=3 or sequence[0]["type"]!="wait" or sequence[1]["type"]!="fixed" or sequence[2]["type"]!="go":
+			_fail("Smoke contextual action sequence failed.")
+			return
 		_command("toggle")
 		if not running:
 			_fail("Smoke execution did not start.")
@@ -720,6 +733,17 @@ func _physics_process(delta: float) -> void:
 			if not running:
 				_fail("Smoke resume failed.")
 				return
+	if smoke and smoke_resumed and running:
+		var follower=actors[1]["follower"]
+		var runner=actors[1]["action_runner"]
+		if follower.status=="awaiting_action":
+			smoke_action_ticks+=1
+			if runner.waiting_signal and smoke_action_ticks>=30 and not smoke_go_sent:
+				if not follower.fixed_facing or absf(follower.facing_rad)>0.01:
+					_fail("Smoke facing action not applied.")
+					return
+				_command("go_signal")
+				smoke_go_sent=true
 	var active:=false
 	clock+=delta
 	for entry in actors:
@@ -751,8 +775,8 @@ func _physics_process(delta: float) -> void:
 	_draw_routes()
 	if smoke and smoke_resumed and not running:
 		var goal: Vector2=actors[1]["start"]+Vector2(0.8,0)
-		if actors[1]["follower"].position_m.distance_to(goal)>0.002:
-			_fail("Smoke route failed.")
+		if actors[1]["follower"].position_m.distance_to(goal)>0.002 or not smoke_go_sent or smoke_action_ticks<30:
+			_fail("Smoke route or action sequence failed.")
 		else:
 			var other=actors[0]["follower"]
 			if other.position_m.distance_to(actors[0]["start"])>0.002:
@@ -762,5 +786,6 @@ func _physics_process(delta: float) -> void:
 			if not actors[1]["plan"].snapshot().is_empty() or actors[1]["plan"].anchor().distance_to(goal)>0.002:
 				_fail("Smoke clear did not preserve actor position.")
 				return
+			print("V2_WAYPOINT_ACTION_SMOKE PASS")
 			print("V2_ANDROID_PREVIEW_SMOKE PASS")
 			get_tree().quit(0)
