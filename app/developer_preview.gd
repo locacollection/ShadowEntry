@@ -6,6 +6,7 @@ const Materials=preload("res://editor/review/candidate_materials.gd")
 const Motion=preload("res://editor/review/equipped_room_motion.gd")
 const PoseTransition=preload("res://game/presentation/pose_transition.gd")
 const BlendReview=preload("res://game/presentation/blend_contact_review.gd")
+const WorldContact=preload("res://game/presentation/world_contact_correction.gd")
 const Map=preload("res://game/maps/map_document.gd")
 const Env=preload("res://game/environment/environment_document.gd")
 const Rig=preload("res://game/environment/environment_rig.gd")
@@ -277,6 +278,7 @@ func _review_blended_contact() -> bool:
 	var actor: Node3D=entry["actor"]
 	var original=entry["pose_transition"]
 	var results: Array[Dictionary]=[]
+	var corrected: Array[Dictionary]=[]
 	var directions: Array[Vector2]=[Vector2(0,1),Vector2(1,1),Vector2(1,0),Vector2(1,-1),Vector2(0,-1),Vector2(-1,-1),Vector2(-1,0),Vector2(-1,1)]
 	var labels:=["forward","forward_positive_x","positive_x","back_positive_x","back","back_negative_x","negative_x","forward_negative_x"]
 	for j in range(directions.size()):
@@ -293,6 +295,7 @@ func _review_blended_contact() -> bool:
 			return false
 		var step:=stride/float(count)
 		var rows: Array[Dictionary]=[]
+		var poses: Array[Dictionary]=[]
 		entry["pose_transition"]=PoseTransition.new()
 		if not _pose_movement(entry,mix,PoseTransition.DURATION,0.0):
 			return false
@@ -303,6 +306,7 @@ func _review_blended_contact() -> bool:
 			if row.is_empty():
 				return false
 			rows.append(row)
+			poses.append(WorldContact.capture(skeleton))
 		var result:=BlendReview.measure(rows,direction*step)
 		if result.is_empty():
 			return false
@@ -313,14 +317,26 @@ func _review_blended_contact() -> bool:
 		result["nominal_speed_mps"]=mix["speed"]
 		results.append(result)
 		print("V2_BLEND_CONTACT ",JSON.stringify(result))
+		var trial:=WorldContact.evaluate(skeleton,actor,rows,poses,direction*step,result)
+		if trial.is_empty():
+			return false
+		var revised: Dictionary=trial["result"]
+		revised["direction"]=labels[j]
+		revised["weights"]=mix["weights"]
+		revised["baseline_status"]=result["status"]
+		revised["baseline_slip_mps"]=result["median_world_slip_mps"]
+		revised["correction"]=trial["correction"]
+		corrected.append(revised)
+		print("V2_WORLD_CONTACT_CORRECTION ",JSON.stringify(revised))
 	entry["pose_transition"]=original
 	var file:=FileAccess.open("user://blend_contact_report.json",FileAccess.WRITE)
 	if file==null:
 		return false
-	file.store_string(JSON.stringify({"schema":1,"approval":false,"sample_fps":BlendReview.FPS,"directions":results}))
+	file.store_string(JSON.stringify({"schema":2,"approval":false,"sample_fps":BlendReview.FPS,"directions":results,"corrected_candidates":corrected}))
 	file.close()
 	print("V2_BLEND_CONTACT_REVIEW PASS reviewed=",results.size()," approved=0 blocked=",results.filter(func(row): return row["status"]=="blocked").size())
-	return results.size()==8
+	print("V2_WORLD_CONTACT_REVIEW PASS reviewed=",corrected.size()," approved=0 blocked=",corrected.filter(func(row): return row["status"]=="blocked").size())
+	return results.size()==8 and corrected.size()==8
 
 func _gait_speed(id: String) -> float:
 	var score: Dictionary=clips[id]["score"]

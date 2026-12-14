@@ -1,0 +1,228 @@
+extends RefCounted
+## Review-only periodic per-foot correction fitted against requested world travel.
+## No runtime foot locks or production approval.
+const FPS:=60.0
+const MAX_OFFSET:=0.065
+const MAX_STEP:=0.009
+const MAX_LIFT:=0.04
+
+static func fit(rows: Array[Dictionary],name: String,body_step: Vector2,smooth: float,regularize: float) -> PackedVector2Array:
+	var n:=rows.size()-1
+	var output:=PackedVector2Array()
+	if n<20 or not body_step.is_finite() or smooth<=0.0 or regularize<=0.0:
+		return output
+	var minimum:=INF
+	for row in rows:
+		var p: Vector3=row[name]
+		minimum=minf(minimum,p.y)
+	var weights:=PackedFloat32Array()
+	var targets:=PackedVector2Array()
+	weights.resize(n)
+	targets.resize(n)
+	output.resize(n)
+	for i in range(n):
+		var a: Vector3=rows[i][name]
+		var b: Vector3=rows[i+1][name]
+		var contact:=maxf(a.y,b.y)<=minimum+0.035 and absf(b.y-a.y)*FPS<=0.35
+		weights[i]=smooth+(1.0 if contact else 0.0)
+		targets[i]=-(Vector2(b.x-a.x,b.z-a.z)+body_step) if contact else Vector2.ZERO
+	# Cyclic least-squares: penalize excessive translation and changes in
+	# swing intervals; endpoint correction remains identical to the start.
+	for iteration in range(240):
+		for i in range(n):
+			var previous:=posmod(i-1,n)
+			var next:=posmod(i+1,n)
+			output[i]=(weights[previous]*output[previous]+weights[i]*output[next]+targets[previous]-targets[i])/(weights[previous]+weights[i]+regularize)
+	var average:=Vector2.ZERO
+	for p in output:
+		average+=p
+	average/=float(n)
+	var peak:=0.0
+	var step:=0.0
+	for i in range(n):
+		output[i]-=average
+		peak=maxf(peak,output[i].length())
+	for i in range(n):
+		step=maxf(step,output[i].distance_to(output[(i+1)%n]))
+	var factor:=minf(1.0,minf(MAX_OFFSET/maxf(peak,0.000001),MAX_STEP/maxf(step,0.000001)))
+	for i in range(n):
+		output[i]*=factor
+	output.append(output[0])
+	return output
+
+static func floor_lift(rows: Array[Dictionary]) -> float:
+	var minimum:=INF
+	for row in rows:
+		for name in ["ball_l","ball_r"]:
+			var p: Vector3=row[name]
+			minimum=minf(minimum,p.y)
+	return clampf(-0.025-minimum,0.0,MAX_LIFT)
+
+static func capture(s: Skeleton3D) -> Dictionary:
+	var positions:=PackedVector3Array()
+	var rotations: Array[Quaternion]=[]
+	for i in range(s.get_bone_count()):
+		positions.append(s.get_bone_pose_position(i))
+		rotations.append(s.get_bone_pose_rotation(i))
+	return {"positions":positions,"rotations":rotations}
+
+static func restore(s: Skeleton3D,pose: Dictionary) -> void:
+	for i in range(s.get_bone_count()):
+		s.set_bone_pose_position(i,pose["positions"][i])
+		s.set_bone_pose_rotation(i,pose["rotations"][i])
+	s.force_update_all_bone_transforms()
+
+static func _actor_vector(s: Skeleton3D,actor: Node3D,offset: Vector3) -> Vector3:
+	return s.global_transform.basis.inverse()*actor.global_transform.basis*offset
+
+static func _world_rotation(s: Skeleton3D,index: int) -> Quaternion:
+	return s.get_bone_global_pose(index).basis.orthonormalized().get_rotation_quaternion().normalized()
+
+static func _set_rotation(s: Skeleton3D,index: int,q: Quaternion) -> void:
+	var parent:=s.get_bone_parent(index)
+	var parent_rotation:=_world_rotation(s,parent) if parent>=0 else Quaternion.IDENTITY
+	s.set_bone_pose_rotation(index,(parent_rotation.inverse()*q).normalized())
+	s.force_update_all_bone_transforms()
+
+static func _angular_distance(a: Quaternion,b: Quaternion) -> float:
+	return 2.0*acos(clampf(absf(a.normalized().dot(b.normalized())),0.0,1.0))
+
+static func lift_pelvis(s: Skeleton3D,actor: Node3D,lift: float) -> bool:
+	if not is_finite(lift) or lift<0.0 or lift>MAX_LIFT+0.000001:
+		return false
+	if lift==0.0:
+		return true
+	var hip:=s.find_bone("pelvis")
+	if hip<0:
+		return false
+	var delta:=_actor_vector(s,actor,Vector3(0,lift,0))
+	var parent:=s.get_bone_parent(hip)
+	if parent>=0:
+		delta=s.get_bone_global_pose(parent).basis.inverse()*delta
+	s.set_bone_pose_position(hip,s.get_bone_pose_position(hip)+delta)
+	s.force_update_all_bone_transforms()
+	return true
+
+## Solve in skeleton space. Preserve foot orientation and both bone lengths.
+## If unreachable, the caller restores the original complete pose.
+static func leg(s: Skeleton3D,actor: Node3D,side: String,offset: Vector2) -> bool:
+	if not offset.is_finite() or offset.length()>MAX_OFFSET+0.000001:
+		return false
+	if offset.length_squared()<0.000000000001:
+		return true
+	var thigh:=s.find_bone("thigh_"+side)
+	var calf:=s.find_bone("calf_"+side)
+	var foot:=s.find_bone("foot_"+side)
+	if mini(thigh,mini(calf,foot))<0 or s.get_bone_parent(calf)!=thigh or s.get_bone_parent(foot)!=calf:
+		return false
+	var a:=s.get_bone_global_pose(thigh).origin
+	var b:=s.get_bone_global_pose(calf).origin
+	var c:=s.get_bone_global_pose(foot).origin
+	var goal:=c+_actor_vector(s,actor,Vector3(offset.x,0,offset.y))
+	var upper:=a.distance_to(b)
+	var lower:=b.distance_to(c)
+	var d:=a.distance_to(goal)
+	if d<=absf(upper-lower)+0.001 or d>=upper+lower-0.001:
+		return false
+	var axis:=(goal-a).normalized()
+	var bend:=b-a-axis*(b-a).dot(axis)
+	if bend.length()<0.005:
+		return false
+	var along:=(upper*upper+d*d-lower*lower)/(2.0*d)
+	var height:=sqrt(maxf(0.0,upper*upper-along*along))
+	var knee:=a+axis*along+bend.normalized()*height
+	var thigh_before:=_world_rotation(s,thigh)
+	var calf_before:=_world_rotation(s,calf)
+	var foot_before:=_world_rotation(s,foot)
+	var q: Quaternion=Quaternion((b-a).normalized(),(knee-a).normalized())*thigh_before
+	if _angular_distance(q,thigh_before)>deg_to_rad(25.0):
+		return false
+	_set_rotation(s,thigh,q)
+	b=s.get_bone_global_pose(calf).origin
+	c=s.get_bone_global_pose(foot).origin
+	q=Quaternion((c-b).normalized(),(goal-b).normalized())*_world_rotation(s,calf)
+	if _angular_distance(q,calf_before)>deg_to_rad(30.0):
+		return false
+	_set_rotation(s,calf,q)
+	_set_rotation(s,foot,foot_before)
+	var actual:=s.get_bone_global_pose(foot).origin
+	var error:=actor.global_transform.basis.inverse()*s.global_transform.basis*(actual-goal)
+	return error.length()<0.002
+
+
+const Review=preload("res://game/presentation/blend_contact_review.gd")
+
+## Evaluate every attempted pose on the actual target skeleton. A trial may
+## fail because of reach, orientation, or a newly introduced quality reason.
+static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: Array[Dictionary],body_step: Vector2,baseline: Dictionary) -> Dictionary:
+	var best: Dictionary=baseline.duplicate(true)
+	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0}
+	if rows.size()!=poses.size() or baseline.is_empty():
+		return {}
+	if baseline["status"]=="calibration_candidate":
+		return {"result":best,"correction":metadata}
+	var lift:=floor_lift(rows)
+	var zero:=PackedVector2Array()
+	zero.resize(rows.size())
+	var trials: Array[Dictionary]=[]
+	if lift>0.000001:
+		trials.append({"left":zero,"right":zero,"factor":0.0,"lift":lift})
+	for settings in [Vector2(0.12,0.015),Vector2(0.45,0.045),Vector2(1.0,0.12)]:
+		var left:=fit(rows,"ball_l",body_step,settings.x,settings.y)
+		var right:=fit(rows,"ball_r",body_step,settings.x,settings.y)
+		if left.size()!=rows.size() or right.size()!=rows.size():
+			return {}
+		for factor in [1.0,0.65,0.35]:
+			trials.append({"left":left,"right":right,"factor":factor,"lift":lift})
+	for trial in trials:
+		metadata["trials"]+=1
+		var measured: Array[Dictionary]=[]
+		var valid:=true
+		var max_offset:=0.0
+		var max_error:=0.0
+		var trial_lift:=float(trial["lift"])
+		var factor:=float(trial["factor"])
+		for i in range(rows.size()):
+			restore(s,poses[i])
+			var l: Vector2=trial["left"][i]*factor
+			var r: Vector2=trial["right"][i]*factor
+			max_offset=maxf(max_offset,maxf(l.length(),r.length()))
+			if not lift_pelvis(s,actor,trial_lift) or not leg(s,actor,"l",l) or not leg(s,actor,"r",r):
+				valid=false
+				break
+			var actual:=Review.sample(s,actor)
+			if actual.is_empty():
+				valid=false
+				break
+			for name in Review.FEET:
+				var delta:=l if name.ends_with("_l") else r
+				var expected: Vector3=rows[i][name]+Vector3(delta.x,trial_lift,delta.y)
+				var error: float=actual[name].distance_to(expected)
+				max_error=maxf(max_error,error)
+				if error>0.003:
+					valid=false
+					break
+			if not valid:
+				break
+			measured.append(actual)
+		if not valid:
+			metadata["rejected_ik"]+=1
+			continue
+		var result:=Review.measure(measured,body_step)
+		if result.is_empty():
+			return {}
+		var new_reason:=false
+		for reason in result["reasons"]:
+			if reason not in baseline["reasons"]:
+				new_reason=true
+		var improved: bool=result["reasons"].size()<best["reasons"].size() or (result["reasons"].size()==best["reasons"].size() and float(result["median_world_slip_mps"])<float(best["median_world_slip_mps"])-0.00001)
+		if new_reason or not improved:
+			metadata["rejected_quality"]+=1
+			continue
+		best=result
+		metadata["applied"]=true
+		metadata["lift_m"]=trial_lift
+		metadata["max_offset_m"]=max_offset
+		metadata["max_pose_error_m"]=max_error
+	restore(s,poses[-1])
+	return {"result":best,"correction":metadata}
