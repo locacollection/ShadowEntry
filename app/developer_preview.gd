@@ -16,6 +16,13 @@ const Visibility=preload("res://game/environment/visibility_field.gd")
 const Fog=preload("res://game/presentation/fog_overlay.gd")
 const Civilian=preload("res://game/actors/civilian_state.gd")
 const MissionEntities=preload("res://game/actors/mission_entities.gd")
+const MissionState=preload("res://game/actors/mission_state.gd")
+var mission: MissionState
+var mission_label: Label
+var mission_goal_label: Label
+var mission_restart_dialog: ConfirmationDialog
+var mission_enabled:=false
+var mission_restarting:=false
 const EntityVisibility=preload("res://game/presentation/entity_visibility.gd")
 var mission_entities: MissionEntities
 var civilian_models: Dictionary={}
@@ -225,12 +232,20 @@ func _ready() -> void:
 		_fail("Civilian candidate initialization failed.")
 		return
 	civilian_active=not smoke
+	mission=MissionState.new()
+	if not mission.configure(map,Assembly._read("res://editor/review/lighting_mission.json")):
+		_fail("Invalid developer mission definition.")
+		return
+	mission_enabled=not smoke
 	# Preserve baseline render/animation comparisons. Normal preview enables fog.
 	fog_overlay.visible=not smoke
 	visibility_elapsed=1.0
 	ready_to_play=true
 	status.text="Planning | Drag a route from the selected operator."
 	print("V2_ANDROID_PREVIEW_READY actors=2")
+	if moderate_smoke and get_tree().has_meta("v2_mission_restart_probe"):
+		ready_to_play=false
+		call_deferred("_verify_mission_restart")
 
 # Run after the native skeleton and attachment transforms have been rendered.
 func _equipment_frame() -> void:
@@ -494,7 +509,7 @@ func _build_room(directory: String) -> String:
 		add_child(actor)
 		actor.position=Vector3(point.x,0,point.y)
 		actor.rotation.y=deg_to_rad(float(spawn["facing_deg"]))
-		actors.append({"actor":actor,"skeleton":item["skeleton"],"mounts":item["mounts"],"palette":palette,"start":point,"radius":spawn["radius_m"],"height":item["height_m"],"facing":actor.rotation.y,"phase":0.0})
+		actors.append({"actor":actor,"skeleton":item["skeleton"],"mounts":item["mounts"],"palette":palette,"spawn_id":spawn["id"],"start":point,"radius":spawn["radius_m"],"height":item["height_m"],"facing":actor.rotation.y,"phase":0.0})
 	var door_definition:=Assembly._read("res://editor/review/lighting_doors.json")
 	door_runtime=Doors.new()
 	add_child(door_runtime)
@@ -945,6 +960,23 @@ func _build_ui() -> void:
 	fog_button.custom_minimum_size=Vector2(130,48)
 	fog_button.pressed.connect(func(): commands.append("fog"))
 	panel.add_child(fog_button)
+	var mission_row:=HBoxContainer.new()
+	panel.add_child(mission_row)
+	mission_label=Label.new()
+	mission_label.text="Mission: loading"
+	mission_row.add_child(mission_label)
+	var restart:=Button.new()
+	restart.text="Restart mission"
+	restart.custom_minimum_size=Vector2(150,48)
+	mission_row.add_child(restart)
+	mission_restart_dialog=ConfirmationDialog.new()
+	mission_restart_dialog.title="Restart mission?"
+	mission_restart_dialog.dialog_text="Discard current routes and mission progress?"
+	mission_restart_dialog.confirmed.connect(func(): commands.append("restart_mission"))
+	add_child(mission_restart_dialog)
+	restart.pressed.connect(func(): mission_restart_dialog.popup_centered())
+	mission_goal_label=Label.new()
+	panel.add_child(mission_goal_label)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not ready_to_play:
@@ -1046,7 +1078,7 @@ func _handle_event(event: Dictionary) -> void:
 		if id==pointer:
 			_reset_pointer()
 		return
-	if running:
+	if running or (mission_enabled and mission!=null and mission.terminal()):
 		return
 	if edit_mode:
 		var entry: Dictionary=actors[selected]
@@ -1132,6 +1164,19 @@ func _handle_event(event: Dictionary) -> void:
 				status.text="Planning | route added."
 
 func _command(command: String) -> void:
+	if command=="restart_mission":
+		if mission_restarting:
+			return
+		mission_restarting=true
+		running=false
+		tactical_hold=true
+		ready_to_play=false
+		_reset_edit()
+		call_deferred("_reload_mission")
+		return
+	if mission_enabled and mission!=null and mission.terminal() and command not in ["fog","camera","reset_view","0","1"]:
+		status.text="Mission ended | Restart to play again."
+		return
 	if command=="fog":
 		if is_instance_valid(fog_overlay):
 			fog_overlay.visible=not fog_overlay.visible
@@ -1292,6 +1337,8 @@ func _command(command: String) -> void:
 			actor_entry["follower"].pause()
 		running=false
 		tactical_hold=true
+		if mission_enabled:
+			mission.pause()
 		status.text="Paused | Play to resume."
 	else:
 		var any:=false
@@ -1303,6 +1350,8 @@ func _command(command: String) -> void:
 				any=true
 		running=any
 		tactical_hold=not any
+		if mission_enabled and any:
+			mission.start()
 		status.text="Executing routes" if any else "Draw a route first."
 
 func _line(a: Vector2,b: Vector2,color: Color) -> void:
@@ -1354,6 +1403,10 @@ func _draw_routes() -> void:
 		_line(f.position_m,f.position_m+heading*0.6,Color("#ffd76a") if f.fixed_facing or f.look_target!=null else color)
 		if i==selected and f.look_target is Vector2:
 			_line(f.position_m,f.look_target,Color("#ffd76a"))
+	if mission_enabled and not mission.terminal():
+		var goal:=mission.current_goal()
+		if goal.get("type")=="reach":
+			_ring(goal["point"],float(goal["radius"]),Color("#b8d68b"),32)
 	route_geometry.surface_end()
 	camera_button.text="Lock camera" if camera_mode else "Camera"
 	edit_button.disabled=running
@@ -1409,6 +1462,9 @@ func _physics_process(delta: float) -> void:
 	for command in commands:
 		_command(command)
 	commands.clear()
+	if not ready_to_play:
+		events.clear()
+		return
 	for event in events:
 		_handle_event(event)
 	events.clear()
@@ -1717,13 +1773,20 @@ func _physics_process(delta: float) -> void:
 	if not _tick_civilian(delta,running):
 		_fail("Civilian simulation or visibility failed.")
 		return
+	if mission_enabled and running:
+		_tick_mission(delta)
 	if running and not active:
 		running=false
+		if mission_enabled:
+			mission.pause()
 		status.text="Crouch direction unsupported | Stand, then resume." if stance_blocked else "Route finished or blocked | clear to plan again."
 	if (not smoke or smoke_stance_stage>=5) and not _update_visibility(delta):
 		_fail("Visibility refresh failed.")
 		return
 	_draw_routes()
+	if mission!=null:
+		mission_label.text="Mission: %s | %d/%d | %.0fs left"%[mission.status.capitalize(),mission.completed,mission.total(),ceilf(mission.remaining_s())] if mission_enabled else "Mission: review mode"
+		mission_goal_label.text=String(mission.current_goal().get("label","All objectives complete")) if mission_enabled else ""
 	if door_label!=null:
 		door_label.text="Door: "+door_runtime.state("door_a")
 	if equipment_label!=null:
@@ -1866,8 +1929,9 @@ func _door_smoke_tick() -> void:
 		if _node_actions(plan,selected_node).size()!=1 or door_runtime.state("door_a")!="closed":
 			_fail("Cannot schedule close without moving the real door.")
 			return
+		mission_enabled=true
 		_command("toggle")
-		if not running:
+		if not running or mission.status!="active":
 			_fail("Conditional route failed to start.")
 			return
 		civilian_active=true
@@ -1891,6 +1955,10 @@ func _door_smoke_tick() -> void:
 		return
 	fog_overlay.visible=true
 	print("V2_VISIBILITY_PREVIEW PASS ",JSON.stringify({"counts":counts,"samples":visibility_field.samples,"last_rays":visibility_field.ray_count,"approval":false}))
+	if mission.status!="succeeded" or mission.completed!=4:
+		_fail("Mission objective sequence failed: "+str(mission.snapshot()))
+		return
+	print("V2_MISSION_OBJECTIVES_PREVIEW PASS ",JSON.stringify(mission.snapshot()))
 	print("V2_DOOR_PREVIEW_SMOKE PASS open=true crossed=true closed=true other_unchanged=true")
 	ready_to_play=false
 	call_deferred("_review_civilian_visibility")
@@ -1967,6 +2035,53 @@ func _review_civilian_visibility() -> void:
 		evidence[id]={"travel_m":entity.distance_m,"arrivals":entity.arrivals,"pose_transitions":row["pose"].transition_count,"reveals":row["visibility"].reveals,"hides":row["visibility"].hides,"pause_exact":true,"approval":false}
 	print("V2_CIVILIAN_PREVIEW PASS ",JSON.stringify(evidence["civilian_a"]))
 	print("V2_MISSION_ENTITIES_PREVIEW PASS ",JSON.stringify({"entities":evidence,"approval":false}))
+	get_tree().set_meta("v2_mission_restart_probe",true)
+	_command("restart_mission")
+
+func _tick_mission(delta: float) -> void:
+	var positions: Dictionary={}
+	for entry in actors:
+		positions[entry["spawn_id"]]=entry["follower"].position_m
+	var states: Dictionary={}
+	for id in door_runtime.doors:
+		states[id]=door_runtime.state(id)
+	mission.tick(delta,positions,states)
+	if mission.terminal():
+		for entry in actors:
+			entry["follower"].pause()
+		running=false
+		tactical_hold=true
+		_reset_edit()
+		status.text="Mission complete | Restart to replay." if mission.status=="succeeded" else "Mission failed: time limit | Restart to retry."
+
+func _reload_mission() -> void:
+	var tree:=get_tree()
+	var result:=tree.reload_current_scene()
+	if result!=OK:
+		mission_restarting=false
+		ready_to_play=true
+		_fail("Mission restart failed: "+str(result))
+
+func _verify_mission_restart() -> void:
+	await get_tree().physics_frame
+	get_tree().remove_meta("v2_mission_restart_probe")
+	if mission.status!="planning" or mission.elapsed_s!=0.0 or mission.completed!=0 or running or door_runtime.state("door_a")!="closed" or mission_entities.ids()!=["civilian_a","civilian_b"]:
+		_fail("Restart did not restore authored mission state.")
+		return
+	for entry in actors:
+		if entry["follower"].position_m!=entry["start"] or not entry["plan"].snapshot().is_empty() or entry["stance"].current!="stand":
+			_fail("Restart did not restore operator routes and spawn.")
+			return
+	for id in mission_entities.ids():
+		var state:=mission_entities.state(id)
+		if state.distance_m!=0.0 or state.arrivals!=0 or civilian_models[id]["model"].visible:
+			_fail("Restart retained civilian movement or visibility.")
+			return
+	var counts:=visibility_field.counts()
+	if counts["visible"]!=0 or counts["explored"]!=0 or counts["unknown"]!=counts["supported"]:
+		_fail("Restart retained explored fog.")
+		return
+	print("V2_MISSION_RESTART_PREVIEW PASS")
 	print("V2_ANDROID_PREVIEW_SMOKE PASS")
 	get_tree().quit(0)
 
