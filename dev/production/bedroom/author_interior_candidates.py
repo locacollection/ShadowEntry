@@ -5,7 +5,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from source_verification import verify_bundle
@@ -59,13 +59,31 @@ def imported(asset):
         if o.type in {"LIGHT","CAMERA"}:
             objs.remove(o); bpy.data.objects.remove(o,do_unlink=True)
     if not any(o.type=="MESH" for o in objs): raise ValueError(asset+" no mesh")
-    return group_asset(asset,objs,m)
+    # Canonical furniture orientation: the longer horizontal axis is X.
+    # Rotate the entire imported hierarchy before centering/export; never scale it.
+    lo,hi=bounds(objs)
+    source_dims=hi-lo
+    yaw=90 if source_dims.y>source_dims.x else 0
+    if yaw:
+        rotation=Matrix.Rotation(math.pi/2,4,"Z")
+        for obj in objs:
+            if obj.parent not in objs:
+                obj.matrix_world=rotation@obj.matrix_world
+        bpy.context.view_layer.update()
+    root,dims,report=group_asset(asset,objs,m)
+    expected=Vector((source_dims.y,source_dims.x,source_dims.z)) if yaw else source_dims
+    if (dims-expected).length()>.002:
+        raise ValueError("Orientation normalization unexpectedly changed dimensions")
+    report["source_dimensions_m"]=list(source_dims)
+    report["normalized_yaw_deg"]=yaw
+    print("V2_INTERIOR_ORIENTATION",asset,yaw,list(dims),flush=True)
+    return root,dims,report
 
 
 rows=[]
 for asset in IDS:
     root,dims,report=imported(asset)
-    # Keep source dimensions; rotate/scale only after review, never auto-fit.
+    # Validate canonical dimensions without stretching or automatic fitting.
     if asset=="sofa_03":
         if not 2.2<=dims.x<=2.75 or not .45<=dims.y<=1.15 or not .6<=dims.z<=1.6:
             raise ValueError("Sofa dimensions outside placement allowance: "+str(dims))
