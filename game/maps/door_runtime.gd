@@ -140,6 +140,15 @@ func cancel(id: String,owner: int) -> bool:
 	doors[id]["owner"]=-1
 	return true
 
+## Explicit cancellation stops a partially moving leaf in place. No snap,
+## no auto-completion and no ownership retained after cancellation.
+func abort_owner(owner: int) -> void:
+	for door in doors.values():
+		if door["owner"]==owner:
+			door["owner"]=-1
+			door["state"]="blocked"
+			door["target"]=door["fraction"]
+
 ## Call exactly once per simulation tick, before followers. Pause freezes leaf,
 ## collision and timer. A newly obstructed swing stops without pushing actors.
 func tick(delta: float,playing: bool) -> void:
