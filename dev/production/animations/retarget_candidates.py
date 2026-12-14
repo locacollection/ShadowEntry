@@ -24,9 +24,13 @@ if mocap:
     assert report["license"]=="CC-BY-4.0" and report["source_revision"]=="2afae61ddd67cdf2d6476beb49128b2044752801"
     if crouch_review:
         allowed={"forward":("crouch_forward_mocap","Crouched_FW"),"backward":("crouch_back_mocap","Crouched_BW"),"left":("crouch_left_mocap","Crouched_SW"),"right":("crouch_right_mocap","Crouched_SW")}
-        assert report["selection"]=="crouched_directional_review" and 1<=len(report["clips"])<=4
+        assert report["selection"]=="crouched_directional_review" and 1<=len(report["clips"])<=13
         assert len({row["id"] for row in report["clips"]})==len(report["clips"])
-        assert all(allowed.get(row["direction"])==(row["id"],row["source_recording"]) and row["posture_candidate"] is True for row in report["clips"])
+        for row in report["clips"]:
+            base,recording=allowed[row["direction"]]
+            ids={base} if row["direction"]=="forward" else {base}|{f"{base}_alt_{i}" for i in range(1,4)}
+            assert row["id"] in ids and row["source_recording"]==recording and row["posture_candidate"] is True
+            assert row["variant"]==("baseline" if row["id"]==base else "alternative")
     elif alternative:
         assert report["selection"]=="source_world_contact_alternatives" and 1<=len(report["clips"])<=4
         assert [row["id"] for row in report["clips"]]==[f"walk_back_alt_{i}" for i in range(1,len(report["clips"])+1)]
