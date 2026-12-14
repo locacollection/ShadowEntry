@@ -149,13 +149,21 @@ func _run() -> void:
 	var stationary_spec:=spec.duplicate(true)
 	stationary_spec["entities"][0]["behavior"]="stationary"
 	stationary_spec["entities"][0]["loop_m"]=[spec["entities"][0]["loop_m"][0]]
+	stationary_spec["entities"][0]["facing_deg"]=90.0
 	check(Document.resolve(data,stationary_spec)["ok"],"Single authored stationary point")
 	invalid=stationary_spec.duplicate(true)
 	invalid["entities"][0]["loop_m"]=spec["entities"][0]["loop_m"].duplicate(true)
 	check(not Document.resolve(data,invalid)["ok"],"Reject stationary route with extra points")
 	invalid=stationary_spec.duplicate(true)
 	invalid["entities"][0]["behavior"]="loop"
+	invalid["entities"][0].erase("facing_deg")
 	check(not Document.resolve(data,invalid)["ok"],"Moving mode still requires two points")
+	invalid=stationary_spec.duplicate(true)
+	invalid["entities"][0]["facing_deg"]=181.0
+	check(not Document.resolve(data,invalid)["ok"],"Reject out-of-range stationary facing")
+	invalid=spec.duplicate(true)
+	invalid["entities"][0]["facing_deg"]=90.0
+	check(not Document.resolve(data,invalid)["ok"],"Moving facing remains route-derived")
 	var stationary:=Registry.new()
 	root.add_child(stationary)
 	if not stationary.configure(space,data,stationary_spec,0.8,1.8,_occupants):
@@ -164,6 +172,7 @@ func _run() -> void:
 		return
 	var stationary_initial:=stationary.snapshot()
 	var still:=stationary.state("civilian_a")
+	check(is_equal_approx(still.yaw,PI/2.0),"Stationary authored facing applied")
 	stationary.active=true
 	for i in range(120):
 		stationary.tick(0.05,true)
@@ -177,6 +186,33 @@ func _run() -> void:
 	check(not stationary.reset() and stationary.snapshot()==stationary_held,"Stationary reset rejects occupied spawn atomically")
 	external.clear()
 	check(stationary.reset() and stationary.snapshot()==stationary_initial,"Stationary reset restores authored state")
+	var speed_spec:=spec.duplicate(true)
+	speed_spec["entities"][0]["speed_m_s"]=0.4
+	speed_spec["entities"][1]["speed_m_s"]=1.2
+	for row in speed_spec["entities"]:
+		row["dwell_s"]=0.2
+	invalid=speed_spec.duplicate(true)
+	invalid["entities"][0]["speed_m_s"]=2.0
+	check(not Document.resolve(data,invalid)["ok"],"Reject excessive authored speed")
+	invalid=speed_spec.duplicate(true)
+	invalid["entities"][0]["speed_m_s"]="fast"
+	check(not Document.resolve(data,invalid)["ok"],"Reject malformed authored speed")
+	var speed_registry:=Registry.new()
+	root.add_child(speed_registry)
+	if not speed_registry.configure(space,data,speed_spec,0.8,1.8,_occupants):
+		check(false,"Initialize authored speed population")
+		quit(1)
+		return
+	var speed_initial:=speed_registry.snapshot()
+	speed_registry.active=true
+	for i in range(5):
+		speed_registry.tick(0.1,true)
+	var slow_distance: float=speed_registry.state("civilian_a").distance_m
+	var fast_distance: float=speed_registry.state("civilian_b").distance_m
+	check(slow_distance>0.0 and is_equal_approx(fast_distance,slow_distance*3.0),"Independent authored speeds")
+	speed_registry.active=false
+	check(speed_registry.reset() and speed_registry.snapshot()==speed_initial,"Speed fixture resets exactly")
+	print("V2_NPC_AUTHORED_SETTINGS failures=",failures)
 	print("V2_STATIONARY_NPC failures=",failures)
 	print("V2_NPC_BEHAVIOR failures=",failures)
 	print("V2_CIVILIAN_CHECK_IN failures=",failures)
