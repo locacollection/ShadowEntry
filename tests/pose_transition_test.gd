@@ -52,5 +52,43 @@ func _run() -> void:
 	check(state.advance("idle",source,target,mapping,player,clip,0.18,0.1) and target.get_bone_pose_position(0).is_equal_approx(Vector3.ZERO),"Complete interrupted blend")
 	check(target.get_bone_pose_scale(0).is_equal_approx(Vector3.ONE),"No animated scale")
 	check(not state.advance("idle",source,target,PackedInt32Array([2]),player,clip,0.1,0.1),"Reject invalid mapping")
+	var axes={"forward":Vector2.DOWN,"back":Vector2.UP,"left":Vector2.RIGHT,"right":Vector2.LEFT}
+	var speeds={"forward":0.7,"back":0.5,"left":0.45,"right":0.42}
+	for x in [-1.0,1.0]:
+		for z in [-1.0,1.0]:
+			var direction:=Vector2(x,z).normalized()
+			var mix:=Blend.directional_mix(direction,0.0,axes,speeds)
+			check(mix["weights"].size()==2,"Adjacent cardinal pair")
+			var velocity:=Vector2.ZERO
+			for key in mix["weights"]:
+				velocity+=axes[key]*float(speeds[key])*float(mix["weights"][key])
+			check(velocity.is_equal_approx(direction*float(mix["speed"])),"Velocity aligned blend")
+	check(Blend.directional_mix(Vector2.RIGHT,PI/2.0,axes,speeds)["weights"].has("forward"),"Facing-relative blend")
+	var source_b:=_rig()
+	var player_b:=AnimationPlayer.new()
+	root.add_child(player_b)
+	var library_b:=AnimationLibrary.new()
+	var clip_b:=Animation.new()
+	clip_b.length=2.0
+	library_b.add_animation(&"fixture",clip_b)
+	player_b.add_animation_library(&"",library_b)
+	player_b.play(&"fixture")
+	player_b.pause()
+	source.set_bone_pose_position(0,Vector3(0,0.2,0))
+	source_b.set_bone_pose_position(0,Vector3(0,0.6,0))
+	source_b.set_bone_pose_rotation(0,Quaternion(Vector3.UP,1.0))
+	var first_state: Dictionary={"source":source,"mapping":mapping,"player":player,"clip":clip,"weight":0.5,"speed":0.6,"offset":0.0}
+	var second_state: Dictionary={"source":source_b,"mapping":mapping,"player":player_b,"clip":clip_b,"weight":0.5,"speed":0.4,"offset":0.25}
+	var pair: Array[Dictionary]=[first_state,second_state]
+	check(state.advance_directional(pair,target,0.18,0.07),"Two-source pose blend")
+	check(absf(target.get_bone_pose_position(0).y-0.4)<0.001,"Weighted skeleton position")
+	check(absf(target.get_bone_pose_rotation(0).get_angle()-0.5)<0.001,"Weighted quaternion")
+	check(absf(state.phase-0.1)<0.001,"Distance normalized shared phase")
+	var transitions:=state.transition_count
+	first_state["weight"]=1.0
+	var single: Array[Dictionary]=[first_state]
+	check(state.advance_directional(single,target,0.1,0.06),"Continue into cardinal")
+	check(absf(state.phase-0.2)<0.001 and state.transition_count==transitions,"Axis crossing retains phase")
+	check(absf(player_b.current_animation_position-0.7)<0.001,"Measured offset used for sampling")
 	print("V2_POSE_TRANSITION failures=",failures)
 	quit(0 if failures==0 else 1)
