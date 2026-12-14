@@ -66,6 +66,19 @@ func _run() -> void:
 		var measured:=Review.measure(corrected,Vector2(0.005,0))
 		check(float(measured["median_world_slip_mps"])<float(original["median_world_slip_mps"]),"Constrained solver reduces measured synthetic slip")
 	
+	# Low-regularization refinement is optional and obeys the same
+	# offset and per-sample speed limits as the default standing fitter.
+	for robust in [false,true]:
+		var refined:=Correction.fit_constrained(rows,"ball_l",Vector2(0.005,0),robust,Vector3(0.025,0.002,0.0015),360)
+		check(refined.size()==rows.size(),"Refinement cycle length")
+		check(refined[0].is_equal_approx(refined[-1]),"Refinement seam")
+		for i in range(refined.size()):
+			check(refined[i].is_finite() and refined[i].length()<=Correction.MAX_OFFSET+0.000001,"Refined offset limit")
+			if i>0:
+				check(refined[i].distance_to(refined[i-1])<=Correction.MAX_STEP+0.000001,"Refined step limit")
+	check(Correction.fit_constrained(rows,"ball_l",Vector2(0.005,0),true,Vector3.ZERO,360).is_empty(),"Reject invalid refinement settings")
+	check(Correction.fit_constrained(rows,"ball_l",Vector2(0.005,0),true,Vector3(0.025,0.002,0.0015),481).is_empty(),"Reject unbounded refinement iterations")
+
 	var actor:=Node3D.new()
 	root.add_child(actor)
 	var s:=Skeleton3D.new()
