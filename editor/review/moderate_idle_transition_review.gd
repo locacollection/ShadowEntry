@@ -1,6 +1,7 @@
 extends "res://editor/review/crouch_blend_review.gd"
 ## Candidate-only transition tests with the same pose sampler and contact profiles.
 const DT:=1.0/60.0
+const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
 
 func _idle_state(folder: String,id: String,report: Dictionary) -> Dictionary:
 	var matches: Array=report["clips"].filter(func(row):return row.get("id")==id)
@@ -34,9 +35,11 @@ func _idle_state(folder: String,id: String,report: Dictionary) -> Dictionary:
 func _idle(pose,entry: Dictionary,state: Dictionary,id: String,index: int,dt: float) -> bool:
 	return pose.advance(id,state["source"],entry["skeleton"],state["mappings"][index],state["player"],state["clip"],dt,dt)
 
-func _observe(entry: Dictionary,metrics: Dictionary) -> bool:
+func _observe(entry: Dictionary,metrics: Dictionary,guard: RefCounted=null) -> bool:
 	var s: Skeleton3D=entry["skeleton"]
 	var actor: Node3D=entry["root"]
+	if guard!=null and not guard.apply(s,actor,DT):
+		return false
 	var feet:=Review.sample(s,actor)
 	if feet.is_empty():
 		return false
@@ -55,20 +58,21 @@ func _observe(entry: Dictionary,metrics: Dictionary) -> bool:
 	metrics["frames"]+=1
 	return true
 
-func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dictionary,library) -> Dictionary:
+func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dictionary,library,guard_enabled: bool=true) -> Dictionary:
 	var entry: Dictionary=actors[index]
 	var actor: Node3D=entry["root"]
 	var s: Skeleton3D=entry["skeleton"]
 	actor.position=Vector3.ZERO
 	var pose:=Pose.new()
 	var runtime=Library.Runtime.new()
+	var guard: RefCounted=FloorGuard.new() if guard_enabled else null
 	var metrics: Dictionary={"previous":{},"frames":0,"peak_step_m":0.0,"minimum_toe_y_m":1.0,"last_pelvis_m":0.0}
-	if not _idle(pose,entry,standing,"idle",index,DT) or not _observe(entry,metrics):
+	if not _idle(pose,entry,standing,"idle",index,DT) or not _observe(entry,metrics,guard):
 		return {}
 	var stand_height:=float(metrics["last_pelvis_m"])
 	# Both stance transitions and stationary start/stop are sampled at 60 Hz.
 	for i in range(24):
-		if not _idle(pose,entry,crouched,"crouch_idle_moderate",index,DT) or not _observe(entry,metrics):
+		if not _idle(pose,entry,crouched,"crouch_idle_moderate",index,DT) or not _observe(entry,metrics,guard):
 			return {}
 	var idle_height:=float(metrics["last_pelvis_m"])
 	var mix:=Pose.directional_mix(direction,0.0,axes,speeds)
@@ -87,15 +91,15 @@ func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dicti
 			return {}
 		var correction: Dictionary=library.sample(direction,pose.phase)
 		runtime.apply(s,actor,correction,DT,smoothstep(0.0,1.0,pose.elapsed/Pose.DURATION))
-		if not _observe(entry,metrics):
+		if not _observe(entry,metrics,guard):
 			return {}
 	var stop:=actor.position
 	for i in range(24):
-		if not _idle(pose,entry,crouched,"crouch_idle_moderate",index,DT) or not _observe(entry,metrics):
+		if not _idle(pose,entry,crouched,"crouch_idle_moderate",index,DT) or not _observe(entry,metrics,guard):
 			return {}
 	var stop_height:=float(metrics["last_pelvis_m"])
 	for i in range(24):
-		if not _idle(pose,entry,standing,"idle",index,DT) or not _observe(entry,metrics):
+		if not _idle(pose,entry,standing,"idle",index,DT) or not _observe(entry,metrics,guard):
 			return {}
 	var reasons: Array[String]=[]
 	if stand_height-idle_height<0.10 or idle_height<0.63 or idle_height>0.77 or absf(stop_height-idle_height)>0.04 or absf(float(metrics["last_pelvis_m"])-stand_height)>0.04:
@@ -115,6 +119,9 @@ func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dicti
 	metrics["travel_m"]=stop.length()
 	metrics["ik_applied"]=runtime.applied_frames
 	metrics["ik_rejected"]=runtime.rejected_frames
+	metrics["floor_guard_enabled"]=guard_enabled
+	if guard!=null:
+		metrics["floor_guard"]={"applied_frames":guard.applied_frames,"peak_lift_m":guard.peak_lift_m,"peak_change_m":guard.peak_change_m,"minimum_raw_toe_m":guard.minimum_raw_toe_m,"rejected_frames":guard.rejected_frames}
 	metrics["reasons"]=reasons
 	metrics["status"]="calibration_candidate" if reasons.is_empty() else "blocked"
 	return metrics
@@ -159,9 +166,19 @@ func _run() -> void:
 	for index in range(2):
 		for j in range(8):
 			var direction: Vector2=Library.AXES[j].normalized()
+			var baseline:=_fixture(index,direction,standing,crouched,library,false)
+			if baseline.is_empty():
+				_fail("Incomplete uncorrected transition fixture.")
+				return
 			var result:=_fixture(index,direction,standing,crouched,library)
 			if result.is_empty():
 				_fail("Incomplete moderate transition fixture.")
+				return
+			result["baseline_status"]=baseline["status"]
+			result["baseline_minimum_toe_y_m"]=baseline["minimum_toe_y_m"]
+			result["baseline_peak_step_m"]=baseline["peak_step_m"]
+			if baseline["status"]=="calibration_candidate" and result["status"]!="calibration_candidate":
+				_fail("Floor guard regressed a qualified transition.")
 				return
 			result["actor"]=index
 			result["direction"]=Library.LABELS[j]
