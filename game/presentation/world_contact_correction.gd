@@ -68,10 +68,10 @@ static func _project_offsets(values: PackedVector2Array) -> PackedVector2Array:
 				values[next]-=correction
 	return values
 
-static func fit_constrained(rows: Array[Dictionary],name: String,body_step: Vector2,robust: bool) -> PackedVector2Array:
+static func fit_constrained(rows: Array[Dictionary],name: String,body_step: Vector2,robust: bool,settings: Vector3=Vector3(0.10,0.012,0.003),iterations: int=180) -> PackedVector2Array:
 	var n:=rows.size()-1
 	var output:=PackedVector2Array()
-	if n<20 or not body_step.is_finite():
+	if n<20 or not body_step.is_finite() or not settings.is_finite() or settings.x<=0.0 or settings.y<=0.0 or settings.z<=0.0 or iterations<1 or iterations>480:
 		return output
 	var minimum:=INF
 	for row in rows:
@@ -90,22 +90,22 @@ static func fit_constrained(rows: Array[Dictionary],name: String,body_step: Vect
 	# Projected gradient on cyclic translation differences. Robust loss
 	# caps the influence of isolated discontinuities but does not alter the
 	# contact samples or the actual measurement used to accept a candidate.
-	for iteration in range(180):
+	for iteration in range(iterations):
 		var gradient:=PackedVector2Array()
 		gradient.resize(n)
 		for i in range(n):
 			var next: int=(i+1)%n
 			var delta:=output[next]-output[i]
-			var g:=delta*0.10
+			var g:=delta*settings.x
 			if contacts[i]==1:
 				var residual:=delta-desired[i]
 				if robust:
-					residual=residual.limit_length(0.003)
+					residual=residual.limit_length(settings.z)
 				g+=residual
 			gradient[i]-=g
 			gradient[next]+=g
 		for i in range(n):
-			output[i]-=(gradient[i]+output[i]*0.012)*0.20
+			output[i]-=(gradient[i]+output[i]*settings.y)*0.20
 		output=_project_offsets(output)
 	# Remove global translation bias. Final common rescale is a strict
 	# numerical guarantee after local projection, not the main constraint.
@@ -230,7 +230,7 @@ const Review=preload("res://game/presentation/blend_contact_review.gd")
 
 ## Evaluate every attempted pose on the actual target skeleton. A trial may
 ## fail because of reach, orientation, or a newly introduced quality reason.
-static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: Array[Dictionary],body_step: Vector2,baseline: Dictionary) -> Dictionary:
+static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: Array[Dictionary],body_step: Vector2,baseline: Dictionary,refine: bool=false) -> Dictionary:
 	var best: Dictionary=baseline.duplicate(true)
 	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0,"stride_scale":1.0,"method":"unchanged","constrained_trials":0}
 	if rows.size()!=poses.size() or baseline.is_empty():
@@ -276,6 +276,29 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 			if score.is_empty():
 				return {}
 			advanced.append({"left":left,"right":right,"factor":1.0,"lift":lift,"stride_scale":scale,"method":"robust_projected" if robust else "projected","rank":float(score["median_world_slip_mps"])+0.05*float(score["reasons"].size())+0.02*absf(float(scale)-1.0)})
+	# Additional review-only hypotheses for the last blocked crouch
+	# diagonal. Standing callers retain exactly the original search.
+	if refine:
+		for scale in [0.85,0.875,0.90,0.925,0.95,1.0]:
+			var trial_step: Vector2=body_step*float(scale)
+			for settings in [Vector3(0.025,0.002,0.0015),Vector3(0.04,0.004,0.003),Vector3(0.06,0.002,0.006),Vector3(0.025,0.006,0.004)]:
+				for robust in [false,true]:
+					var left:=fit_constrained(rows,"ball_l",trial_step,robust,settings,360)
+					var right:=fit_constrained(rows,"ball_r",trial_step,robust,settings,360)
+					if left.size()!=rows.size() or right.size()!=rows.size():
+						return {}
+					var predicted: Array[Dictionary]=[]
+					for i in range(rows.size()):
+						var sample: Dictionary={}
+						for name in Review.FEET:
+							var offset: Vector2=left[i] if name.ends_with("_l") else right[i]
+							var point: Vector3=rows[i][name]
+							sample[name]=point+Vector3(offset.x,lift,offset.y)
+						predicted.append(sample)
+					var measured:=Review.measure(predicted,trial_step)
+					if measured.is_empty():
+						return {}
+					advanced.append({"left":left,"right":right,"factor":1.0,"lift":lift,"stride_scale":scale,"method":"crouch_diagonal_refined","rank":float(measured["median_world_slip_mps"])+0.05*float(measured["reasons"].size())+0.02*absf(float(scale)-1.0),"fit_settings":[settings.x,settings.y,settings.z],"robust":robust})
 	advanced.sort_custom(func(a,b): return float(a["rank"])<float(b["rank"]))
 	trials.append_array(advanced)
 	for trial in trials:
@@ -341,6 +364,8 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 		metadata["max_pose_error_m"]=max_error
 		metadata["stride_scale"]=stride_scale
 		metadata["method"]=trial.get("method","periodic_least_squares")
+		metadata["fit_settings"]=trial.get("fit_settings",[])
+		metadata["robust"]=trial.get("robust",false)
 		profile["left"]=[]
 		profile["right"]=[]
 		for i in range(rows.size()):
