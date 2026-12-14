@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "map_id": "lighting_review",
+  "entities": [
+    {
+      "id": "civilian_a",
+      "role": "civilian",
+      "radius_m": 0.3,
+      "loop_m": [
+        [
+          9.3,
+          5.8
+        ],
+        [
+          10.2,
+          5.8
+        ]
+      ]
+    },
+    {
+      "id": "civilian_b",
+      "role": "civilian",
+      "radius_m": 0.3,
+      "loop_m": [
+        [
+          9.3,
+          2
+        ],
+        [
+          10.2,
+          2
+        ]
+      ]
+    }
+  ]
+}
