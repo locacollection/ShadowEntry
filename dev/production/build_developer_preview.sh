@@ -12,7 +12,7 @@ cp project.godot "$stage/"
 cp -r game "$stage/"
 cp app/developer_preview.gd "$stage/app/"
 cp scenes/developer_preview.tscn "$stage/scenes/"
-for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json bedroom_placements.json; do
+for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json bedroom_placements.json; do
   cp "editor/review/$file" "$stage/editor/review/"
 done
 python dev/production/pack_developer_preview.py "$work" "$stage/preview_payload.zip"
@@ -100,6 +100,7 @@ grep -F 'V2_MODERATE_PAUSE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_DIRECTIONAL_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_STANCE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_WAYPOINT_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_DOOR_PREVIEW_SMOKE PASS open=true crossed=true closed=true other_unchanged=true' "$dist/moderate-live.log"
 grep -F 'V2_EQUIPMENT_SLOT_ISOLATION PASS actors=2' "$dist/moderate-live.log"
 grep -F 'V2_EQUIPMENT_LIVE_REVIEW PASS' "$dist/moderate-live.log"
 python - "$dist" <<'PY'
