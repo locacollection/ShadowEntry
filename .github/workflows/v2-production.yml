@@ -169,3 +169,24 @@ jobs:
             cat .work/fixture/candidate/inspection.json >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Package native environment visual review
+        if: (github.event_name == 'pull_request' && github.head_ref == 'v2/visual-review-evidence') || github.event_name == 'workflow_dispatch'
+        run: |
+          python dev/production/package_visual_review.py environment
+          echo "Native environment screenshot review: original PNG files, 8 MiB cap; not visual approval." >> "$GITHUB_STEP_SUMMARY"
+      - name: Deliver compact environment screenshots
+        if: (github.event_name == 'pull_request' && github.head_ref == 'v2/visual-review-evidence') || github.event_name == 'workflow_dispatch'
+        id: visual_review_upload
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowEntry-V2-environment-review
+          path: .work/visual-review/environment/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Report visual review delivery failure
+        if: always() && steps.visual_review_upload.outcome == 'failure'
+        run: |
+          echo "::warning::Screenshot upload failed; rendered evidence is not downloadable."
+          echo "Screenshot upload FAILED (possibly artifact quota). No download is available." >> "$GITHUB_STEP_SUMMARY"
