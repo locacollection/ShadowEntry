@@ -77,6 +77,7 @@ var live_smoke:=false
 var smoke_intermediate:=0
 var smoke_live_frames:=0
 var smoke_live_peak_step:=0.0
+var smoke_peak_context: Dictionary={}
 var smoke_previous_feet: Dictionary={}
 
 func _ready() -> void:
@@ -1097,14 +1098,23 @@ func _physics_process(delta: float) -> void:
 		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
 		if travelled>0:
-			mix=_mix(f.position_m-before,f.facing_rad)
 			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
+			# During turns use the actually displayed yaw, not the target
+			# heading. A route corner never teleports the skeletal pose.
+			var visual_heading: float=actor.rotation.y if live_profiles else f.facing_rad
+			var actual_direction: Vector2=f.position_m-before
+			if actual_direction.length_squared()<0.00000001:
+				actual_direction=tangent
+			mix=_mix(actual_direction,visual_heading)
+			if live_profiles and not entry["pose_transition"].prepare_direction(entry["skeleton"],actual_direction.rotated(visual_heading)):
+				_fail("Invalid displayed movement direction.")
+				return
 			if mix.is_empty() or not _pose_movement(entry,mix,delta,travelled/stride_scale):
 				_fail("Invalid directional pose mix.")
 				return
 			if live_profiles:
 				var state=entry["pose_transition"]
-				var contact: Dictionary=contact_library.sample((f.position_m-before).rotated(f.facing_rad),state.phase)
+				var contact: Dictionary=contact_library.sample(actual_direction.rotated(visual_heading),state.phase)
 				var envelope:=smoothstep(0.0,1.0,float(state.elapsed)/PoseTransition.DURATION)
 				entry["contact_runtime"].apply(entry["skeleton"],actor,contact,delta,envelope)
 				if live_smoke and smoke_directional and entry==actors[1]:
@@ -1118,7 +1128,12 @@ func _physics_process(delta: float) -> void:
 					for key in feet:
 						var position: Vector3=actor.to_global(feet[key])
 						if smoke_previous_feet.has(key):
-							smoke_live_peak_step=maxf(smoke_live_peak_step,position.distance_to(smoke_previous_feet[key]))
+							var foot_step: float=position.distance_to(smoke_previous_feet[key])
+							if foot_step>smoke_live_peak_step:
+								smoke_live_peak_step=foot_step
+								smoke_peak_context={"frame":smoke_live_frames,"foot":key,"weights":mix["weights"],"phase":state.phase,"yaw":visual_heading,"facing":f.facing_rad,"travelled":travelled,"transition_elapsed":state.elapsed,"direction_transitions":state.direction_transition_count}
+							if foot_step>0.18:
+								print("V2_LIVE_FOOT_STEP_EXCESS ",JSON.stringify({"step_m":foot_step,"context":smoke_peak_context}))
 						smoke_previous_feet[key]=position
 			if smoke and smoke_directional and entry==actors[1]:
 				var weights: Dictionary=mix["weights"]
@@ -1153,10 +1168,10 @@ func _physics_process(delta: float) -> void:
 		print("V2_DIAGONAL_BLEND_SMOKE PASS ",smoke_diagonal_seen)
 		if live_smoke:
 			var runtime=actors[1]["contact_runtime"]
-			if not live_profiles or smoke_intermediate<5 or smoke_live_frames<30 or runtime.applied_frames<30 or smoke_live_peak_step>0.18 or runtime.rejected_frames>maxi(2,roundi(smoke_live_frames*0.05)):
-				_fail("Live profile smoke failed: "+str({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_step_m":smoke_live_peak_step}))
+			if not live_profiles or actors[1]["pose_transition"].direction_transition_count<4 or smoke_intermediate<5 or smoke_live_frames<30 or runtime.applied_frames<30 or smoke_live_peak_step>0.18 or runtime.rejected_frames>maxi(2,roundi(smoke_live_frames*0.05)):
+				_fail("Live profile smoke failed: "+str({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_step_m":smoke_live_peak_step,"peak_context":smoke_peak_context}))
 				return
-			print("V2_LIVE_PROFILE_SMOKE PASS ",JSON.stringify({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_world_step_m":smoke_live_peak_step,"approval":false}))
+			print("V2_LIVE_PROFILE_SMOKE PASS ",JSON.stringify({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_world_step_m":smoke_live_peak_step,"peak_context":smoke_peak_context,"direction_transitions":actors[1]["pose_transition"].direction_transition_count,"approval":false}))
 		elif not _review_blended_contact():
 			_fail("Native blended contact review failed to produce valid evidence.")
 			return
