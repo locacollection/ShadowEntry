@@ -7,6 +7,8 @@ from motion_source import DIGEST
 from source_hierarchy import SourceHierarchy
 from scale_sanitizer import strip_redundant_scale
 from contact_correction import correct as correct_contact
+from contact_correction import independent_candidates
+from leg_contact_ik import try_bake as bake_independent_legs
 
 args=sys.argv[sys.argv.index("--")+1:]
 mocap=len(args)==4 and args[3]=="--mocap"
@@ -235,6 +237,9 @@ for label,clip in CLIPS.items():
                     if math.dist(actual,expected)>.002: raise ValueError("Contact translation verification failed")
                     target_feet[name][frame]=actual
         print("V2_CONTACT_CORRECTION",label,json.dumps(contact_report,allow_nan=False),flush=True)
+        _,trials=independent_candidates(target_feet,expected_direction,row["major_speed_mps"]*ratio)
+        target_feet,leg_report=bake_independent_legs(dst,scene,target_feet,trials,expected_direction,row["major_speed_mps"]*ratio)
+        print("V2_LEG_CONTACT_IK",label,json.dumps(leg_report,allow_nan=False),flush=True)
     if len(moved)<5: raise ValueError("Insufficient transferred motion "+clip)
     baked=dst.animation_data.action;baked.name=label
     # Source node data was sampled directly; no source objects entered this scene.
@@ -249,6 +254,6 @@ for label,clip in CLIPS.items():
     (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
     results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"source_duration_s":duration,"time_stretch":time_stretch,"ground_offset_range_m":[min(ground_offsets),max(ground_offsets)],"retarget_method":"grounded_segment_v3" if moving else "rest_rotation_v1","approval":False})
     if mocap:
-        results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v2" if contact_report["applied"] else "grounded_segment_mocap_v1","contact_correction":contact_report})
+        results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v3_ik" if leg_report["applied"] else ("grounded_segment_mocap_v2" if contact_report["applied"] else "grounded_segment_mocap_v1"),"contact_correction":contact_report,"leg_contact_ik":leg_report})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE" if mocap else "CC0_baseline"},indent=2)+"\n")
