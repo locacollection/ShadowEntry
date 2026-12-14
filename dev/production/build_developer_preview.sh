@@ -107,6 +107,7 @@ grep -F 'V2_MISSION_ENTITIES_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_OBJECTIVES_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_RESTART_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_SELECTION_PREVIEW PASS' "$dist/moderate-live.log"
+grep -F 'V2_CIVILIAN_CHECK_IN_PREVIEW PASS' "$dist/moderate-live.log"
 python - "$dist/moderate-live.log" <<'PY'
 import json,sys
 from pathlib import Path
