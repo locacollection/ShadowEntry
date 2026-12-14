@@ -185,13 +185,17 @@ func _run() -> void:
 			expected.append("walk_back_alt_"+str(i+1))
 	if OS.get_environment("SE_MOTION_FAMILY")=="100STYLE_crouch_review":
 		expected=[]
-		if report.get("source_family")!="100STYLE_crouch_review" or not report.get("clips") is Array or report["clips"].is_empty() or report["clips"].size()>4:
+		if report.get("source_family")!="100STYLE_crouch_review" or not report.get("clips") is Array or report["clips"].is_empty() or report["clips"].size()>13:
 			push_error("Invalid crouch review family")
 			quit(1)
 			return
+		var allowed: Array[String]=["crouch_forward_mocap","crouch_back_mocap","crouch_left_mocap","crouch_right_mocap"]
+		for base_id in ["crouch_back_mocap","crouch_left_mocap","crouch_right_mocap"]:
+			for i in range(1,4):
+				allowed.append(base_id+"_alt_"+str(i))
 		for row in report["clips"]:
 			var id: String=row.get("id","")
-			if id not in ["crouch_forward_mocap","crouch_back_mocap","crouch_left_mocap","crouch_right_mocap"] or id in expected:
+			if id not in allowed or id in expected:
 				push_error("Invalid crouched motion ID")
 				quit(1)
 				return
