@@ -58,7 +58,7 @@ func _run() -> void:
 	mission.tick(0.1,{},{"door_a":"closing"})
 	check(mission.completed==3,"Partial close not sufficient")
 	mission.tick(0.1,{},{"door_a":"closed"})
-	check(mission.status=="succeeded" and mission.completed==4,"All goals succeed")
+	check(mission.status=="succeeded" and mission.failure_reason()=="" and mission.completed==4,"All goals succeed")
 	var terminal:=mission.snapshot()
 	mission.tick(1.0,{},{})
 	mission.pause()
@@ -70,7 +70,7 @@ func _run() -> void:
 	for i in range(4):
 		failed.tick(1.0,{},{"door_a":"closed"})
 	failed.tick(1.0,{"spawn_b":Vector2(7.25,3.7)},{"door_a":"open"})
-	check(failed.status=="failed" and failed.completed==0 and failed.remaining_s()==0.0,"Deadline precedes objective completion")
+	check(failed.status=="failed" and failed.failure_reason()=="time_limit" and failed.completed==0 and failed.remaining_s()==0.0,"Deadline precedes objective completion")
 	var frozen:=failed.snapshot()
 	failed.tick(1.0,{},{})
 	check(not failed.start() and failed.snapshot()==frozen,"Failure is terminal")
