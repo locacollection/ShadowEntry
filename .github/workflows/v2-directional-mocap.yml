@@ -1,0 +1,41 @@
+name: V2 directional mocap evidence
+on:
+  pull_request:
+    branches: [restart/v2]
+    paths:
+      - 'dev/production/mocap/**'
+      - '.github/workflows/v2-directional-mocap.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate immutable source identity and actual motion tracks
+        run: |
+          set -euo pipefail
+          mkdir -p .work
+          python dev/production/mocap/intake.py .work/mocap-review | tee .work/mocap-intake.log
+          grep -F 'V2_MOCAP_INTAKE PASS' .work/mocap-intake.log
+          grep -F 'V2_MOCAP_SOURCE ' .work/mocap-intake.log >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache@v4
+        with:
+          path: .work/tools
+          key: se-v2-blender-4.5.3-godot-4.8-stable-v1
+      - name: Verify Blender toolchain and analyze actual direction windows
+        run: |
+          set -euo pipefail
+          mkdir -p .work/tools
+          (cd dev/production && bash tools/download-blender.sh "$GITHUB_WORKSPACE/.work/tools/blender.tar.xz")
+          tar -xf .work/tools/blender.tar.xz -C .work
+          "$PWD/.work/blender-4.5.3-linux-x64/blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/analyze.py -- "$PWD/.work/mocap-review" 2>&1 | tee .work/mocap-analysis.log
+          grep -F 'V2_MOCAP_WINDOWS PASS' .work/mocap-analysis.log
+          grep -F 'V2_MOCAP_WINDOWS' .work/mocap-analysis.log >> "$GITHUB_STEP_SUMMARY"
