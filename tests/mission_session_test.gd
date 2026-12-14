@@ -23,21 +23,22 @@ func _run() -> void:
 		return
 	var data: Dictionary=loaded["document"]
 	var manifest:=_read("res://editor/review/lighting_missions.json")
-	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json")}
+	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json"),"civilian_assistance":_read("res://editor/review/lighting_mission_assistance.json")}
+	var population:=_read("res://editor/review/lighting_entities.json")
 	var invalid:=manifest.duplicate(true)
 	invalid["missions"][1]["id"]="room_inspection"
-	check(not Catalog.new().configure(data,invalid,documents),"Duplicate catalog ID rejected")
+	check(not Catalog.new().configure(data,invalid,documents,population),"Duplicate catalog ID rejected")
 	invalid=manifest.duplicate(true)
 	invalid["default_id"]="missing"
-	check(not Catalog.new().configure(data,invalid,documents),"Unknown default rejected")
+	check(not Catalog.new().configure(data,invalid,documents,population),"Unknown default rejected")
 	var wrong:=documents.duplicate(true)
 	wrong["hall_review"]["id"]="room_inspection"
-	check(not Catalog.new().configure(data,manifest,wrong),"Document identity mismatch rejected")
+	check(not Catalog.new().configure(data,manifest,wrong,population),"Document identity mismatch rejected")
 	var catalog:=Catalog.new()
-	if not catalog.configure(data,manifest,documents):
+	if not catalog.configure(data,manifest,documents,population):
 		quit(1)
 		return
-	check(catalog.ids()==["room_inspection","hall_review"],"Authored order retained")
+	check(catalog.ids()==["room_inspection","hall_review","civilian_assistance"],"Authored order retained")
 	var copy:=catalog.document("hall_review")
 	copy["objectives"].clear()
 	check(catalog.document("hall_review")["objectives"].size()==2,"Catalog returns independent document")
@@ -70,8 +71,15 @@ func _run() -> void:
 	complete.tick(0.25,{"spawn_b":Vector2(8.8,4)}, {})
 	complete.tick(0.25,{"spawn_b":Vector2(8.8,4.8)}, {})
 	check(session.record(complete) and session.best_seconds("hall_review")==0.5,"Second mission records success")
+	check(session.begin("civilian_assistance",complete),"Third mission selected")
+	var assistance:=Mission.new()
+	check(assistance.configure(data,catalog.document("civilian_assistance"),population) and assistance.start(),"Interaction mission configured")
+	assistance.tick(0.2,{"spawn_b":Vector2(8.8,4)},{},{})
+	assistance.tick(0.2,{},{},{"civilian_a":{"checked_in":true}})
+	assistance.tick(0.2,{},{},{"civilian_a":{"checked_in":true},"civilian_b":{"checked_in":true}})
+	check(assistance.status=="succeeded" and session.record(assistance),"Interaction result independent")
 	var history:=session.history()
 	history.clear()
-	check(session.history().size()==3,"History copies do not mutate records")
+	check(session.history().size()==4,"History copies do not mutate records")
 	print("V2_MISSION_SESSION failures=",failures)
 	quit(0 if failures==0 else 1)
