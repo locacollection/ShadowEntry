@@ -290,6 +290,41 @@ func _pose_movement(entry: Dictionary,mix: Dictionary,dt: float,distance: float)
 		states.append({"source":state["source"],"player":state["player"],"clip":state["clip"],"mapping":state["indices"][i],"weight":mix["weights"][id],"speed":gait_speeds[id],"offset":state["score"]["phase_alignment"]["phase_offset_cycles"]})
 	return entry["pose_transition"].advance_directional(states,entry["skeleton"],dt,distance)
 
+# Verify a serialized profile by sampling the same original blend on either
+# equipped rig. Corrected body stride is independent of the source phase clock.
+func _replay_contact_profile(entry: Dictionary,mix: Dictionary,direction: Vector2,step: float,profile: Dictionary) -> Dictionary:
+	var original=entry["pose_transition"]
+	var skeleton: Skeleton3D=entry["skeleton"]
+	var actor: Node3D=entry["actor"]
+	var saved:=WorldContact.capture(skeleton)
+	entry["pose_transition"]=PoseTransition.new()
+	var rows: Array[Dictionary]=[]
+	var valid:=_pose_movement(entry,mix,PoseTransition.DURATION,0.0)
+	var count:=int(profile["samples"])-1
+	for i in range(count+1):
+		if not valid:
+			break
+		if i>0:
+			valid=_pose_movement(entry,mix,1.0/BlendReview.FPS,step)
+		if not valid:
+			break
+		var phase:=float(i)/float(count)
+		var left:=WorldContact.profile_offset(profile,"left",phase)
+		var right:=WorldContact.profile_offset(profile,"right",phase)
+		if not WorldContact.lift_pelvis(skeleton,actor,float(profile["lift_m"])) or not WorldContact.leg(skeleton,actor,"l",left) or not WorldContact.leg(skeleton,actor,"r",right):
+			valid=false
+			break
+		var row:=BlendReview.sample(skeleton,actor)
+		if row.is_empty():
+			valid=false
+			break
+		rows.append(row)
+	WorldContact.restore(skeleton,saved)
+	entry["pose_transition"]=original
+	if not valid:
+		return {}
+	return BlendReview.measure(rows,direction*step*float(profile["stride_scale"]))
+
 # Run complete cycles on the actual equipped skeleton after the route smoke.
 # This is a quantitative review, not a claim that the blended gait looks good.
 func _review_blended_contact() -> bool:
@@ -299,6 +334,7 @@ func _review_blended_contact() -> bool:
 	var original=entry["pose_transition"]
 	var results: Array[Dictionary]=[]
 	var corrected: Array[Dictionary]=[]
+	var profiles: Array[Dictionary]=[]
 	var directions: Array[Vector2]=[Vector2(0,1),Vector2(1,1),Vector2(1,0),Vector2(1,-1),Vector2(0,-1),Vector2(-1,-1),Vector2(-1,0),Vector2(-1,1)]
 	var labels:=["forward","forward_positive_x","positive_x","back_positive_x","back","back_negative_x","negative_x","forward_negative_x"]
 	for j in range(directions.size()):
@@ -348,6 +384,28 @@ func _review_blended_contact() -> bool:
 		revised["correction"]=trial["correction"]
 		corrected.append(revised)
 		print("V2_WORLD_CONTACT_CORRECTION ",JSON.stringify(revised))
+		if revised["status"]!="calibration_candidate":
+			return false
+		var profile: Dictionary=trial["profile"]
+		# Round trip through the actual JSON representation before replay.
+		var decoded: Variant=JSON.parse_string(JSON.stringify(profile))
+		if not decoded is Dictionary or not WorldContact.profile_valid(decoded):
+			return false
+		profile=decoded
+		profile["direction"]=labels[j]
+		profile["direction_xz"]=[direction.x,direction.y]
+		profile["nominal_stride_m"]=stride
+		profile["weights"]=mix["weights"]
+		var replay_results: Array[Dictionary]=[]
+		for index in range(actors.size()):
+			var measured:=_replay_contact_profile(actors[index],mix,direction,step,profile)
+			if measured.is_empty() or measured["status"]!="calibration_candidate" or absf(float(measured["median_world_slip_mps"])-float(revised["median_world_slip_mps"]))>0.003:
+				push_error("Persisted profile failed replay "+labels[j]+" actor="+str(index)+" "+str(measured))
+				return false
+			replay_results.append({"actor":index,"median_world_slip_mps":measured["median_world_slip_mps"],"status":measured["status"]})
+		profile["replay"]=replay_results
+		profiles.append(profile)
+		print("V2_CONTACT_PROFILE_REPLAY ",labels[j]," actors=2 passing=2")
 	entry["pose_transition"]=original
 	var file:=FileAccess.open("user://blend_contact_report.json",FileAccess.WRITE)
 	if file==null:
@@ -356,7 +414,16 @@ func _review_blended_contact() -> bool:
 	file.close()
 	print("V2_BLEND_CONTACT_REVIEW PASS reviewed=",results.size()," approved=0 blocked=",results.filter(func(row): return row["status"]=="blocked").size())
 	print("V2_WORLD_CONTACT_REVIEW PASS reviewed=",corrected.size()," approved=0 blocked=",corrected.filter(func(row): return row["status"]=="blocked").size())
-	return results.size()==8 and corrected.size()==8
+	var identities: Dictionary={}
+	for id in CARDINAL:
+		identities[id]={"source_id":clips[id]["source_id"],"sha256":clips[id]["sha256"]}
+	var profile_file:=FileAccess.open("user://contact_profiles.json",FileAccess.WRITE)
+	if profile_file==null:
+		return false
+	profile_file.store_string(JSON.stringify({"schema":1,"approval":false,"source_clips":identities,"profiles":profiles}))
+	profile_file.close()
+	print("V2_CONTACT_PROFILE_REVIEW PASS directions=",profiles.size()," actors=2 approved=0")
+	return results.size()==8 and corrected.size()==8 and profiles.size()==8
 
 func _gait_speed(id: String) -> float:
 	var score: Dictionary=clips[id]["score"]
