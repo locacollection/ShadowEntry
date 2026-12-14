@@ -51,6 +51,10 @@ static func resolve(map: Dictionary,document: Variant,population: Variant=null) 
 				if not Map._id(row.get("entity_id")) or not entities.has(row["entity_id"]):
 					return {}
 				goal["entity_id"]=row["entity_id"]
+			"civilian_arrival":
+				if not Map._id(row.get("entity_id")) or not entities.has(row["entity_id"]) or entities[row["entity_id"]]["behavior"]!="once":
+					return {}
+				goal["entity_id"]=row["entity_id"]
 			_:
 				return {}
 		goals.append(goal)
