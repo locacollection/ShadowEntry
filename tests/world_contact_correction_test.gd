@@ -1,6 +1,7 @@
 extends SceneTree
 const Correction=preload("res://game/presentation/world_contact_correction.gd")
 const Review=preload("res://game/presentation/blend_contact_review.gd")
+const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
 var failures:=0
 
 func check(ok: bool,message: String) -> void:
@@ -111,6 +112,39 @@ func _run() -> void:
 	check(Correction.lift_pelvis(s,actor,0.025),"Bounded pelvis lift")
 	check(s.get_bone_global_pose(4).origin.distance_to(toe.origin+Vector3(0,0.025,0))<0.002,"Ground lift translates complete leg")
 	check(not Correction.lift_pelvis(s,actor,0.1),"Reject excessive ground lift")
+	# Add a second leg to exercise the actual two-foot transition guard.
+	for i in range(4):
+		var index:=s.get_bone_count()
+		s.add_bone(["thigh_r","calf_r","foot_r","ball_r"][i])
+		s.set_bone_parent(index,0 if i==0 else index-1)
+		var origin:=origins[i+1]
+		if i==0:
+			origin.x=0.20
+		s.set_bone_rest(index,Transform3D(Basis.IDENTITY,origin))
+		s.set_bone_pose_position(index,origin)
+		s.set_bone_pose_rotation(index,Quaternion.IDENTITY)
+	s.set_bone_pose_position(0,Vector3(0,0.84,0))
+	s.force_update_all_bone_transforms()
+	var raw:=Correction.capture(s)
+	var low_before: float=Review.sample(s,actor)["ball_l"].y
+	var guard:=FloorGuard.new()
+	var independent:=FloorGuard.new()
+	for i in range(20):
+		Correction.restore(s,raw)
+		check(guard.apply(s,actor,1.0/60.0),"Fresh pose floor guard")
+	check(guard.lift_m>0.0 and guard.lift_m<=FloorGuard.MAX_LIFT+0.000001,"Bounded floor correction")
+	check(guard.peak_change_m<=FloorGuard.MAX_STEP+0.000001,"Rate-limited floor correction")
+	var corrected_feet:=Review.sample(s,actor)
+	check(float(corrected_feet["ball_l"].y)>low_before,"Floor correction raises measured toe")
+	check(absf(float(corrected_feet["ball_l"].y)-FloorGuard.TARGET_Y)<0.002,"Floor correction reaches target")
+	check(independent.lift_m==0.0,"Independent actor guard state")
+	for i in range(20):
+		Correction.restore(s,raw)
+		s.set_bone_pose_position(0,Vector3(0,0.90,0))
+		s.force_update_all_bone_transforms()
+		check(guard.apply(s,actor,1.0/60.0),"Release floor correction smoothly")
+	check(guard.lift_m<0.000001,"No lingering floor lift")
+	check(not guard.apply(s,actor,0.0),"Reject invalid sampling delta")
 	actor.free()
 	print("V2_WORLD_CONTACT_TEST failures=",failures)
 	quit(0 if failures==0 else 1)

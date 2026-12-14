@@ -531,7 +531,12 @@ jobs:
               assert {r["actor"] for r in rows}=={0,1}
               assert sum(r["status"]=="calibration_candidate" for r in rows)==report["passing"]
               for row in rows:
-                  print(f'- Actor {row["actor"]} {row["direction"]}: {row["status"]}; peak step {row["peak_step_m"]:.4f} m; reasons {row["reasons"]}')
+                  guard=row["floor_guard"]
+                  assert row["floor_guard_enabled"] is True
+                  assert 0<=guard["peak_lift_m"]<=.035001 and 0<=guard["peak_change_m"]<=.003001
+                  assert guard["rejected_frames"]==0
+                  assert row["baseline_status"]!="calibration_candidate" or row["status"]=="calibration_candidate"
+                  print(f'- Actor {row["actor"]} {row["direction"]}: {row["baseline_status"]} → {row["status"]}; toe {row["baseline_minimum_toe_y_m"]:.4f} → {row["minimum_toe_y_m"]:.4f} m; peak step {row["peak_step_m"]:.4f} m; reasons {row["reasons"]}')
               assert "V2_MODERATE_TRANSITION_REVIEW PASS reviewed=16" in Path(".work/moderate-transitions.log").read_text()
           print("Candidate review only; no gameplay promotion.")
           PY
