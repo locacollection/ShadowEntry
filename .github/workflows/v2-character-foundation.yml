@@ -395,6 +395,7 @@ jobs:
           blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
           godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
           python dev/production/mocap/test_crouch_selection.py
+          python dev/production/animations/test_axis_contact_fit.py
           python dev/production/mocap/intake.py .work/crouch-source --crouch | tee .work/crouch-intake.log
           grep -F 'V2_MOCAP_INTAKE PASS recordings=3 approved=0' .work/crouch-intake.log
           "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/crouch_cycles.py -- "$PWD/.work/crouch-source" "$PWD/.work/crouch-cycles" 2>&1 | tee .work/crouch-cycles.log
@@ -408,6 +409,10 @@ jobs:
           "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/crouch-cycles" "$PWD/.work/appearance-navy" "$PWD/.work/crouch-retarget" --mocap-crouch-review 2>&1 | tee .work/crouch-retarget.log
           test "$(grep -c '^V2_CROUCH_POSTURE_ADAPTATION ' .work/crouch-retarget.log)" -eq "$count"
           grep -F 'V2_CROUCH_POSTURE_ADAPTATION ' .work/crouch-retarget.log >> "$GITHUB_STEP_SUMMARY"
+          lateral_count=$(python -c 'import json; print(sum(r["direction"] in ("left","right") for r in json.load(open(".work/crouch-cycles/cycle_report.json"))["clips"]))')
+          test "$(grep -c '^V2_CROUCH_AXIS_CONTACT ' .work/crouch-retarget.log)" -eq "$lateral_count"
+          grep -F 'V2_CROUCH_AXIS_CONTACT ' .work/crouch-retarget.log >> "$GITHUB_STEP_SUMMARY"
+
           for file in .work/crouch-retarget/crouch_*_mocap*.glb; do
             NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs "$file" "${file%.glb}-validation.json"
           done
