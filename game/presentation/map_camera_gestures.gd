@@ -33,10 +33,12 @@ func world_point(screen: Vector2) -> Vector2:
 	return Vector2(p.x,p.z)
 
 func _translate(offset: Vector2) -> void:
-	var p:=_camera.position
-	p.x=clampf(p.x+offset.x,_bounds.position.x,_bounds.end.x)
-	p.z=clampf(p.z+offset.y,_bounds.position.y,_bounds.end.y)
-	_camera.position=p
+	var center:=world_point(_camera.get_viewport().get_visible_rect().size*0.5)
+	var target:=center+offset
+	target.x=clampf(target.x,_bounds.position.x,_bounds.end.x)
+	target.y=clampf(target.y,_bounds.position.y,_bounds.end.y)
+	var shift:=target-center
+	_camera.position+=Vector3(shift.x,0.0,shift.y)
 
 func zoom_at(screen: Vector2,factor: float) -> void:
 	if not screen.is_finite() or not is_finite(factor) or factor<=0.0:
