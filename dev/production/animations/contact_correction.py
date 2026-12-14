@@ -79,3 +79,41 @@ def correct(traces,axis,source_speed):
                 best=candidate;best_score=after["residual_mps"]
                 result.update(after=after,applied=True,max_offset_m=max(math.hypot(*v) for v in best),max_step_m=max(math.dist(a,b) for a,b in zip(best,best[1:])))
     return best,result
+
+
+def independent_edges(traces):
+    # Reuse exactly the same contact criteria independently for each foot.
+    return {f:[vs[:1] for vs in contact_edges({"ball_l":traces[f],"ball_r":traces[f]})] for f in FEET}
+
+def independent_metrics(edges,offsets,axis):
+    merged=[]
+    for f in FEET:
+        for i,vs in enumerate(edges[f]):
+            dx=(offsets[f][i+1][0]-offsets[f][i][0])*FPS
+            dz=(offsets[f][i+1][1]-offsets[f][i][1])*FPS
+            merged.extend((v[0]-dx,v[1]-dz) for v in vs)
+    return metrics([merged],[(0.,0.),(0.,0.)],axis)
+
+def independent_candidates(traces,axis,source_speed):
+    edges=independent_edges(traces)
+    zero={f:[(0.,0.)]*(len(edges[f])+1) for f in FEET}
+    before=independent_metrics(edges,zero,axis)
+    if before is None or before["residual_mps"]<=max(.15,.35*before["speed_mps"]):
+        return before,[]
+    all_vectors=[v for f in FEET for vs in edges[f] for v in vs]
+    observed=tuple(statistics.median(v[k] for v in all_vectors) for k in range(2))
+    projected=max(.12,sum(x*y for x,y in zip(observed,axis)))
+    velocities=[observed,tuple(v*projected for v in axis),tuple(v*(projected+source_speed)*.5 for v in axis),tuple(v*source_speed for v in axis)]
+    candidates=[]
+    for velocity in velocities:
+        for smooth,regularize in ((.15,.03),(.5,.08),(1.,.18)):
+            offsets={f:solve(edges[f],velocity,smooth,regularize) for f in FEET}
+            for scale in (1.,.75,.5,.25):
+                trial={f:[(x*scale,z*scale) for x,z in offsets[f]] for f in FEET}
+                after=independent_metrics(edges,trial,axis)
+                if after is None or after["direction_dot"]<math.cos(math.radians(30)) or not .12<=after["speed_mps"]<=2. or abs(after["speed_mps"]-source_speed)>max(.20,.45*source_speed):
+                    continue
+                if after["residual_mps"]+1e-5<before["residual_mps"]:
+                    candidates.append((after["residual_mps"],trial,after))
+    candidates.sort(key=lambda c:c[0])
+    return before,candidates
