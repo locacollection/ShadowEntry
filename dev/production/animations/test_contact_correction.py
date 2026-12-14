@@ -36,3 +36,27 @@ class ContactCorrectionTests(unittest.TestCase):
     def test_invalid_axis_rejected(self):
         with self.assertRaises(ValueError):
             correct(self.make_trace(.10),(2.,0.),.6)
+
+
+class IndependentLegTests(unittest.TestCase):
+    def test_independent_contact_samples(self):
+        from contact_correction import independent_edges,independent_metrics,contact_edges,metrics,independent_candidates
+        trace=ContactCorrectionTests().make_trace(.10)
+        edges=independent_edges(trace)
+        zero={f:[(0.,0.)]*len(trace[f]) for f in edges}
+        a=independent_metrics(edges,zero,(1.,0.))
+        b=metrics(contact_edges(trace),zero["ball_l"],(1.,0.))
+        self.assertEqual(a,b)
+        before,trials=independent_candidates(trace,(1.,0.),.6)
+        self.assertEqual(before,a)
+        self.assertTrue(trials)
+        for residual,offsets,after in trials:
+            self.assertLess(residual,before["residual_mps"])
+            for seq in offsets.values():
+                self.assertEqual(seq[0],seq[-1])
+                self.assertLessEqual(max(math.hypot(*v) for v in seq),MAX_OFFSET+1e-9)
+                self.assertLessEqual(max(math.dist(x,y) for x,y in zip(seq,seq[1:])),MAX_STEP+1e-9)
+    def test_clean_trace_unchanged(self):
+        from contact_correction import independent_candidates
+        before,trials=independent_candidates(ContactCorrectionTests().make_trace(0.),(1.,0.),.6)
+        self.assertEqual(trials,[])
