@@ -19,6 +19,10 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 			return {"ok":false,"entities":{}}
 		if (behavior=="stationary" and row["loop_m"].size()!=1) or (behavior!="stationary" and row["loop_m"].size()<2):
 			return {"ok":false,"entities":{}}
+		if row.has("speed_m_s") and not Map._number(row["speed_m_s"],0.1,1.5):
+			return {"ok":false,"entities":{}}
+		if row.has("facing_deg") and (behavior!="stationary" or not Map._number(row["facing_deg"],-180.0,180.0)):
+			return {"ok":false,"entities":{}}
 		var points:=PackedVector2Array()
 		for point in row["loop_m"]:
 			if not Map._vector(point,2) or not bounds.has_point(Map.point(point)):
@@ -27,5 +31,8 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 		for i in range(points.size() if behavior=="loop" else points.size()-1):
 			if points[i].distance_to(points[(i+1)%points.size()])<0.1:
 				return {"ok":false,"entities":{}}
-		entities[row["id"]]={"role":"civilian","radius":float(row["radius_m"]),"points":points,"dwell_s":float(row.get("dwell_s",Civilian.WAIT_SECONDS)),"behavior":behavior}
+		var definition: Dictionary={"role":"civilian","radius":float(row["radius_m"]),"points":points,"dwell_s":float(row.get("dwell_s",Civilian.WAIT_SECONDS)),"behavior":behavior,"stationary_yaw":deg_to_rad(float(row.get("facing_deg",0.0)))}
+		if row.has("speed_m_s"):
+			definition["speed_m_s"]=float(row["speed_m_s"])
+		entities[row["id"]]=definition
 	return {"ok":true,"entities":entities}
