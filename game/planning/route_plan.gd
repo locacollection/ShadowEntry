@@ -78,7 +78,11 @@ func set_actions(id: int,actions: Array[Dictionary]) -> bool:
 	return true
 
 ## Replace a route only after every proposed segment validates. No partial changes.
-func replace_points(points: PackedVector2Array) -> bool:
+func replace_points(points: PackedVector2Array,allow_action_removal: bool=false) -> bool:
+	if not allow_action_removal:
+		for node in _nodes:
+			if not node["actions"].is_empty():
+				return false
 	if points.is_empty() or points.size()>MAX_NODES:
 		return false
 	var previous := _anchor
