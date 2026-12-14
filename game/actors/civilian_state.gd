@@ -10,6 +10,8 @@ var status:="idle"
 var distance_m:=0.0
 var arrivals:=0
 var checked_in:=false
+var arrived:=false
+var _behavior: String="loop"
 var _dwell_s:=WAIT_SECONDS
 var _points:=PackedVector2Array()
 var _index:=0
@@ -17,10 +19,10 @@ var _speed:=0.0
 var _wait:=0.0
 var _clear: Callable
 
-func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell_s: float=WAIT_SECONDS) -> bool:
-	if not _points.is_empty() or points.size()<2 or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid() or not is_finite(dwell_s) or dwell_s<0.1 or dwell_s>10.0:
+func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell_s: float=WAIT_SECONDS,behavior: String="loop") -> bool:
+	if not _points.is_empty() or points.size()<2 or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid() or not is_finite(dwell_s) or dwell_s<0.1 or dwell_s>10.0 or behavior not in ["loop","once"]:
 		return false
-	for i in range(points.size()):
+	for i in range(points.size() if behavior=="loop" else points.size()-1):
 		var a:=points[i]
 		var b:=points[(i+1)%points.size()]
 		if not a.is_finite() or not b.is_finite() or a.distance_to(b)<0.1 or not bool(clearance.call(a,b)):
@@ -28,6 +30,7 @@ func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell
 	_points=points.duplicate()
 	_speed=speed
 	_dwell_s=dwell_s
+	_behavior=behavior
 	_clear=clearance
 	position_m=points[0]
 	_index=1
@@ -42,6 +45,9 @@ func tick(delta: float,playing: bool) -> float:
 		return 0.0
 	if checked_in:
 		status="checked_in"
+		return 0.0
+	if arrived:
+		status="arrived"
 		return 0.0
 	if _wait>0:
 		_wait=maxf(0.0,_wait-delta)
@@ -63,8 +69,12 @@ func tick(delta: float,playing: bool) -> float:
 	distance_m+=step
 	status="walking"
 	if position_m.is_equal_approx(target):
-		_index=(_index+1)%_points.size()
 		arrivals+=1
+		if _behavior=="once" and _index==_points.size()-1:
+			arrived=true
+			status="arrived"
+			return step
+		_index=(_index+1)%_points.size()
 		_wait=_dwell_s
 		status="waiting"
 	return step
@@ -76,4 +86,4 @@ func check_in() -> void:
 	status="checked_in"
 
 func snapshot() -> Dictionary:
-	return {"position":position_m,"yaw":yaw,"status":status,"distance_m":distance_m,"arrivals":arrivals,"checked_in":checked_in,"index":_index,"wait":_wait}
+	return {"position":position_m,"yaw":yaw,"status":status,"distance_m":distance_m,"arrivals":arrivals,"checked_in":checked_in,"arrived":arrived,"behavior":_behavior,"index":_index,"wait":_wait}
