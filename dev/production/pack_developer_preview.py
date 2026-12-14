@@ -87,6 +87,39 @@ assert review["approval"] is False and review["passing"] == 3 and len(review["di
 assert all(v["corrected"]["status"]=="calibration_candidate" and not v["corrected"]["reasons"] for v in review["directions"].values())
 model(folder, name, row["sha256"])
 print("V2_BACKWARD_PREVIEW_SELECTION", name, row["source_window_frames"], row["sha256"])
+# Moderate crouch is independently qualified; do not package partial libraries.
+folder = "crouch-retarget"
+inputs = read(f"{folder}/crouch_blend_inputs.json")
+review = read(f"{folder}/crouch_blend_report.json")
+assert inputs["approval"] is review["approval"] is False
+assert inputs["family"] == review["family"] == "moderate_crouch"
+assert inputs["schema"] == review["schema"] == 1 and review["passing"] == 8
+assert len(inputs["clips"]) == 4 and len(review["profiles"]) == len(review["directions"]) == 8
+expected = {"crouch_forward_mocap", "crouch_back_mocap_alt_1", "crouch_left_mocap_alt_2", "crouch_right_mocap_alt_1"}
+assert {r["id"] for r in inputs["clips"]} == expected
+identities = {r["id"]: {"source_id": r["id"], "sha256": r["sha256"]} for r in inputs["clips"]}
+assert review["source_clips"] == identities
+assert all(r["status"] == "calibration_candidate" for r in review["directions"])
+for row in inputs["clips"]:
+    assert row["approval"] is False and row["source_license"] == "CC-BY-4.0" and row["source_credit"] == "The 100STYLE Dataset - Ian Mason"
+    model(folder, row["id"], row["sha256"])
+for profile in review["profiles"]:
+    assert profile["approval"] is False and len(profile["replay"]) == 2
+    assert {r["actor"] for r in profile["replay"]} == {0,1}
+    assert all(r["status"] == "calibration_candidate" for r in profile["replay"])
+folder = "moderate-idle-retarget"
+idle = read(f"{folder}/moderate_idle_quality.json")
+transition = read(f"{folder}/moderate_transition_report.json")
+assert idle["approval"] is transition["approval"] is False
+assert idle["status"] == "calibration_candidate" and not idle["reasons"]
+assert idle["id"] == "crouch_idle_moderate" and idle["source_license"] == "CC0-1.0"
+assert inputs["target_sha256"] == idle["target_sha256"]
+assert transition["idle_sha256"] == idle["sha256"] and transition["source_clips"] == identities
+assert transition["passing"] == len(transition["results"]) == 16
+assert len({(r["actor"], r["direction"]) for r in transition["results"]}) == 16
+assert all(r["status"] == "calibration_candidate" and r["floor_guard_enabled"] is True for r in transition["results"])
+model(folder, idle["id"], idle["sha256"])
+print("V2_MODERATE_PREVIEW_SELECTION directions=8 transitions=16 approved=0")
 total = sum((work / f).stat().st_size for f in files)
 if len(files)>100 or total>350*1024*1024:
     raise RuntimeError("Preview payload exceeds bounded mobile staging budget")

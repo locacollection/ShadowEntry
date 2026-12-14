@@ -630,6 +630,7 @@ jobs:
               print(f'| {row["direction"]} | {row["baseline_slip_mps"]:.4f} | {row["median_world_slip_mps"]:.4f} | {row["status"]} | {row["correction"].get("stride_scale",1):.3f} |')
           print(f'Passing: {sum(row["status"]=="calibration_candidate" for row in rows)}/8. Production approval: none.')
           PY
+          grep -E '^V2_MODERATE_(PREVIEW_READY|PAUSE_SMOKE PASS|DIRECTIONAL_SMOKE PASS|WAYPOINT_SMOKE PASS)' .work/android-preview-dist/moderate-live.log >> "$GITHUB_STEP_SUMMARY"
           echo "Native interactive review only; candidate assets, no production or phone approval." >> "$GITHUB_STEP_SUMMARY"
       - name: Deliver explicitly requested developer preview APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk
