@@ -14,13 +14,16 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 			return {"ok":false,"entities":{}}
 		if not Map._number(row.get("dwell_s",Civilian.WAIT_SECONDS),0.1,10.0):
 			return {"ok":false,"entities":{}}
+		var behavior: Variant=row.get("behavior","loop")
+		if behavior not in ["loop","once"]:
+			return {"ok":false,"entities":{}}
 		var points:=PackedVector2Array()
 		for point in row["loop_m"]:
 			if not Map._vector(point,2) or not bounds.has_point(Map.point(point)):
 				return {"ok":false,"entities":{}}
 			points.append(Map.point(point))
-		for i in range(points.size()):
+		for i in range(points.size() if behavior=="loop" else points.size()-1):
 			if points[i].distance_to(points[(i+1)%points.size()])<0.1:
 				return {"ok":false,"entities":{}}
-		entities[row["id"]]={"role":"civilian","radius":float(row["radius_m"]),"points":points,"dwell_s":float(row.get("dwell_s",Civilian.WAIT_SECONDS))}
+		entities[row["id"]]={"role":"civilian","radius":float(row["radius_m"]),"points":points,"dwell_s":float(row.get("dwell_s",Civilian.WAIT_SECONDS)),"behavior":behavior}
 	return {"ok":true,"entities":entities}
