@@ -1225,32 +1225,41 @@ func _physics_process(delta: float) -> void:
 			var was_pending: bool=stance.tick(delta,running)
 			if running and was_pending:
 				entry["contact_runtime"].reset()
-				_pose(entry,"crouch_idle" if stance.requested=="crouch" else "idle",delta,delta)
+				entry["crouch_runtime"].reset()
+				_pose(entry,_idle_clip(stance.requested=="crouch"),delta,delta)
+				if not _moderate_floor(entry,delta,true):
+					_fail("Invalid stance floor correction.")
+					return
 				if f.status=="awaiting_action":
 					status.text=entry["action_runner"].progress()
 				active=true
 			continue
 		var crouched: bool=stance.current=="crouch"
+		var moderate: bool=crouched and moderate_enabled
 		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse,stance)
 		var before: Vector2=f.position_m
 		var tangent: Vector2=f.next_displacement()
 		var heading: float=f.facing_rad
 		if not f.fixed_facing and f.look_target==null and tangent.length_squared()>0.00000001:
 			heading=atan2(tangent.x,tangent.y)
-		var mix:=_mix(tangent,heading)
+		# Moderate movement uses the visible yaw for both cadence and pose.
+		if moderate and running and not action_pending and not f.paused and tangent.length_squared()>0.00000001:
+			actor.rotation.y=rotate_toward(actor.rotation.y,heading,delta*8.0)
+		var planned_heading: float=actor.rotation.y if moderate else heading
+		var mix:=_mix(tangent,planned_heading,moderate)
 		var stride_scale:=1.0
-		if live_profiles and not crouched and tangent.length_squared()>0.00000001:
-			var planned: Dictionary=contact_library.sample(tangent.rotated(heading),0.0)
+		if (live_profiles and not crouched or moderate) and tangent.length_squared()>0.00000001:
+			var planned: Dictionary=(crouch_library if moderate else contact_library).sample(tangent.rotated(planned_heading),0.0)
 			if planned.is_empty():
 				_fail("Invalid planned contact direction.")
 				return
 			stride_scale=float(planned["stride"])
-		var speed:=float(clips["crouch_walk"]["score"]["estimated_speed_mps"]) if crouched else float(mix["speed"])*stride_scale
+		var speed:=float(clips["crouch_walk"]["score"]["estimated_speed_mps"]) if crouched and not moderate else float(mix["speed"])*stride_scale
 		if mix.is_empty() or not f.set_speed_mps(speed):
 			_fail("Invalid directional speed.")
 			return
 		var movement_delta:=delta
-		if crouched and running and not action_pending and not f.paused and tangent.length_squared()>0.00000001:
+		if crouched and not moderate and running and not action_pending and not f.paused and tangent.length_squared()>0.00000001:
 			if not Stance.forward_compatible(tangent,heading):
 				f.pause()
 				stance_blocked=true
@@ -1264,34 +1273,57 @@ func _physics_process(delta: float) -> void:
 			# End this tick at the waypoint rather than walking a second
 			# segment using a forward-only animation with the old heading.
 			movement_delta=minf(delta,(tangent.length()+0.000001)/speed)
+		if moderate and tangent.length_squared()>0.00000001:
+			movement_delta=minf(delta,(tangent.length()+0.000001)/speed)
 		var travelled: float=f.tick(movement_delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
-		if travelled>0 and crouched:
+		if travelled>0 and crouched and not moderate:
 			entry["contact_runtime"].reset()
 			_pose(entry,"crouch_walk",delta,travelled/speed)
 			if live_smoke and smoke_stance_stage==1 and entry==actors[1]:
 				smoke_crouch_frames+=1
 		elif travelled>0:
-			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
+			if not moderate:
+				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
 			# During turns use the actually displayed yaw, not the target
 			# heading. A route corner never teleports the skeletal pose.
 			var visual_heading: float=actor.rotation.y if live_profiles else f.facing_rad
 			var actual_direction: Vector2=f.position_m-before
 			if actual_direction.length_squared()<0.00000001:
 				actual_direction=tangent
-			mix=_mix(actual_direction,visual_heading)
+			mix=_mix(actual_direction,visual_heading,moderate)
 			if live_profiles and not entry["pose_transition"].prepare_direction(entry["skeleton"],actual_direction.rotated(visual_heading)):
 				_fail("Invalid displayed movement direction.")
 				return
-			if mix.is_empty() or not _pose_movement(entry,mix,delta,travelled/stride_scale):
+			if mix.is_empty() or not _pose_movement(entry,mix,delta,travelled/stride_scale,moderate):
 				_fail("Invalid directional pose mix.")
 				return
 			if live_profiles:
 				var state=entry["pose_transition"]
-				var contact: Dictionary=contact_library.sample(actual_direction.rotated(visual_heading),state.phase)
+				var contact: Dictionary=(crouch_library if moderate else contact_library).sample(actual_direction.rotated(visual_heading),state.phase)
 				var envelope:=smoothstep(0.0,1.0,float(state.elapsed)/PoseTransition.DURATION)
-				entry["contact_runtime"].apply(entry["skeleton"],actor,contact,delta,envelope)
-				if live_smoke and smoke_directional and entry==actors[1]:
+				if moderate:
+					entry["crouch_runtime"].apply(entry["skeleton"],actor,contact,delta,envelope)
+					if not _moderate_floor(entry,delta,true):
+						_fail("Invalid moderate movement floor correction.")
+						return
+					if moderate_smoke and entry==actors[1]:
+						if smoke_stance_stage==1:
+							smoke_crouch_frames+=1
+						elif smoke_stance_stage==2:
+							smoke_moderate_frames+=1
+							var weights: Dictionary=mix["weights"]
+							if weights.size()==1:
+								smoke_moderate_seen[weights.keys()[0]]=true
+							elif weights.size()==2:
+								var pair: Array=weights.keys()
+								pair.sort()
+								smoke_moderate_pairs[str(pair)]=true
+							if float(contact.get("blend",0.0))>0.01 and float(contact.get("blend",0.0))<0.99:
+								smoke_moderate_intermediate+=1
+				else:
+					entry["contact_runtime"].apply(entry["skeleton"],actor,contact,delta,envelope)
+				if live_smoke and smoke_directional and not moderate and smoke_stance_stage==0 and entry==actors[1]:
 					smoke_live_frames+=1
 					if float(contact.get("blend",0.0))>0.01 and float(contact.get("blend",0.0))<0.99:
 						smoke_intermediate+=1
@@ -1309,7 +1341,7 @@ func _physics_process(delta: float) -> void:
 							if foot_step>0.18:
 								print("V2_LIVE_FOOT_STEP_EXCESS ",JSON.stringify({"step_m":foot_step,"context":smoke_peak_context}))
 						smoke_previous_feet[key]=position
-			if smoke and smoke_directional and entry==actors[1]:
+			if smoke and smoke_directional and smoke_stance_stage==0 and not moderate and entry==actors[1]:
 				var weights: Dictionary=mix["weights"]
 				if weights.size()==1:
 					smoke_seen[weights.keys()[0]]=true
@@ -1319,7 +1351,11 @@ func _physics_process(delta: float) -> void:
 					smoke_diagonal_seen[str(pair)]=true
 		elif not tactical_hold and (running or f.status in ["idle","completed","blocked"]):
 			entry["contact_runtime"].reset()
-			_pose(entry,"crouch_idle" if crouched else "idle",delta,delta)
+			entry["crouch_runtime"].reset()
+			_pose(entry,_idle_clip(crouched),delta,delta)
+			if not _moderate_floor(entry,delta,moderate):
+				_fail("Invalid idle floor correction.")
+				return
 			if running and (f.fixed_facing or f.look_target!=null):
 				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
 		if not f.paused or f.status=="awaiting_action":
