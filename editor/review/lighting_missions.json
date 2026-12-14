@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "map_id": "lighting_review",
+  "default_id": "room_inspection",
+  "missions": [
+    {
+      "id": "room_inspection",
+      "title": "Room inspection"
+    },
+    {
+      "id": "hall_review",
+      "title": "Hall movement review"
+    }
+  ]
+}
