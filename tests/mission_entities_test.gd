@@ -126,6 +126,27 @@ func _run() -> void:
 	invalid=spec.duplicate(true)
 	invalid["entities"][0]["dwell_s"]=-1
 	check(not Document.resolve(data,invalid)["ok"],"Reject invalid authored dwell")
+	var one_way:=Registry.new()
+	root.add_child(one_way)
+	var behavior_spec:=spec.duplicate(true)
+	behavior_spec["entities"][0]["behavior"]="once"
+	behavior_spec["entities"][0]["dwell_s"]=0.2
+	check(one_way.configure(space,data,behavior_spec,0.8,1.8,_occupants),"Authored one-way behavior")
+	one_way.active=true
+	for i in range(120):
+		one_way.tick(0.05,true)
+	var arrived:=one_way.state("civilian_a")
+	check(arrived.arrived and arrived.status=="arrived" and arrived.arrivals==1 and arrived.position_m.distance_to(Vector2(10.2,5.8))<0.001,"One-way actor holds at final point")
+	var arrived_state:=arrived.snapshot()
+	for i in range(80):
+		one_way.tick(0.05,true)
+	check(arrived.snapshot()==arrived_state and one_way.state("civilian_b").arrivals>1,"Final arrival independent of looping actor")
+	one_way.active=false
+	check(one_way.reset() and not one_way.state("civilian_a").arrived,"Reset clears arrival")
+	invalid=spec.duplicate(true)
+	invalid["entities"][0]["behavior"]="unsupported"
+	check(not Document.resolve(data,invalid)["ok"],"Reject invalid behavior mode")
+	print("V2_NPC_BEHAVIOR failures=",failures)
 	print("V2_CIVILIAN_CHECK_IN failures=",failures)
 	print("V2_MISSION_ENTITIES failures=",failures)
 	quit(0 if failures==0 else 1)
