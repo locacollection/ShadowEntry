@@ -1,0 +1,67 @@
+extends RefCounted
+## Neutral non-combat simulation, independent of render visibility.
+## Author two or more bounded waypoints; pause and obstacles never teleport.
+const MAX_POINTS:=32
+const TURN_SPEED:=3.0
+const WAIT_SECONDS:=0.6
+var position_m:=Vector2.ZERO
+var yaw:=0.0
+var status:="idle"
+var distance_m:=0.0
+var arrivals:=0
+var _points:=PackedVector2Array()
+var _index:=0
+var _speed:=0.0
+var _wait:=0.0
+var _clear: Callable
+
+func configure(points: PackedVector2Array,speed: float,clearance: Callable) -> bool:
+	if not _points.is_empty() or points.size()<2 or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid():
+		return false
+	for i in range(points.size()):
+		var a:=points[i]
+		var b:=points[(i+1)%points.size()]
+		if not a.is_finite() or not b.is_finite() or a.distance_to(b)<0.1 or not bool(clearance.call(a,b)):
+			return false
+	_points=points.duplicate()
+	_speed=speed
+	_clear=clearance
+	position_m=points[0]
+	_index=1
+	var direction:=points[1]-points[0]
+	yaw=atan2(direction.x,direction.y)
+	_wait=WAIT_SECONDS
+	status="waiting"
+	return true
+
+func tick(delta: float,playing: bool) -> float:
+	if not playing or _points.is_empty() or not is_finite(delta) or delta<=0.0 or delta>1.0:
+		return 0.0
+	if _wait>0:
+		_wait=maxf(0.0,_wait-delta)
+		status="waiting"
+		return 0.0
+	var target:=_points[_index]
+	var offset:=target-position_m
+	var heading:=atan2(offset.x,offset.y)
+	if absf(angle_difference(yaw,heading))>0.025:
+		yaw=rotate_toward(yaw,heading,TURN_SPEED*delta)
+		status="turning"
+		return 0.0
+	var step:=minf(offset.length(),_speed*delta)
+	var next:=target if offset.length()<=step+0.000001 else position_m+offset.normalized()*step
+	if not bool(_clear.call(position_m,next)):
+		status="blocked"
+		return 0.0
+	position_m=next
+	distance_m+=step
+	status="walking"
+	if position_m.is_equal_approx(target):
+		_index=(_index+1)%_points.size()
+		arrivals+=1
+		_wait=WAIT_SECONDS
+		status="waiting"
+	return step
+
+func snapshot() -> Dictionary:
+	return {"position":position_m,"yaw":yaw,"status":status,"distance_m":distance_m,"arrivals":arrivals,"index":_index,"wait":_wait}
