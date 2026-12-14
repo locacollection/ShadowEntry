@@ -36,7 +36,7 @@ def sample_heights(obj,scene,count):
         rows.append(world_head(obj,"pelvis").z)
     return rows
 
-def adapt(obj,scene,traces,hip_keys,world_to_hip):
+def adapt(obj,scene,traces,hip_keys,world_to_hip,idle=False):
     count=len(hip_keys)
     base_heights=sample_heights(obj,scene,count)
     baseline=height_summary(base_heights)
@@ -49,11 +49,11 @@ def adapt(obj,scene,traces,hip_keys,world_to_hip):
         report["reason"]="floor_datum_out_of_bounds"
         return traces,hip_keys,report
     hip=obj.pose.bones["pelvis"]
-    for target in TARGETS:
-        drop=max(0.,baseline["median_m"]+lift-target)
+    for target in ((.70,.68,.66) if idle else TARGETS):
+        drop=baseline["median_m"]+lift-target if idle else max(0.,baseline["median_m"]+lift-target)
         attempt={"target_m":target,"drop_m":drop,"accepted":False}
         report["attempts"].append(attempt)
-        if drop>MAX_DROP:
+        if drop>MAX_DROP or (idle and drop<-.34):
             attempt["reason"]="depth_out_of_bounds";continue
         # This adjustment does not accumulate from frame to frame.
         delta=world_to_hip @ Vector((0,0,lift-drop))
@@ -69,7 +69,7 @@ def adapt(obj,scene,traces,hip_keys,world_to_hip):
             hip.location=hip_keys[i]+delta
             bpy.context.view_layer.update()
             for s in ("l","r"):
-                if not solve_leg(obj,s,(0,0),goal_world=goals[s],thigh_limit=45,calf_limit=50):
+                if not solve_leg(obj,s,(0,0),goal_world=goals[s],thigh_limit=60 if idle else 45,calf_limit=75 if idle else 50):
                     valid=False;attempt["reason"]="unreachable_ankle";break
                 if abs(world_rotation(obj,obj.pose.bones["foot_"+s]).dot(orientations[s]))<.99999:
                     valid=False;attempt["reason"]="foot_orientation_changed";break
@@ -119,6 +119,7 @@ def adapt(obj,scene,traces,hip_keys,world_to_hip):
                 if math.dist(head(obj,name),measured[name][i])>.003:
                     raise ValueError("Keyed crouch foot mismatch")
         attempt["accepted"]=True
+        if idle: report["method"]="bounded_moderate_idle_adaptation_v1"
         report.update(applied=True,source_motion_modified=True,floor_lift_m=lift,
             pelvis_drop_m=drop,adapted_pelvis=summary,median_knee_flexion_deg=statistics.median(flexions),
             max_foot_error_m=max_error)
