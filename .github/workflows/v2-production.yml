@@ -111,6 +111,8 @@ jobs:
           grep -F "V2_MISSION_ENTITIES failures=0" .work/fixture/mission-entities-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/mission_state_test.gd 2>&1 | tee .work/fixture/mission-state-test.log
           grep -F "V2_MISSION_STATE failures=0" .work/fixture/mission-state-test.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/mission_session_test.gd 2>&1 | tee .work/fixture/mission-session-test.log
+          grep -F "V2_MISSION_SESSION failures=0" .work/fixture/mission-session-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/pose_transition_test.gd 2>&1 | tee .work/fixture/pose-transition-test.log
           grep -F "V2_POSE_TRANSITION failures=0" .work/fixture/pose-transition-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/blend_contact_review_test.gd 2>&1 | tee .work/fixture/blend-contact-test.log
