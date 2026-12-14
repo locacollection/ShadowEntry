@@ -1,0 +1,77 @@
+extends SceneTree
+const Map=preload("res://game/maps/map_document.gd")
+const Catalog=preload("res://game/maps/developer_mission_catalog.gd")
+const Session=preload("res://game/actors/mission_session.gd")
+const Mission=preload("res://game/actors/mission_state.gd")
+var failures:=0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool,message: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(message)
+
+func _read(path: String) -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(path))
+
+func _run() -> void:
+	var loaded:=Map.load_document("res://editor/review/lighting_layout.json")
+	if not loaded["ok"]:
+		quit(1)
+		return
+	var data: Dictionary=loaded["document"]
+	var manifest:=_read("res://editor/review/lighting_missions.json")
+	var documents: Dictionary={"room_inspection":_read("res://editor/review/lighting_mission.json"),"hall_review":_read("res://editor/review/lighting_mission_hall.json")}
+	var invalid:=manifest.duplicate(true)
+	invalid["missions"][1]["id"]="room_inspection"
+	check(not Catalog.new().configure(data,invalid,documents),"Duplicate catalog ID rejected")
+	invalid=manifest.duplicate(true)
+	invalid["default_id"]="missing"
+	check(not Catalog.new().configure(data,invalid,documents),"Unknown default rejected")
+	var wrong:=documents.duplicate(true)
+	wrong["hall_review"]["id"]="room_inspection"
+	check(not Catalog.new().configure(data,manifest,wrong),"Document identity mismatch rejected")
+	var catalog:=Catalog.new()
+	if not catalog.configure(data,manifest,documents):
+		quit(1)
+		return
+	check(catalog.ids()==["room_inspection","hall_review"],"Authored order retained")
+	var copy:=catalog.document("hall_review")
+	copy["objectives"].clear()
+	check(catalog.document("hall_review")["objectives"].size()==2,"Catalog returns independent document")
+	var session:=Session.new()
+	var room:=Mission.new()
+	check(session.configure(catalog) and room.configure(data,catalog.document("room_inspection")),"Default mission starts")
+	check(session.attempt_id==1 and session.selected_id=="room_inspection","Default attempt identity")
+	check(not session.begin("missing",room) and session.attempt_id==1,"Invalid selection does not mutate session")
+	check(not session.record(room),"Planning attempt is not a result")
+	check(room.start(),"Start first mission")
+	room.tick(0.5,{"spawn_b":Vector2(7.25,3.7)},{"door_a":"closed"})
+	room.tick(0.5,{},{"door_a":"open"})
+	room.tick(0.5,{"spawn_b":Vector2(5.4,3.7)},{"door_a":"open"})
+	room.tick(0.5,{},{"door_a":"closed"})
+	check(session.record(room) and not session.record(room),"Terminal result recorded exactly once")
+	check(session.best_seconds("room_inspection")==2.0 and session.best_seconds("hall_review")==-1.0,"Independent best times")
+	check(session.begin("room_inspection",room) and session.attempt_id==2 and session.history().size()==1,"Replay retains prior result")
+	var replay:=Mission.new()
+	check(replay.configure(data,catalog.document("room_inspection")),"Fresh replay")
+	check(session.begin("hall_review",replay) and session.attempt_id==3 and session.history().size()==1,"Switch without started replay adds no result")
+	check(not session.record(room),"Stale mission rejected")
+	var hall:=Mission.new()
+	check(hall.configure(data,catalog.document("hall_review")) and hall.start(),"Second mission independent")
+	hall.tick(0.5,{"spawn_b":Vector2(8.8,4)}, {})
+	hall.pause()
+	check(session.begin("hall_review",hall),"Abandon active attempt on confirmed reload")
+	check(session.history().size()==2 and session.history()[1]["status"]=="abandoned" and session.best_seconds("hall_review")==-1.0,"Abandoned attempt is not best time")
+	var complete:=Mission.new()
+	check(complete.configure(data,catalog.document("hall_review")) and complete.start(),"Fresh second mission")
+	complete.tick(0.25,{"spawn_b":Vector2(8.8,4)}, {})
+	complete.tick(0.25,{"spawn_b":Vector2(8.8,4.8)}, {})
+	check(session.record(complete) and session.best_seconds("hall_review")==0.5,"Second mission records success")
+	var history:=session.history()
+	history.clear()
+	check(session.history().size()==3,"History copies do not mutate records")
+	print("V2_MISSION_SESSION failures=",failures)
+	quit(0 if failures==0 else 1)
