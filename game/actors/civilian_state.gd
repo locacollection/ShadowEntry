@@ -9,14 +9,16 @@ var yaw:=0.0
 var status:="idle"
 var distance_m:=0.0
 var arrivals:=0
+var checked_in:=false
+var _dwell_s:=WAIT_SECONDS
 var _points:=PackedVector2Array()
 var _index:=0
 var _speed:=0.0
 var _wait:=0.0
 var _clear: Callable
 
-func configure(points: PackedVector2Array,speed: float,clearance: Callable) -> bool:
-	if not _points.is_empty() or points.size()<2 or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid():
+func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell_s: float=WAIT_SECONDS) -> bool:
+	if not _points.is_empty() or points.size()<2 or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid() or not is_finite(dwell_s) or dwell_s<0.1 or dwell_s>10.0:
 		return false
 	for i in range(points.size()):
 		var a:=points[i]
@@ -25,17 +27,21 @@ func configure(points: PackedVector2Array,speed: float,clearance: Callable) -> b
 			return false
 	_points=points.duplicate()
 	_speed=speed
+	_dwell_s=dwell_s
 	_clear=clearance
 	position_m=points[0]
 	_index=1
 	var direction:=points[1]-points[0]
 	yaw=atan2(direction.x,direction.y)
-	_wait=WAIT_SECONDS
+	_wait=_dwell_s
 	status="waiting"
 	return true
 
 func tick(delta: float,playing: bool) -> float:
 	if not playing or _points.is_empty() or not is_finite(delta) or delta<=0.0 or delta>1.0:
+		return 0.0
+	if checked_in:
+		status="checked_in"
 		return 0.0
 	if _wait>0:
 		_wait=maxf(0.0,_wait-delta)
@@ -59,9 +65,15 @@ func tick(delta: float,playing: bool) -> float:
 	if position_m.is_equal_approx(target):
 		_index=(_index+1)%_points.size()
 		arrivals+=1
-		_wait=WAIT_SECONDS
+		_wait=_dwell_s
 		status="waiting"
 	return step
 
+## A completed non-combat interaction stops this authored movement loop.
+## Mission reload/reset creates a fresh instance.
+func check_in() -> void:
+	checked_in=true
+	status="checked_in"
+
 func snapshot() -> Dictionary:
-	return {"position":position_m,"yaw":yaw,"status":status,"distance_m":distance_m,"arrivals":arrivals,"index":_index,"wait":_wait}
+	return {"position":position_m,"yaw":yaw,"status":status,"distance_m":distance_m,"arrivals":arrivals,"checked_in":checked_in,"index":_index,"wait":_wait}
