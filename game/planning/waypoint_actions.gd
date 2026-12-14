@@ -22,6 +22,11 @@ static func valid(action: Variant) -> bool:
 		"look":
 			var point: Variant=action.get("point")
 			return point is Vector2 and point.is_finite()
+		"pie":
+			var start: Variant=action.get("start")
+			var end: Variant=action.get("end")
+			var seconds: Variant=action.get("seconds")
+			return (start is float or start is int) and (end is float or end is int) and (seconds is float or seconds is int) and is_finite(float(start)) and is_finite(float(end)) and is_finite(float(seconds)) and absf(angle_difference(float(start),float(end)))>=0.05 and float(seconds)>=0.2 and float(seconds)<=MAX_WAIT
 		"release","go":
 			return true
 	return false
@@ -39,6 +44,7 @@ func label(action: Dictionary) -> String:
 		"wait": return "Wait %.1fs"%float(action["seconds"])
 		"fixed": return "Fixed facing"
 		"look": return "Look at point"
+		"pie": return "Slice the Pie %.1fs"%float(action["seconds"])
 		"release": return "Release facing"
 		"go": return "Wait for go code"
 	return "Invalid action"
@@ -50,7 +56,7 @@ func progress() -> String:
 		return ""
 	var action: Dictionary=_actions[index]
 	var detail:=label(action)
-	if action["type"]=="wait":
+	if action["type"] in ["wait","pie"]:
 		detail+=" (%.1fs left)"%maxf(0.0,float(action["seconds"])-elapsed)
 	return "%d/%d %s"%[index+1,_actions.size(),detail]
 
@@ -86,6 +92,14 @@ func tick(follower,delta: float,playing: bool,go_pulse: bool=false) -> bool:
 				elapsed+=used
 				budget-=used
 				if elapsed+0.00001<float(action["seconds"]):
+					return true
+			"pie":
+				var duration:=float(action["seconds"])
+				var used:=minf(budget,maxf(0.0,duration-elapsed))
+				elapsed+=used
+				budget-=used
+				follower.set_fixed_facing(lerp_angle(float(action["start"]),float(action["end"]),clampf(elapsed/duration,0.0,1.0)))
+				if elapsed+0.00001<duration:
 					return true
 			"fixed":
 				follower.set_fixed_facing(float(action["angle"]))

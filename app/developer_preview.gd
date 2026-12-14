@@ -13,6 +13,7 @@ const Clearance=preload("res://game/planning/route_clearance.gd")
 const Plan=preload("res://game/planning/route_plan.gd")
 const Follower=preload("res://game/actors/route_follower.gd")
 const Actions=preload("res://game/planning/waypoint_actions.gd")
+const CameraGestures=preload("res://game/presentation/map_camera_gestures.gd")
 const PAYLOAD="res://preview_payload.zip"
 const CLIPS=["idle","walk_forward"]
 var actors: Array[Dictionary]=[]
@@ -37,6 +38,10 @@ var action_options: OptionButton
 var wait_seconds: SpinBox
 var go_button: Button
 var action_pick:=""
+var pie_start:=0.0
+var camera_mode:=false
+var camera_gestures: RefCounted
+var camera_button: Button
 var go_pulse:=false
 var action_signature:=""
 var smoke_action_ticks:=0
@@ -210,6 +215,7 @@ func _build_room(directory: String) -> String:
 	camera.position=Vector3(7.8,18,4.0)
 	camera.look_at(Vector3(7.8,0,4.0),Vector3(0,0,-1))
 	camera.current=true
+	camera_gestures=CameraGestures.new(camera,Map.rect(map["bounds_m"]))
 	route_mesh=MeshInstance3D.new()
 	add_child(route_mesh)
 	route_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -238,13 +244,15 @@ func _build_ui() -> void:
 	panel.add_child(status)
 	var row:=HBoxContainer.new()
 	panel.add_child(row)
-	for item in [["Navy","0"],["Charcoal","1"],["Play / Pause","toggle"],["Clear route","clear"]]:
+	for item in [["Navy","0"],["Charcoal","1"],["Play / Pause","toggle"],["Clear route","clear"],["Camera","camera"],["Reset view","reset_view"]]:
 		var button:=Button.new()
 		button.text=item[0]
 		button.custom_minimum_size=Vector2(130,56)
 		var command: String=item[1]
 		button.pressed.connect(func(): commands.append(command))
 		row.add_child(button)
+		if command=="camera":
+			camera_button=button
 	var edit_row:=HBoxContainer.new()
 	panel.add_child(edit_row)
 	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"]]:
@@ -277,7 +285,7 @@ func _build_ui() -> void:
 	wait_seconds.value=1.0
 	wait_seconds.suffix=" s"
 	action_row.add_child(wait_seconds)
-	for item in [["Wait","wait"],["Fixed facing","fixed"],["Look at point","look"],["Release facing","release"],["Go gate","go"]]:
+	for item in [["Wait","wait"],["Fixed facing","fixed"],["Look at point","look"],["Slice the Pie","pie"],["Release facing","release"],["Go gate","go"]]:
 		var button:=Button.new()
 		button.text=item[0]
 		button.custom_minimum_size=Vector2(100,48)
@@ -309,7 +317,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		events.append({"type":"drag","point":event.position,"id":event.index})
 	elif not OS.has_feature("mobile"):
-		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		if event is InputEventMouseButton and camera_mode and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			events.append({"type":"zoom","point":event.position,"id":0,"factor":0.9 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/0.9})
+		elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 			events.append({"type":"down" if event.pressed else "up","point":event.position,"id":0})
 		elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			events.append({"type":"drag","point":event.position,"id":0})
@@ -385,6 +395,12 @@ func _append_action(action: Dictionary) -> bool:
 	return true
 
 func _handle_event(event: Dictionary) -> void:
+	if camera_mode:
+		if event["type"]=="zoom":
+			camera_gestures.zoom_at(event["point"],float(event["factor"]))
+		else:
+			camera_gestures.handle(event)
+		return
 	var p:=_world_point(event["point"])
 	var kind: String=event["type"]
 	var id:=int(event["id"])
@@ -406,8 +422,19 @@ func _handle_event(event: Dictionary) -> void:
 						if offset.length()<0.05 or not p.is_finite():
 							status.text="Choose a point away from the waypoint."
 							return
-						if action_pick=="fixed":
-							_append_action({"type":"fixed","angle":atan2(offset.x,offset.y)})
+						var angle:=atan2(offset.x,offset.y)
+						if action_pick=="pie_start":
+							pie_start=angle
+							action_pick="pie_end"
+							status.text="Slice the Pie | Tap the end direction."
+							return
+						if action_pick=="pie_end":
+							if absf(angle_difference(pie_start,angle))<0.05:
+								status.text="Choose a different end direction."
+								return
+							_append_action({"type":"pie","start":pie_start,"end":angle,"seconds":maxf(0.2,wait_seconds.value)})
+						elif action_pick=="fixed":
+							_append_action({"type":"fixed","angle":angle})
 						else:
 							_append_action({"type":"look","point":p})
 						break
@@ -459,6 +486,16 @@ func _handle_event(event: Dictionary) -> void:
 				status.text="Planning | route added."
 
 func _command(command: String) -> void:
+	if command=="camera":
+		_reset_pointer()
+		camera_gestures.reset_gesture()
+		camera_mode=not camera_mode
+		status.text="Camera | Drag to pan, pinch to zoom." if camera_mode else "Planning | Camera locked."
+		return
+	if command=="reset_view":
+		_reset_pointer()
+		camera_gestures.reset_view()
+		return
 	if command in ["0","1"]:
 		_reset_edit()
 		selected=int(command)
@@ -475,7 +512,10 @@ func _command(command: String) -> void:
 		insert_mode=false
 		action_pick=""
 		var kind:=command.trim_prefix("action_")
-		if kind in ["fixed","look"]:
+		if kind=="pie":
+			action_pick="pie_start"
+			status.text="Slice the Pie | Tap the start direction, then the end."
+		elif kind in ["fixed","look"]:
 			action_pick=kind
 			status.text="Tap a point to define the facing direction."
 		elif kind=="wait":
@@ -579,6 +619,16 @@ func _ring(center: Vector2,radius: float,color: Color,sides: int=16) -> void:
 		var b:=center+Vector2.from_angle(TAU*(j+1)/float(sides))*radius
 		_line(a,b,color)
 
+func _arc(center: Vector2,start: float,end: float,radius: float,color: Color) -> void:
+	var previous:=center+Vector2(sin(start),cos(start))*radius
+	_line(center,previous,color)
+	for j in range(1,21):
+		var angle:=lerp_angle(start,end,float(j)/20.0)
+		var next:=center+Vector2(sin(angle),cos(angle))*radius
+		_line(previous,next,color)
+		previous=next
+	_line(center,previous,color)
+
 func _draw_routes() -> void:
 	route_geometry.clear_surfaces()
 	route_geometry.surface_begin(Mesh.PRIMITIVE_LINES,route_material)
@@ -597,6 +647,10 @@ func _draw_routes() -> void:
 				_ring(p,0.13 if focused else 0.065,Color("#ffd76a") if focused or not node["actions"].is_empty() else color,12)
 				if not node["actions"].is_empty():
 					_ring(p,0.17,Color("#ffd76a"),12)
+				if focused:
+					for action in node["actions"]:
+						if action["type"]=="pie":
+							_arc(p,float(action["start"]),float(action["end"]),0.8,Color("#ffd76a"))
 			previous=p
 		_ring(f.position_m,0.38 if i==selected else 0.29,color,24)
 		var heading:=Vector2(sin(f.facing_rad),cos(f.facing_rad))
@@ -604,6 +658,7 @@ func _draw_routes() -> void:
 		if i==selected and f.look_target is Vector2:
 			_line(f.position_m,f.look_target,Color("#ffd76a"))
 	route_geometry.surface_end()
+	camera_button.text="Lock camera" if camera_mode else "Camera"
 	edit_button.disabled=running
 	edit_button.text="Done editing" if edit_mode else "Edit route"
 	insert_button.visible=edit_mode and not running
@@ -638,6 +693,30 @@ func _physics_process(delta: float) -> void:
 	if smoke and not smoke_started:
 		smoke_started=true
 		var start: Vector2=actors[1]["start"]
+		var initial_pos:=camera.position
+		var initial_size:=camera.size
+		_command("camera")
+		var view_center:=get_viewport().get_visible_rect().size*0.5
+		_handle_event({"type":"down","point":view_center,"id":11})
+		_handle_event({"type":"drag","point":view_center+Vector2(45,20),"id":11})
+		if camera.position.distance_to(initial_pos)<0.05:
+			_fail("Smoke camera pan failed.")
+			return
+		_handle_event({"type":"up","point":view_center,"id":11})
+		_handle_event({"type":"down","point":view_center-Vector2(50,0),"id":11})
+		_handle_event({"type":"down","point":view_center+Vector2(50,0),"id":12})
+		_handle_event({"type":"drag","point":view_center+Vector2(100,0),"id":12})
+		if camera.size>=initial_size or not actors[1]["plan"].snapshot().is_empty():
+			_fail("Smoke pinch failed or mutated route.")
+			return
+		_handle_event({"type":"cancel","point":view_center,"id":11})
+		_handle_event({"type":"up","point":view_center,"id":12})
+		_command("reset_view")
+		_command("camera")
+		if camera.position!=initial_pos or camera.size!=initial_size or camera_mode:
+			_fail("Smoke camera reset failed.")
+			return
+		print("V2_CAMERA_GESTURE_SMOKE PASS")
 		var start_screen:=camera.unproject_position(Vector3(start.x,0,start.y))
 		var blocked_screen:=camera.unproject_position(Vector3(5,0,5.5))
 		var goal_screen:=camera.unproject_position(Vector3(start.x+0.8,0,start.y))
@@ -701,9 +780,15 @@ func _physics_process(delta: float) -> void:
 		var facing_screen:=_screen_point(start+Vector2(0.8,0.6))
 		_handle_event({"type":"down","point":facing_screen,"id":7})
 		_handle_event({"type":"up","point":facing_screen,"id":7})
+		_command("action_pie")
+		wait_seconds.value=0.4
+		_handle_event({"type":"down","point":_screen_point(start+Vector2(1.4,0)),"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		_handle_event({"type":"down","point":facing_screen,"id":7})
+		_handle_event({"type":"up","point":facing_screen,"id":7})
 		_command("action_go")
 		var sequence:=_node_actions(plan,first_id)
-		if sequence.size()!=3 or sequence[0]["type"]!="wait" or sequence[1]["type"]!="fixed" or sequence[2]["type"]!="go":
+		if sequence.size()!=4 or sequence[0]["type"]!="wait" or sequence[1]["type"]!="fixed" or sequence[2]["type"]!="pie" or sequence[3]["type"]!="go":
 			_fail("Smoke contextual action sequence failed.")
 			return
 		_command("toggle")
@@ -786,6 +871,7 @@ func _physics_process(delta: float) -> void:
 			if not actors[1]["plan"].snapshot().is_empty() or actors[1]["plan"].anchor().distance_to(goal)>0.002:
 				_fail("Smoke clear did not preserve actor position.")
 				return
+			print("V2_PIE_SWEEP_SMOKE PASS")
 			print("V2_WAYPOINT_ACTION_SMOKE PASS")
 			print("V2_ANDROID_PREVIEW_SMOKE PASS")
 			get_tree().quit(0)
