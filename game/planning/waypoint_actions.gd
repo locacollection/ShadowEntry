@@ -35,6 +35,9 @@ static func valid(action: Variant) -> bool:
 		"door":
 			var id: Variant=action.get("door_id")
 			return id is String and not id.is_empty() and id.length()<=64 and action.get("target") in ["open","closed"]
+		"check_in":
+			var id: Variant=action.get("entity_id")
+			return id is String and not id.is_empty() and id.length()<=64
 		"release","go":
 			return true
 	return false
@@ -55,6 +58,7 @@ func label(action: Dictionary) -> String:
 		"pie": return "Slice the Pie %.1fs"%float(action["seconds"])
 		"stance": return "Crouch" if action.get("value")=="crouch" else "Stand"
 		"door": return ("Open " if action.get("target")=="open" else "Close ")+String(action.get("door_id",""))
+		"check_in": return "Check in "+String(action.get("entity_id",""))
 		"release": return "Release facing"
 		"go": return "Wait for go code"
 	return "Invalid action"
@@ -72,6 +76,9 @@ func progress() -> String:
 		detail+=" | "+door_detail
 	return "%d/%d %s"%[index+1,_actions.size(),detail]
 
+func pending_check_in() -> bool:
+	return node_id>=0 and index<_actions.size() and _actions[index].get("type")=="check_in"
+
 func pending_door() -> bool:
 	return node_id>=0 and index<_actions.size() and _actions[index].get("type")=="door"
 
@@ -88,7 +95,7 @@ func _reset() -> void:
 
 ## Return true while a waypoint is pending. Never consume movement time here.
 ## Go is a one-tick pulse, accepted only by an already waiting gate.
-func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Variant=null,doors: Variant=null,owner: int=-1) -> bool:
+func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Variant=null,doors: Variant=null,owner: int=-1,interaction: Callable=Callable()) -> bool:
 	if follower.status!="awaiting_action":
 		_reset()
 		return false
@@ -178,6 +185,14 @@ func tick(follower,delta: float,playing: bool,go_pulse: bool=false,stance: Varia
 					return true
 				# The physical leaf reaches its final pose before the action
 				# acknowledges the waypoint; movement starts on a later tick.
+			"check_in":
+				if not interaction.is_valid():
+					error="Civilian interaction unavailable"
+					return true
+				var outcome: String=interaction.call(String(action["entity_id"]))
+				if outcome!="done":
+					error="Check-in: "+outcome+" | Cancel route to retry"
+					return true
 			"go":
 				waiting_signal=true
 				if not can_signal:
