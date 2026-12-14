@@ -31,6 +31,10 @@ var route_material:=StandardMaterial3D.new()
 var clock:=0.0
 var smoke:=false
 var smoke_started:=false
+var smoke_paused:=false
+var smoke_resumed:=false
+var smoke_pause_ticks:=0
+var smoke_hold:=Vector2.ZERO
 
 func _ready() -> void:
 	_build_ui()
@@ -340,10 +344,45 @@ func _physics_process(delta: float) -> void:
 	if smoke and not smoke_started:
 		smoke_started=true
 		var start: Vector2=actors[1]["start"]
-		if actors[1]["plan"].append(start+Vector2(0.8,0))<0:
-			_fail("Smoke path rejected.")
+		var start_screen:=camera.unproject_position(Vector3(start.x,0,start.y))
+		var blocked_screen:=camera.unproject_position(Vector3(5,0,5.5))
+		var goal_screen:=camera.unproject_position(Vector3(start.x+0.8,0,start.y))
+		# Use the same screen projection and touch handling as the interactive scene.
+		_handle_event({"type":"down","point":start_screen,"id":7})
+		if selected!=1 or pointer!=7:
+			_fail("Smoke operator selection failed.")
+			return
+		_handle_event({"type":"drag","point":goal_screen,"id":8})
+		_handle_event({"type":"drag","point":blocked_screen,"id":7})
+		if not actors[1]["plan"].snapshot().is_empty():
+			_fail("Smoke accepted invalid touch or wall crossing.")
+			return
+		_handle_event({"type":"drag","point":goal_screen,"id":7})
+		_handle_event({"type":"up","point":goal_screen,"id":7})
+		if actors[1]["plan"].snapshot().size()!=1 or pointer!=-1:
+			_fail("Smoke valid touch route failed.")
 			return
 		_command("toggle")
+		if not running:
+			_fail("Smoke execution did not start.")
+			return
+	if smoke and smoke_started and not smoke_paused:
+		var follower=actors[1]["follower"]
+		if follower.position_m.distance_to(actors[1]["start"])>0.2:
+			smoke_paused=true
+			_command("toggle")
+			smoke_hold=follower.position_m
+	if smoke and smoke_paused and not smoke_resumed:
+		if running or actors[1]["follower"].position_m.distance_to(smoke_hold)>0.0001:
+			_fail("Smoke pause failed.")
+			return
+		smoke_pause_ticks+=1
+		if smoke_pause_ticks>=12:
+			_command("toggle")
+			smoke_resumed=true
+			if not running:
+				_fail("Smoke resume failed.")
+				return
 	var active:=false
 	clock+=delta
 	for entry in actors:
@@ -364,10 +403,18 @@ func _physics_process(delta: float) -> void:
 		running=false
 		status.text="Route finished or blocked | clear to plan again."
 	_draw_routes()
-	if smoke and smoke_started and not running:
+	if smoke and smoke_resumed and not running:
 		var goal: Vector2=actors[1]["start"]+Vector2(0.8,0)
 		if actors[1]["follower"].position_m.distance_to(goal)>0.002:
 			_fail("Smoke route failed.")
 		else:
+			var other=actors[0]["follower"]
+			if other.position_m.distance_to(actors[0]["start"])>0.002:
+				_fail("Smoke moved unselected operator.")
+				return
+			_command("clear")
+			if not actors[1]["plan"].snapshot().is_empty() or actors[1]["plan"].anchor().distance_to(goal)>0.002:
+				_fail("Smoke clear did not preserve actor position.")
+				return
 			print("V2_ANDROID_PREVIEW_SMOKE PASS")
 			get_tree().quit(0)
