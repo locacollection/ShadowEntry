@@ -80,6 +80,7 @@ grep -F 'V2_LIVE_PROFILE_SMOKE PASS' "$dist/live-profile.log"
 grep -F 'V2_STANCE_PAUSE_SMOKE PASS' "$dist/live-profile.log"
 grep -F 'V2_CROUCH_DIRECTION_GUARD_SMOKE PASS' "$dist/live-profile.log"
 grep -F 'V2_STANCE_SMOKE PASS' "$dist/live-profile.log"
+grep -F 'V2_WAYPOINT_STANCE_SMOKE PASS' "$dist/live-profile.log"
 grep -F 'V2_TACTICAL_POSE_HOLD_SMOKE PASS actors=2' "$dist/live-profile.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/live-profile.log"
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/live-profile.log"; then exit 1; fi
