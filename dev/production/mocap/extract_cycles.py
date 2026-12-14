@@ -1,6 +1,10 @@
 """Extract measured, root-normalized source cycles; do not fabricate loop closure."""
 import hashlib,json,math,struct,sys
 from pathlib import Path
+# Blender's --python entry point does not add the script directory to sys.path.
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+sys.path.insert(0,str(HERE.parent/"animations"))
 from mathutils import Matrix,Quaternion,Vector
 from analyze import find,FPS,UP
 from source_hierarchy import SourceHierarchy,AXIS
