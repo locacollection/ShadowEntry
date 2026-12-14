@@ -4,6 +4,7 @@ const Assembly=preload("res://editor/review/character_assembly.gd")
 const Candidates=preload("res://editor/review/bedroom_candidates.gd")
 const Materials=preload("res://editor/review/candidate_materials.gd")
 const Motion=preload("res://editor/review/equipped_room_motion.gd")
+const PoseTransition=preload("res://game/presentation/pose_transition.gd")
 const Map=preload("res://game/maps/map_document.gd")
 const Env=preload("res://game/environment/environment_document.gd")
 const Rig=preload("res://game/environment/environment_rig.gd")
@@ -85,8 +86,9 @@ func _ready() -> void:
 		entry["plan"]=Plan.new(p,clearance.segment_clear)
 		entry["follower"]=Follower.new(p,clearance.segment_clear)
 		entry["action_runner"]=Actions.new()
+		entry["pose_transition"]=PoseTransition.new()
 		entry["follower"].facing_rad=float(entry["facing"])
-		_pose(entry,"idle",0.0)
+		_pose(entry,"idle",0.0,0.0)
 	ready_to_play=true
 	status.text="Planning | Drag a route from the selected operator."
 	print("V2_ANDROID_PREVIEW_READY actors=2")
@@ -226,10 +228,11 @@ func _build_room(directory: String) -> String:
 	route_mesh.mesh=route_geometry
 	return ""
 
-func _pose(entry: Dictionary,id: String,seconds: float) -> void:
+func _pose(entry: Dictionary,id: String,dt: float,phase_dt: float) -> void:
 	var state: Dictionary=clips[id]
 	var i:=actors.find(entry)
-	Motion._sample(state["player"],state["clip"],state["source"],entry["skeleton"],state["indices"][i],seconds)
+	if not entry["pose_transition"].advance(id,state["source"],entry["skeleton"],state["indices"][i],state["player"],state["clip"],dt,phase_dt):
+		_fail("Invalid animation transition input.")
 
 func _build_ui() -> void:
 	var layer:=CanvasLayer.new()
@@ -835,15 +838,25 @@ func _physics_process(delta: float) -> void:
 		var f=entry["follower"]
 		var actor: Node3D=entry["actor"]
 		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse)
+		var before: Vector2=f.position_m
 		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
 		if travelled>0:
-			entry["phase"]+=delta
 			var direction: Array=clips["walk_forward"]["score"]["direction_xz"]
 			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad-atan2(float(direction[0]),float(direction[1])),delta*8.0)
-			_pose(entry,"walk_forward",float(entry["phase"]))
+			var required:=PoseTransition.direction_id(f.position_m-before,f.facing_rad)
+			# This preview has only a qualified forward candidate. Do not promote
+			# an unsupported direction by silently calling it a matched gait.
+			if required!="walk_forward":
+				if entry.get("unmatched_direction","")!=required:
+					print("V2_MOTION_UNMATCHED_DIRECTION ",required)
+				entry["unmatched_direction"]=required
+			else:
+				entry["unmatched_direction"]=""
+			var speed:=float(clips["walk_forward"]["score"]["estimated_speed_mps"])
+			_pose(entry,"walk_forward",delta,travelled/speed)
 		elif running or f.status in ["idle","completed","blocked"]:
-			_pose(entry,"idle",clock)
+			_pose(entry,"idle",delta,delta)
 			if running and (f.fixed_facing or f.look_target!=null):
 				var direction: Array=clips["walk_forward"]["score"]["direction_xz"]
 				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad-atan2(float(direction[0]),float(direction[1])),delta*8.0)
@@ -871,6 +884,10 @@ func _physics_process(delta: float) -> void:
 			if not actors[1]["plan"].snapshot().is_empty() or actors[1]["plan"].anchor().distance_to(goal)>0.002:
 				_fail("Smoke clear did not preserve actor position.")
 				return
+			if actors[1]["pose_transition"].transition_count<2 or actors[1]["pose_transition"].clip_id!="idle" or actors[0]["pose_transition"].transition_count!=0:
+				_fail("Smoke per-actor pose transitions failed.")
+				return
+			print("V2_POSE_TRANSITION_SMOKE PASS")
 			print("V2_PIE_SWEEP_SMOKE PASS")
 			print("V2_WAYPOINT_ACTION_SMOKE PASS")
 			print("V2_ANDROID_PREVIEW_SMOKE PASS")
