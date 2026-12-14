@@ -19,7 +19,7 @@ func configure(catalog: Catalog) -> bool:
 	return true
 
 func record(mission: Mission,abandoned: bool=false) -> bool:
-	if _catalog==null or mission==null or _recorded or attempt_id<=0:
+	if _catalog==null or mission==null or _recorded or attempt_id<=0 or mission.mission_id()!=selected_id:
 		return false
 	var status:=mission.status
 	if abandoned:
@@ -35,7 +35,7 @@ func record(mission: Mission,abandoned: bool=false) -> bool:
 	return true
 
 func begin(id: String,mission: Mission) -> bool:
-	if _catalog==null or not _catalog.contains(id) or mission==null or mission.total()<=0:
+	if _catalog==null or not _catalog.contains(id) or mission==null or mission.total()<=0 or mission.mission_id()!=selected_id:
 		return false
 	# Record at most once; a never-started planning attempt is not a result.
 	if not _recorded:
