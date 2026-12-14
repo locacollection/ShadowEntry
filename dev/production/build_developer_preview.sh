@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Only a disposable debug build; no production signing or release publication.
+set -euo pipefail
+root="$PWD"
+work="$root/.work"
+stage="$work/android-preview-project"
+dist="$work/android-preview-dist"
+godot="$work/godot/Godot_v4.8-stable_linux.x86_64"
+mkdir -p "$stage/app" "$stage/scenes" "$stage/editor/review" "$dist"
+cp project.godot "$stage/"
+cp -r game "$stage/"
+cp app/developer_preview.gd "$stage/app/"
+cp scenes/developer_preview.tscn "$stage/scenes/"
+for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json bedroom_placements.json; do
+  cp "editor/review/$file" "$stage/editor/review/"
+done
+python dev/production/pack_developer_preview.py "$work" "$stage/preview_payload.zip"
+python - "$stage/project.godot" <<'PY'
+import sys
+from pathlib import Path
+p=Path(sys.argv[1])
+s=p.read_text()
+assert 'run/main_scene="res://scenes/main.tscn"' in s
+s=s.replace('run/main_scene="res://scenes/main.tscn"', 'run/main_scene="res://scenes/developer_preview.tscn"')
+s=s.replace('config/name="Shadow Entry V2"', 'config/name="Shadow Entry V2 Preview"')
+p.write_text(s)
+PY
+
+# Run the exact staged preview on desktop using the same input assets.
+"$godot" --headless --path "$stage" --editor --import 2>&1 | tee "$dist/import.log"
+timeout 30s "$godot" --headless --path "$stage" --check-only --script res://app/developer_preview.gd 2>&1 | tee "$dist/check.log"
+timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --preview-smoke 2>&1 | tee "$dist/smoke.log"
+grep -F 'V2_ANDROID_PREVIEW_READY actors=2' "$dist/smoke.log"
+grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/smoke.log"
+if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
+
+# Godot 4.8 official templates and SDK. Prebuilt APK export, not a custom Gradle build.
+export XDG_DATA_HOME="$work/preview-xdg-data"
+export XDG_CONFIG_HOME="$work/preview-xdg-config"
+mkdir -p "$XDG_DATA_HOME/godot/export_templates/4.8.stable" "$XDG_CONFIG_HOME/godot"
+release=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+filename=Godot_v4.8-stable_export_templates.tpz
+curl -fL --retry 3 --connect-timeout 20 --max-time 300 -o "$work/preview-template.tpz" "$release/$filename"
+curl -fL --retry 3 --connect-timeout 20 --max-time 90 -o "$work/preview-template-checksums.txt" "$release/SHA512-SUMS.txt"
+python dev/production/tools/verify_release_checksum.py "$work/preview-template.tpz" "$work/preview-template-checksums.txt" "$filename" sha512
+unzip -p "$work/preview-template.tpz" templates/android_debug.apk > "$XDG_DATA_HOME/godot/export_templates/4.8.stable/android_debug.apk"
+unzip -p "$work/preview-template.tpz" templates/version.txt > "$XDG_DATA_HOME/godot/export_templates/4.8.stable/version.txt"
+test -s "$XDG_DATA_HOME/godot/export_templates/4.8.stable/android_debug.apk"
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+test -n "$sdk"
+sdkmanager --sdk_root="$sdk" --install "platform-tools" "platforms;android-36" "build-tools;36.1.0"
+cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.8.tres" <<EOF
+[gd_resource type="EditorSettings" format=3]
+[resource]
+export/android/android_sdk_path = "$sdk"
+export/android/java_sdk_path = "$JAVA_HOME"
+EOF
+# Debug signing is intentionally ephemeral. Never use this key for production.
+keytool -genkeypair -keystore "$work/preview-debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Shadow Entry Developer Preview"
+export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$work/preview-debug.keystore"
+export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+cat > "$stage/export_presets.cfg" <<EOF
+[preset.0]
+name="Android Preview"
+platform="Android"
+runnable=true
+dedicated_server=false
+custom_features=""
+export_filter="all_resources"
+include_filter="*.json,preview_payload.zip"
+exclude_filter=""
+export_path=""
+[preset.0.options]
+gradle_build/use_gradle_build=false
+architectures/armeabi-v7a=true
+architectures/arm64-v8a=true
+architectures/x86=false
+architectures/x86_64=false
+version/code=${GITHUB_RUN_NUMBER:-1}
+version/name="0.3.0-dev"
+package/unique_name="com.shadowentry.v2.preview"
+package/name="Shadow Entry V2 Preview"
+package/signed=true
+EOF
+apk="$dist/ShadowEntry-V2-Preview.apk"
+timeout 300s "$godot" --headless --path "$stage" --export-debug "Android Preview" "$apk" 2>&1 | tee "$dist/export.log"
+test -s "$apk"
+"$sdk/build-tools/36.1.0/apksigner" verify --print-certs "$apk"
+"$sdk/build-tools/36.1.0/aapt" dump badging "$apk" > "$dist/apk-info.txt"
+grep -F "package: name='com.shadowentry.v2.preview'" "$dist/apk-info.txt"
+if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/export.log"; then exit 1; fi
+(cd "$dist" && sha256sum ShadowEntry-V2-Preview.apk > SHA256SUMS.txt)
+echo "V2_ANDROID_PREVIEW_APK PASS size=$(stat -c%s "$apk")"
