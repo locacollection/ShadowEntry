@@ -119,12 +119,15 @@ for label,clip in CLIPS.items():
     local_segments={name:dst.data.bones[name].matrix_local.inverted().to_3x3() @ (dst.data.bones[child].head_local-dst.data.bones[name].head_local) for name,child in segment_children.items()}
     hip=dst.pose.bones["pelvis"]; source_hip=links["pelvis"]
     source_rest_hip=src.rest_world[source_hip].translation
-    count=round(meta["duration_s"]*30)
-    samples=[]; moved=set(); first={}; previous={}
+    # Review jog at a slower cadence without changing its authored key poses.
+    # PR #213 measured 5.10 m/s and 0.309 m/frame at original cadence.
+    time_stretch=1.8 if label=="run_forward" else 1.0
+    count=round(duration*30*time_stretch)
+    samples=[]; ground_offsets=[]; moved=set(); first={}; previous={}
     source_feet={name:[] for name in ('foot_l','foot_r','ball_l','ball_r')}
     target_feet={name:[] for name in source_feet}
     for frame in range(count+1):
-        t=min(hi,lo+frame/30.0)
+        t=min(hi,lo+frame/30.0) if time_stretch==1.0 else lo+duration*frame/count
         source_pose=src.world(t)
         for p in bones:
             p.location=(0,0,0);p.scale=(1,1,1);p.rotation_quaternion=(1,0,0,0)
@@ -154,10 +157,28 @@ for label,clip in CLIPS.items():
         # Preserve vertical pelvis displacement in target bone-local coordinates.
         dz=delta.z*ratio
         if abs(dz)>1.0: raise ValueError("Pelvis displacement outlier")
-        hip.location=(dst.matrix_world @ hip.bone.matrix_local).to_3x3().inverted() @ Vector((0,0,dz))
+        world_to_hip=(dst.matrix_world @ hip.bone.matrix_local).to_3x3().inverted()
+        hip.location=world_to_hip @ Vector((0,0,dz))
+        bpy.context.view_layer.update()
+        correction=0.0
+        if moving:
+            # Match the source's absolute lowest toe height, including its flight
+            # phase, rather than locking the foot to ground every frame.
+            toes=("ball_l","ball_r")
+            source_low=min(source_pose[links[name]].translation.z*ratio for name in toes)
+            target_low=min((dst.matrix_world @ dst.pose.bones[name].head).z for name in toes)
+            correction=source_low-target_low
+            if not math.isfinite(correction) or abs(correction)>0.65:
+                raise ValueError("Ground correction outside bounded review range")
+            dz+=correction
+            hip.location=world_to_hip @ Vector((0,0,dz))
+            bpy.context.view_layer.update()
+            actual_low=min((dst.matrix_world @ dst.pose.bones[name].head).z for name in toes)
+            if abs(actual_low-source_low)>0.005:
+                raise ValueError("Ground correction did not converge")
+        ground_offsets.append(correction)
         hip.keyframe_insert("location",frame=frame+1,group=hip.name)
         samples.append(dz)
-        bpy.context.view_layer.update()
         for name in source_feet:
             sp=source_pose[links[name]].translation
             tp=dst.matrix_world @ dst.pose.bones[name].head
@@ -175,6 +196,6 @@ for label,clip in CLIPS.items():
     bpy.ops.export_scene.gltf(filepath=str(file),export_format="GLB",use_selection=True,export_animations=True,export_animation_mode="ACTIVE_ACTIONS",export_frame_range=True)
     removed_scale_channels=strip_redundant_scale(file)
     (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
-    results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"retarget_method":"segment_direction_v2" if moving else "rest_rotation_v1","approval":False})
+    results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"source_duration_s":duration,"time_stretch":time_stretch,"ground_offset_range_m":[min(ground_offsets),max(ground_offsets)],"retarget_method":"grounded_segment_v3" if moving else "rest_rotation_v1","approval":False})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results},indent=2)+"\n")
