@@ -10,12 +10,14 @@ static func resolve(map: Dictionary,document: Variant) -> Dictionary:
 	var entities: Dictionary={}
 	var bounds:=Map.rect(map["bounds_m"])
 	for row in document["entities"]:
-		if not row is Dictionary or not Map._id(row.get("id")) or entities.has(row["id"]) or row.get("role")!="civilian" or not Map._number(row.get("radius_m"),0.25,0.4) or not row.get("loop_m") is Array or row["loop_m"].size()<2 or row["loop_m"].size()>Civilian.MAX_POINTS:
+		if not row is Dictionary or not Map._id(row.get("id")) or entities.has(row["id"]) or row.get("role")!="civilian" or not Map._number(row.get("radius_m"),0.25,0.4) or not row.get("loop_m") is Array or row["loop_m"].is_empty() or row["loop_m"].size()>Civilian.MAX_POINTS:
 			return {"ok":false,"entities":{}}
 		if not Map._number(row.get("dwell_s",Civilian.WAIT_SECONDS),0.1,10.0):
 			return {"ok":false,"entities":{}}
 		var behavior: Variant=row.get("behavior","loop")
-		if behavior not in ["loop","once"]:
+		if behavior not in ["loop","once","stationary"]:
+			return {"ok":false,"entities":{}}
+		if (behavior=="stationary" and row["loop_m"].size()!=1) or (behavior!="stationary" and row["loop_m"].size()<2):
 			return {"ok":false,"entities":{}}
 		var points:=PackedVector2Array()
 		for point in row["loop_m"]:

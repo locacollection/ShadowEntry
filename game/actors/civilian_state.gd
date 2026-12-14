@@ -20,7 +20,12 @@ var _wait:=0.0
 var _clear: Callable
 
 func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell_s: float=WAIT_SECONDS,behavior: String="loop") -> bool:
-	if not _points.is_empty() or points.size()<2 or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid() or not is_finite(dwell_s) or dwell_s<0.1 or dwell_s>10.0 or behavior not in ["loop","once"]:
+	if not _points.is_empty() or points.is_empty() or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid() or not is_finite(dwell_s) or dwell_s<0.1 or dwell_s>10.0 or behavior not in ["loop","once","stationary"]:
+		return false
+	if behavior=="stationary":
+		if points.size()!=1 or not points[0].is_finite() or not bool(clearance.call(points[0],points[0])):
+			return false
+	elif points.size()<2:
 		return false
 	for i in range(points.size() if behavior=="loop" else points.size()-1):
 		var a:=points[i]
@@ -33,6 +38,10 @@ func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell
 	_behavior=behavior
 	_clear=clearance
 	position_m=points[0]
+	if behavior=="stationary":
+		_index=0
+		status="stationary"
+		return true
 	_index=1
 	var direction:=points[1]-points[0]
 	yaw=atan2(direction.x,direction.y)
@@ -48,6 +57,8 @@ func tick(delta: float,playing: bool) -> float:
 		return 0.0
 	if arrived:
 		status="arrived"
+		return 0.0
+	if _behavior=="stationary":
 		return 0.0
 	if _wait>0:
 		_wait=maxf(0.0,_wait-delta)

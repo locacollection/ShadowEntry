@@ -146,6 +146,38 @@ func _run() -> void:
 	invalid=spec.duplicate(true)
 	invalid["entities"][0]["behavior"]="unsupported"
 	check(not Document.resolve(data,invalid)["ok"],"Reject invalid behavior mode")
+	var stationary_spec:=spec.duplicate(true)
+	stationary_spec["entities"][0]["behavior"]="stationary"
+	stationary_spec["entities"][0]["loop_m"]=[spec["entities"][0]["loop_m"][0]]
+	check(Document.resolve(data,stationary_spec)["ok"],"Single authored stationary point")
+	invalid=stationary_spec.duplicate(true)
+	invalid["entities"][0]["loop_m"]=spec["entities"][0]["loop_m"].duplicate(true)
+	check(not Document.resolve(data,invalid)["ok"],"Reject stationary route with extra points")
+	invalid=stationary_spec.duplicate(true)
+	invalid["entities"][0]["behavior"]="loop"
+	check(not Document.resolve(data,invalid)["ok"],"Moving mode still requires two points")
+	var stationary:=Registry.new()
+	root.add_child(stationary)
+	if not stationary.configure(space,data,stationary_spec,0.8,1.8,_occupants):
+		check(false,"Initialize stationary population")
+		quit(1)
+		return
+	var stationary_initial:=stationary.snapshot()
+	var still:=stationary.state("civilian_a")
+	stationary.active=true
+	for i in range(120):
+		stationary.tick(0.05,true)
+	check(still.snapshot()==stationary_initial["civilian_a"] and still.status=="stationary" and still.distance_m==0.0 and not still.arrived,"Stationary state remains exact")
+	check(stationary.state("civilian_b").distance_m>0.5 and stationary.occupants().size()==2,"Stationary occupant does not stop independent moving civilian")
+	var stationary_observer: Dictionary={"point":still.position_m+Vector2(0,-1),"yaw":0.0,"height":1.55}
+	check(stationary.check_in("civilian_a",stationary_observer,field)=="done" and still.checked_in,"Stationary civilian accepts valid check-in")
+	stationary.active=false
+	external=[{"point":still.position_m,"radius":0.3}]
+	var stationary_held:=stationary.snapshot()
+	check(not stationary.reset() and stationary.snapshot()==stationary_held,"Stationary reset rejects occupied spawn atomically")
+	external.clear()
+	check(stationary.reset() and stationary.snapshot()==stationary_initial,"Stationary reset restores authored state")
+	print("V2_STATIONARY_NPC failures=",failures)
 	print("V2_NPC_BEHAVIOR failures=",failures)
 	print("V2_CIVILIAN_CHECK_IN failures=",failures)
 	print("V2_MISSION_ENTITIES failures=",failures)
