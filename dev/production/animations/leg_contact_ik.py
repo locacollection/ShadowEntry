@@ -32,12 +32,12 @@ def solve_leg(obj,side,offset):
     knee=a+axis*along+bend.normalized()*h
     old=[world_rotation(obj,p) for p in bones]
     q=(b-a).normalized().rotation_difference((knee-a).normalized())@old[0]
-    if q.rotation_difference(old[0]).angle>math.radians(25): return False
+    if 2*math.acos(min(1.,abs(q.normalized().dot(old[0]))))>math.radians(25): return False
     set_world_rotation(obj,bones[0],q)
     b=world_head(obj,names[1]);c=world_head(obj,names[2])
     current=world_rotation(obj,bones[1])
     q=(c-b).normalized().rotation_difference((goal-b).normalized())@current
-    if min(q.rotation_difference(old[1]).angle,2*math.pi-q.rotation_difference(old[1]).angle)>math.radians(30): return False
+    if 2*math.acos(min(1.,abs(q.normalized().dot(old[1]))))>math.radians(30): return False
     set_world_rotation(obj,bones[1],q)
     set_world_rotation(obj,bones[2],old[2])
     return (world_head(obj,names[2])-goal).length<.002
@@ -52,6 +52,7 @@ def try_bake(obj,scene,traces,candidates,axis,source_speed):
     # Evaluate complete candidates before touching any authored keyframes.
     for _,offsets,predicted in candidates[:16]:
         report["trials"]+=1
+        scene.frame_set(0)
         keys=[]; measured={f:[] for f in traces}; valid=True
         for frame in range(count):
             scene.frame_set(frame+1)
@@ -68,11 +69,12 @@ def try_bake(obj,scene,traces,candidates,axis,source_speed):
             if not valid: break
             keys.append([obj.pose.bones[n].rotation_quaternion.copy() for n in names])
         # Explicitly invalidate the transient pose, including rejected trials.
+        scene.frame_set(0)
         scene.frame_set(1)
         bpy.context.view_layer.update()
         if not valid: continue
         actual=independent_metrics(independent_edges(measured),{f:[(0.,0.)]*count for f in edges},axis)
-        if actual is None or actual["residual_mps"]>=before["residual_mps"]-1e-5 or actual["direction_dot"]<math.cos(math.radians(30)) or abs(actual["speed_mps"]-source_speed)>max(.20,.45*source_speed):
+        if actual is None or actual["residual_mps"]>=before["residual_mps"]-1e-5 or actual["direction_dot"]<math.cos(math.radians(30)) or not .12<=actual["speed_mps"]<=2. or abs(actual["speed_mps"]-source_speed)>max(.20,.45*source_speed):
             continue
         previous=None
         for frame,values in enumerate(keys):
