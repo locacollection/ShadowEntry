@@ -32,6 +32,8 @@ timeout 30s "$godot" --headless --path "$stage" --check-only --script res://app/
 timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --preview-smoke 2>&1 | tee "$dist/smoke.log"
 grep -F 'V2_ANDROID_PREVIEW_READY actors=2' "$dist/smoke.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/smoke.log"
+grep -F 'V2_ROUTE_EDITOR_SMOKE PASS' "$dist/smoke.log"
+grep -F 'V2_PAUSED_ROUTE_EDIT_SMOKE PASS' "$dist/smoke.log"
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
 
 # Automated review is the default; only explicit --apk requests export.
