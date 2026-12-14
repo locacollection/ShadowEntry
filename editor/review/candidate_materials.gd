@@ -25,6 +25,7 @@ static func load_candidate(directory: String, asset_id: String, repeat_m: float)
 		image.generate_mipmaps()
 		textures[name]=ImageTexture.create_from_image(image)
 	var mat := StandardMaterial3D.new()
+	mat.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.albedo_texture=textures["albedo.jpg"]
 	mat.normal_enabled=true
 	mat.normal_texture=textures["normal_gl.jpg"]
