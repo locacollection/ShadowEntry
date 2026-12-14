@@ -3,6 +3,10 @@ on:
   pull_request:
     branches: [restart/v2]
     paths:
+      - 'app/developer_preview.gd'
+      - 'scenes/developer_preview.tscn'
+      - 'dev/production/pack_developer_preview.py'
+      - 'dev/production/build_developer_preview.sh'
       - 'dev/production/characters/**'
       - 'dev/production/animations/**'
       - 'dev/production/equipment/**'
@@ -14,11 +18,19 @@ on:
       - 'editor/review/bedroom_placements.json'
       - 'editor/review/lighting_*.json'
       - 'dev/production/bedroom/**'
+      - 'game/planning/**'
+      - 'game/actors/**'
       - 'game/maps/**'
       - 'game/environment/**'
       - 'dev/production/tests/test_garment_mapping.py'
       - '.github/workflows/v2-character-foundation.yml'
   workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "Export a separate debug APK for a device-review milestone"
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -361,3 +373,35 @@ jobs:
           test "$(grep '^V2_EQUIPPED_MOTION_FRAME ' .work/equipped-motion.log | sed 's/.*sha256=//' | sort -u | wc -l)" -eq 3
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/equipped-motion-check.log .work/equipped-motion.log; then exit 1; fi
           grep -E '^V2_EQUIPPED_' .work/equipped-motion.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Java only for requested Android export
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate interactive developer preview
+        shell: bash
+        env:
+          BUILD_APK: ${{ inputs.build_apk || false }}
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_APK" == "true" ]]; then
+            bash dev/production/build_developer_preview.sh --apk
+            cat .work/android-preview-dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          else
+            bash dev/production/build_developer_preview.sh
+          fi
+          echo "Native interactive review only; candidate assets, no production or phone approval." >> "$GITHUB_STEP_SUMMARY"
+      - name: Deliver explicitly requested developer preview APK
+        if: github.event_name == 'workflow_dispatch' && inputs.build_apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowEntry-V2-Preview
+          path: |
+            .work/android-preview-dist/ShadowEntry-V2-Preview.apk
+            .work/android-preview-dist/SHA256SUMS.txt
+            .work/android-preview-dist/apk-info.txt
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
