@@ -405,6 +405,8 @@ jobs:
             exit 0
           fi
           "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/crouch-cycles" "$PWD/.work/appearance-navy" "$PWD/.work/crouch-retarget" --mocap-crouch-review 2>&1 | tee .work/crouch-retarget.log
+          test "$(grep -c '^V2_CROUCH_POSTURE_ADAPTATION ' .work/crouch-retarget.log)" -eq "$count"
+          grep -F 'V2_CROUCH_POSTURE_ADAPTATION ' .work/crouch-retarget.log >> "$GITHUB_STEP_SUMMARY"
           for file in .work/crouch-retarget/crouch_*_mocap.glb; do
             NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs "$file" "${file%.glb}-validation.json"
           done

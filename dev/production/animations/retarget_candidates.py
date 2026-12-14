@@ -9,6 +9,7 @@ from scale_sanitizer import strip_redundant_scale
 from contact_correction import correct as correct_contact
 from contact_correction import independent_candidates
 from leg_contact_ik import try_bake as bake_independent_legs
+from crouch_posture import adapt as adapt_crouch, height_summary
 
 args=sys.argv[sys.argv.index("--")+1:]
 alternative=len(args)==4 and args[3]=="--mocap-backward-review"
@@ -162,11 +163,13 @@ for label,clip in CLIPS.items():
     count=round(duration*30*time_stretch)
     samples=[]; ground_offsets=[]; moved=set(); first={}; previous={}
     hip_keys=[]
+    source_pelvis_heights=[]
     source_feet={name:[] for name in ('foot_l','foot_r','ball_l','ball_r')}
     target_feet={name:[] for name in source_feet}
     for frame in range(count+1):
         t=min(hi,lo+frame/30.0) if time_stretch==1.0 else lo+duration*frame/count
         source_pose=src.world(t)
+        if crouch_review: source_pelvis_heights.append(float(source_pose[source_hip].translation.z*ratio))
         for p in bones:
             p.location=(0,0,0);p.scale=(1,1,1);p.rotation_quaternion=(1,0,0,0)
         # Retarget armature-space rotational deltas through both rest bases.
@@ -228,6 +231,13 @@ for label,clip in CLIPS.items():
             tp=dst.matrix_world @ dst.pose.bones[name].head
             source_feet[name].append([float(sp.x*ratio),float(sp.z*ratio),float(-sp.y*ratio)])
             target_feet[name].append([float(tp.x),float(tp.z),float(-tp.y)])
+    posture_report=None
+    if crouch_review:
+        target_feet,hip_keys,posture_report=adapt_crouch(dst,scene,target_feet,hip_keys,world_to_hip)
+        posture_report["scaled_source_pelvis"]=height_summary(source_pelvis_heights)
+        posture_report["source_knee_flexion_deg"]=row["median_knee_flexion_deg"]
+        posture_report["source_pelvis_to_ankle_leg_ratio"]=row["median_pelvis_to_ankle_leg_ratio"]
+        print("V2_CROUCH_POSTURE_ADAPTATION",label,json.dumps(posture_report,allow_nan=False),flush=True)
     contact_report=None
     if mocap:
         offsets,contact_report=correct_contact(target_feet,expected_direction,row["major_speed_mps"]*ratio)
@@ -267,5 +277,8 @@ for label,clip in CLIPS.items():
     results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"source_duration_s":duration,"time_stretch":time_stretch,"ground_offset_range_m":[min(ground_offsets),max(ground_offsets)],"retarget_method":"grounded_segment_v3" if moving else "rest_rotation_v1","approval":False})
     if mocap:
         results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v3_ik" if leg_report["applied"] else ("grounded_segment_mocap_v2" if contact_report["applied"] else "grounded_segment_mocap_v1"),"contact_correction":contact_report,"leg_contact_ik":leg_report})
+    if crouch_review:
+        results[-1]["posture_adaptation"]=posture_report
+        results[-1]["source_motion_modified"]=posture_report["source_motion_modified"]
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE_crouch_review" if crouch_review else ("100STYLE_backward_review" if alternative else ("100STYLE" if mocap else "CC0_baseline"))},indent=2)+"\n")

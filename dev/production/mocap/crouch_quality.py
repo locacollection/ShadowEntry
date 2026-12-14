@@ -58,6 +58,18 @@ def main(folder,baseline,source):
         error=max(abs(min(baked["source_feet"][f][i][1] for f in quality.FEET)-min(native["feet"][f][i][1] for f in quality.FEET)) for i in range(len(native["feet"]["ball_l"])))
         if error>.06:result["reasons"].append("source_native_ground_height_divergence")
         height=heights(native)
+        posture=row["posture_adaptation"]
+        if posture["applied"]:
+            assert posture["source_motion_modified"] is True
+            assert 0<=posture["pelvis_drop_m"]<=.20 and 0<=posture["floor_lift_m"]<=.05
+            assert posture["max_foot_error_m"]<=.003
+            assert posture["median_knee_flexion_deg"]>=35
+            if abs(height["median_m"]-posture["adapted_pelvis"]["median_m"])>.005:
+                result["reasons"].append("native_adapted_pelvis_divergence")
+            if abs(height["maximum_m"]-posture["adapted_pelvis"]["maximum_m"])>.005:
+                result["reasons"].append("native_adapted_peak_height_divergence")
+        elif posture["source_motion_modified"]:
+            raise ValueError("Inconsistent crouch adaptation provenance")
         if height["median_m"]>stand["median_m"]-.10 or height["maximum_m"]>stand["median_m"]-.05:
             result["reasons"].append("native_crouch_posture_not_maintained")
         runtime_speed=max(0.0,(speed or 0.0)*(dot or 0.0))
@@ -74,6 +86,7 @@ def main(folder,baseline,source):
             phase_alignment=phase,source_window_frames=row["source_window_frames"],
             source_license=row["source_license"],source_credit=row["source_credit"],
             native_pelvis_height=height,standing_reference=stand,crouch_reference=crouch_height,
+            posture_adaptation=posture,source_motion_modified=posture["source_motion_modified"],
             requested_axis_contact=slip)
         results.append(result)
         print("V2_CROUCH_NATIVE_QUALITY",json.dumps(result,allow_nan=False),flush=True)
