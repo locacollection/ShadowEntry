@@ -12,6 +12,7 @@ on:
       - 'dev/production/mocap/**'
       - 'editor/review/native_motion_render.gd'
       - 'editor/review/backward_contact_review.gd'
+      - 'editor/review/crouch_blend_review.gd'
       - 'dev/production/equipment/**'
       - 'editor/review/character_assembly.gd'
       - 'editor/review/assembled_character_render.gd'
@@ -449,6 +450,39 @@ jobs:
               for candidate in row["candidates"]:
                   print(f'  - {candidate["id"]}: {candidate["status"]}; axis slip {candidate["axis_slip_mps"]}; reasons {candidate["reasons"]}')
           print("Candidate review only; production approval: none.")
+          PY
+
+      - name: Review selected moderate crouch blends on both equipped rigs
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          python dev/production/mocap/crouch_blend_inputs.py .work/crouch-retarget | tee .work/crouch-blend-inputs.log
+          grep -F 'V2_CROUCH_BLEND_INPUTS PASS clips=4 approved=0' .work/crouch-blend-inputs.log
+          export SE_CROUCH_BLEND_DIR="$PWD/.work/crouch-retarget"
+          export SE_CROUCH_BLEND_WORK="$PWD/.work"
+          timeout 180s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://editor/review/crouch_blend_review.gd 2>&1 | tee .work/crouch-blend.log
+          grep -F 'V2_CROUCH_BLEND_REVIEW PASS reviewed=8 actors=2' .work/crouch-blend.log
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/crouch-blend.log; then exit 1; fi
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          folder=Path(".work/crouch-retarget")
+          inputs=json.loads((folder/"crouch_blend_inputs.json").read_text())
+          report=json.loads((folder/"crouch_blend_report.json").read_text())
+          assert inputs["approval"] is report["approval"] is False
+          assert report["family"]=="moderate_crouch" and report["schema"]==1
+          assert report["source_clips"]=={r["id"]:{"source_id":r["id"],"sha256":r["sha256"]} for r in inputs["clips"]}
+          labels={"forward","forward_positive_x","positive_x","back_positive_x","back","back_negative_x","negative_x","forward_negative_x"}
+          assert len(report["directions"])==8 and {r["direction"] for r in report["directions"]}==labels
+          passing={r["direction"] for r in report["directions"] if r["status"]=="calibration_candidate"}
+          assert len(report["profiles"])==report["passing"]==len(passing)
+          assert {r["direction"] for r in report["profiles"]}==passing
+          print("## Moderate crouch blend review")
+          for row in report["directions"]:
+              assert row["approval"] is False and {r["actor"] for r in row["replay"]}=={0,1}
+              print(f'- {row["direction"]}: {row["status"]}; {row["baseline"]["median_world_slip_mps"]:.4f} to {row["corrected"]["median_world_slip_mps"]:.4f} m/s; replays: {[r["status"] for r in row["replay"]]}')
+          print("Candidate review only, no runtime promotion.")
           PY
 
       - name: Compare independent backward source cycles and diagonal contact
