@@ -5,6 +5,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"animations"))
 import locomotion_quality as quality
 
 IDS={"walk_forward_mocap","walk_back","walk_left","walk_right"}
+# Actual native measurements from PR #225, job 151374636591.
+BASELINE={"walk_forward_mocap":.1568929159213944,"walk_back":.21708481175371214,"walk_left":.17005434842647543,"walk_right":.1807835444818518}
 
 def main(folder):
     report=json.loads((folder/"retarget_report.json").read_text())
@@ -32,6 +34,9 @@ def main(folder):
         if error>.06:
             r["reasons"].append("source_native_ground_height_divergence")
         r.update({"status":"blocked" if r["reasons"] else "calibration_candidate","expected_direction_xz":expected,"direction_dot":dot,"scaled_source_speed_mps":source_speed,"source_native_low_toe_error_m":error,"source_license":row["source_license"],"source_credit":row["source_credit"],"retarget_method":row["retarget_method"]})
+        residual=r["median_residual_mps"]
+        r["comparison_to_pr225"]={"previous_residual_mps":BASELINE[id],"change_mps":None if residual is None else residual-BASELINE[id]}
+        r["contact_correction"]=row.get("contact_correction")
         results.append(r)
         print("V2_DIRECTIONAL_NATIVE_QUALITY",json.dumps(r,allow_nan=False,separators=(",",":")))
     (folder/"directional_quality_report.json").write_text(json.dumps({"schema":1,"approval":False,"clips":results},indent=2,allow_nan=False)+"\n")
