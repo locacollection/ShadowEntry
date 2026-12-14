@@ -90,6 +90,7 @@ func _review_clip(dir: String, row: Dictionary, reference: Skeleton3D, camera: C
 		peak_step[name]=0.0
 	var pelvis := skeleton.find_bone("pelvis")
 	var root_index := skeleton.find_bone("Root")
+	var pelvis_heights: Array[float]=[]
 	var max_root_drift := 0.0
 	var initial_root := Vector3.ZERO
 	var frames := int(row["frames"])
@@ -97,6 +98,7 @@ func _review_clip(dir: String, row: Dictionary, reference: Skeleton3D, camera: C
 		player.seek(minf(float(frame)/30.0,clip.length),true)
 		skeleton.force_update_all_bone_transforms()
 		var current := _pose_snapshot(skeleton)
+		pelvis_heights.append(skeleton.to_global(current[pelvis].origin).y)
 		if frame==0:
 			first=current
 			initial_root=current[root_index].origin
@@ -144,7 +146,7 @@ func _review_clip(dir: String, row: Dictionary, reference: Skeleton3D, camera: C
 	if trace_file==null:
 		check(false,"Cannot save native foot trace: "+id)
 	else:
-		trace_file.store_string(JSON.stringify({"id":id,"fps":30,"feet":trace}))
+		trace_file.store_string(JSON.stringify({"id":id,"fps":30,"feet":trace,"pelvis_heights_m":pelvis_heights}))
 		trace_file.close()
 	# Capture three separate poses from the actual imported animation.
 	for phase in [0.0,0.33,0.66]:
@@ -181,6 +183,19 @@ func _run() -> void:
 			return
 		for i in range(report["clips"].size()):
 			expected.append("walk_back_alt_"+str(i+1))
+	if OS.get_environment("SE_MOTION_FAMILY")=="100STYLE_crouch_review":
+		expected=[]
+		if report.get("source_family")!="100STYLE_crouch_review" or not report.get("clips") is Array or report["clips"].is_empty() or report["clips"].size()>4:
+			push_error("Invalid crouch review family")
+			quit(1)
+			return
+		for row in report["clips"]:
+			var id: String=row.get("id","")
+			if id not in ["crouch_forward_mocap","crouch_back_mocap","crouch_left_mocap","crouch_right_mocap"] or id in expected:
+				push_error("Invalid crouched motion ID")
+				quit(1)
+				return
+			expected.append(id)
 	if expected==MOCAP_CLIPS and report.get("source_family")!="100STYLE":
 		push_error("Wrong directional motion family")
 		quit(1)

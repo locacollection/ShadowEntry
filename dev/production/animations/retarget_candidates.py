@@ -12,7 +12,8 @@ from leg_contact_ik import try_bake as bake_independent_legs
 
 args=sys.argv[sys.argv.index("--")+1:]
 alternative=len(args)==4 and args[3]=="--mocap-backward-review"
-mocap=len(args)==4 and args[3] in ("--mocap","--mocap-backward-review")
+crouch_review=len(args)==4 and args[3]=="--mocap-crouch-review"
+mocap=len(args)==4 and args[3] in ("--mocap","--mocap-backward-review","--mocap-crouch-review")
 if len(args)!=3 and not mocap: raise ValueError("Expected motion, target, output and optional --mocap")
 motion,target,out=map(Path,args[:3])
 out.mkdir(parents=True,exist_ok=False)
@@ -20,7 +21,12 @@ report=json.loads((motion/("cycle_report.json" if mocap else "motion_source_repo
 assert report["approval"] is False
 if mocap:
     assert report["license"]=="CC-BY-4.0" and report["source_revision"]=="2afae61ddd67cdf2d6476beb49128b2044752801"
-    if alternative:
+    if crouch_review:
+        allowed={"forward":("crouch_forward_mocap","Crouched_FW"),"backward":("crouch_back_mocap","Crouched_BW"),"left":("crouch_left_mocap","Crouched_SW"),"right":("crouch_right_mocap","Crouched_SW")}
+        assert report["selection"]=="crouched_directional_review" and 1<=len(report["clips"])<=4
+        assert len({row["id"] for row in report["clips"]})==len(report["clips"])
+        assert all(allowed.get(row["direction"])==(row["id"],row["source_recording"]) and row["posture_candidate"] is True for row in report["clips"])
+    elif alternative:
         assert report["selection"]=="source_world_contact_alternatives" and 1<=len(report["clips"])<=4
         assert [row["id"] for row in report["clips"]]==[f"walk_back_alt_{i}" for i in range(1,len(report["clips"])+1)]
         assert all(row["direction"]=="backward" and row["source_recording"]=="Neutral_BW" for row in report["clips"])
@@ -262,4 +268,4 @@ for label,clip in CLIPS.items():
     if mocap:
         results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v3_ik" if leg_report["applied"] else ("grounded_segment_mocap_v2" if contact_report["applied"] else "grounded_segment_mocap_v1"),"contact_correction":contact_report,"leg_contact_ik":leg_report})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
-(out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE_backward_review" if alternative else ("100STYLE" if mocap else "CC0_baseline")},indent=2)+"\n")
+(out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE_crouch_review" if crouch_review else ("100STYLE_backward_review" if alternative else ("100STYLE" if mocap else "CC0_baseline"))},indent=2)+"\n")
