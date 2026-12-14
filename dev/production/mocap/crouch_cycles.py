@@ -90,6 +90,8 @@ def main(folder,out):
                     ranked.append((evidence["source_world_slip_mps"]+.35*evidence["source_cross_speed_mps"],seed))
             ranked.sort(key=lambda x:x[0])
             accepted=[];used=[];rejected_posture=0
+            original_sections=8
+            search_sections=8 if direction=="forward" else 20
             for _,seed in ranked:
                 if any(abs(seed["start_frame"]-i)<100 for i in used):continue
                 used.append(seed["start_frame"])
@@ -99,19 +101,38 @@ def main(folder,out):
                     if evidence:
                         pose=posture(src,result["start_frame"],result["end_frame"])
                         if pose["posture_candidate"]:
-                            accepted.append({**result,**evidence,**pose})
+                            accepted.append({**result,**evidence,**pose,"section_rank":len(used)})
                         else:rejected_posture+=1
-                if len(used)>=8:break
+                if len(used)>=search_sections:break
             row={"id":IDS[direction],"direction":direction,"source_recording":key,"source_sha256":recording["sha256"],"approval":False,"ranked_windows":len(ranked),"sections_reviewed":len(used),"posture_rejections":rejected_posture}
-            if accepted:
-                best=min(accepted,key=lambda x:x["source_world_slip_mps"]+.35*x["source_cross_speed_mps"]+.15*x["score"])
-                row.update(best)
+            def rank(x):
+                return x["source_world_slip_mps"]+.35*x["source_cross_speed_mps"]+.15*x["score"]
+            original=[x for x in accepted if x["section_rank"]<=original_sections]
+            # Preserve the original first-eight-section winner for an exact
+            # comparison. Extra candidates must come from distinct sections.
+            baseline=min(original,key=rank) if original else None
+            alternatives=[]
+            if direction!="forward":
+                for candidate in sorted(accepted,key=rank):
+                    if baseline and abs(candidate["start_frame"]-baseline["start_frame"])<75:continue
+                    if any(abs(candidate["start_frame"]-x["start_frame"])<75 for x in alternatives):continue
+                    alternatives.append(candidate)
+                    if len(alternatives)==3:break
+            if baseline:
+                row.update(baseline)
+                row["variant"]="baseline"
                 row.update(export_cycle(src,row,out/(row["id"]+".glb")))
                 candidates.append(row)
             else:row["status"]="blocked_no_qualified_cycle"
             review.append(row)
             print("V2_CROUCH_CYCLE",json.dumps(row,allow_nan=False),flush=True)
+            for i,cycle in enumerate(alternatives,1):
+                alt={**row,**cycle,"id":IDS[direction]+f"_alt_{i}","variant":"alternative","approval":False}
+                alt.update(export_cycle(src,alt,out/(alt["id"]+".glb")))
+                candidates.append(alt)
+                print("V2_CROUCH_CYCLE_ALTERNATIVE",json.dumps(alt,allow_nan=False),flush=True)
     assert {r["direction"] for r in review}==set(IDS)
+    assert len(candidates)<=13 and len({r["id"] for r in candidates})==len(candidates)
     (out/"cycle_report.json").write_text(json.dumps({"schema":1,"approval":False,"license":LICENSE,"credit":CREDIT,"source_revision":REV,"selection":"crouched_directional_review","clips":candidates,"review":review},indent=2,allow_nan=False)+"\n")
     print("V2_CROUCH_CYCLES PASS reviewed=4 candidates="+str(len(candidates))+" approved=0")
 

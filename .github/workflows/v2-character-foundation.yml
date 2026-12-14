@@ -394,6 +394,7 @@ jobs:
           set -euo pipefail
           blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
           godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          python dev/production/mocap/test_crouch_selection.py
           python dev/production/mocap/intake.py .work/crouch-source --crouch | tee .work/crouch-intake.log
           grep -F 'V2_MOCAP_INTAKE PASS recordings=3 approved=0' .work/crouch-intake.log
           "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/crouch_cycles.py -- "$PWD/.work/crouch-source" "$PWD/.work/crouch-cycles" 2>&1 | tee .work/crouch-cycles.log
@@ -407,7 +408,7 @@ jobs:
           "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/crouch-cycles" "$PWD/.work/appearance-navy" "$PWD/.work/crouch-retarget" --mocap-crouch-review 2>&1 | tee .work/crouch-retarget.log
           test "$(grep -c '^V2_CROUCH_POSTURE_ADAPTATION ' .work/crouch-retarget.log)" -eq "$count"
           grep -F 'V2_CROUCH_POSTURE_ADAPTATION ' .work/crouch-retarget.log >> "$GITHUB_STEP_SUMMARY"
-          for file in .work/crouch-retarget/crouch_*_mocap.glb; do
+          for file in .work/crouch-retarget/crouch_*_mocap*.glb; do
             NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs "$file" "${file%.glb}-validation.json"
           done
           export SE_RETARGET_REVIEW="$PWD/.work/crouch-retarget"
@@ -418,6 +419,8 @@ jobs:
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/crouch-native.log; then exit 1; fi
           python dev/production/mocap/crouch_quality.py .work/crouch-retarget .work/retarget-review .work/crouch-cycles | tee .work/crouch-quality.log
           grep -F "V2_CROUCH_NATIVE_QUALITY PASS reviewed=$count" .work/crouch-quality.log
+          grep -F 'V2_CROUCH_SELECTION PASS directions=4' .work/crouch-quality.log
+          grep -E '^V2_CROUCH_SELECTION ' .work/crouch-quality.log >> "$GITHUB_STEP_SUMMARY"
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           from pathlib import Path
@@ -432,6 +435,14 @@ jobs:
               print(f'- {row["direction"]}: {result["status"] if result else row["status"]}')
               if result:
                   print(f'  - Native pelvis height: {result["native_pelvis_height"]["median_m"]:.3f} m; axis slip: {result["requested_axis_contact"]["median_slip_mps"]}; reasons: {result["reasons"]}')
+          selection=json.loads(Path(".work/crouch-retarget/crouch_selection_report.json").read_text())
+          assert selection["approval"] is False and len(selection["directions"])==4
+          print("## Crouch directional shortlist")
+          for row in selection["directions"]:
+              chosen=row["selected"]
+              print(f'- {row["direction"]}: {row["alternatives_reviewed"]} alternatives; selected {chosen["id"] if chosen else "none"}')
+              for candidate in row["candidates"]:
+                  print(f'  - {candidate["id"]}: {candidate["status"]}; axis slip {candidate["axis_slip_mps"]}; reasons {candidate["reasons"]}')
           print("Candidate review only; production approval: none.")
           PY
 

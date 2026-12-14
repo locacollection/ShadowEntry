@@ -91,6 +91,14 @@ def main(folder,baseline,source):
         results.append(result)
         print("V2_CROUCH_NATIVE_QUALITY",json.dumps(result,allow_nan=False),flush=True)
     (folder/"crouch_quality_report.json").write_text(json.dumps({"schema":1,"approval":False,"clips":results,"standing_reference":stand,"crouch_reference":crouch_height},indent=2,allow_nan=False)+"\n")
+    # Selection is deliberately independent of extraction ranking: only
+    # actual native passes can enter this candidate shortlist.
+    from crouch_selection import select
+    selection=select(source_report,report,results)
+    (folder/"crouch_selection_report.json").write_text(json.dumps(selection,indent=2,allow_nan=False)+"\n")
+    for direction in selection["directions"]:
+        print("V2_CROUCH_SELECTION",json.dumps(direction,allow_nan=False),flush=True)
+    print("V2_CROUCH_SELECTION PASS directions=4 candidates="+str(sum(r["selected"] is not None for r in selection["directions"]))+" approved=0")
     print("V2_CROUCH_NATIVE_QUALITY PASS reviewed="+str(len(results))+" candidates="+str(sum(r["status"]=="calibration_candidate" for r in results))+" approved=0")
 
 if __name__=="__main__":main(*map(Path,sys.argv[1:]))
