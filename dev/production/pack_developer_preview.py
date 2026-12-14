@@ -19,6 +19,12 @@ def verified(rel, digest):
     add(rel)
     if hashlib.sha256((work / rel).read_bytes()).hexdigest() != digest:
         raise RuntimeError(f"Digest mismatch: {rel}")
+def verify_arm_alignment(report):
+    for row in report["clips"]:
+        evidence=row["arm_alignment"]
+        assert evidence["approval"] is False and evidence["method"]=="source_segment_direction_v1"
+        assert evidence["samples"]==4*row["frames"] and .995<=evidence["minimum_dot"]<=1.000001
+
 def model(folder, name, digest, validation=None):
     verified(f"{folder}/{name}.glb", digest)
     checks = read(f"{folder}/{validation or name+'-validation.json'}")
@@ -51,12 +57,13 @@ for palette in ("navy", "charcoal"):
     model(folder, "clothed_candidate", report["sha256"], "validation.json")
 folder = "assembly-kit"
 kit = read(f"{folder}/kit_report.json")
-assert kit["approval"] is False
+assert kit["approval"] is False and kit["visual_revision"]=="G3_layered_matte_kit"
 for palette in ("navy", "charcoal"):
     for component in ("helmet", "vest"):
         model(folder, component + "_" + palette, kit["variants"][palette][component])
 folder = "retarget-review"
 motion = read(f"{folder}/retarget_report.json")
+verify_arm_alignment(motion)
 quality = read(f"{folder}/locomotion_quality_report.json")
 assert motion["approval"] is quality["approval"] is False
 for name in ("idle", "walk_forward", "crouch_idle", "crouch_walk"):
@@ -66,6 +73,7 @@ for name in ("idle", "walk_forward", "crouch_idle", "crouch_walk"):
     model(folder, name, row["sha256"])
 folder = "directional-retarget"
 motion = read(f"{folder}/retarget_report.json")
+verify_arm_alignment(motion)
 quality = read(f"{folder}/directional_quality_report.json")
 assert motion["approval"] is quality["approval"] is False and motion["source_family"] == "100STYLE"
 for name in ("walk_forward_mocap", "walk_left", "walk_right"):
@@ -77,6 +85,7 @@ for name in ("walk_forward_mocap", "walk_left", "walk_right"):
 # Pinned genuine source alternative, independently selected by PR #234.
 folder = "backward-retarget"
 motion = read(f"{folder}/retarget_report.json")
+verify_arm_alignment(motion)
 quality = read(f"{folder}/backward_quality_report.json")
 comparison = read(f"{folder}/backward_contact_report.json")
 assert motion["approval"] is quality["approval"] is comparison["approval"] is False

@@ -56,7 +56,7 @@ for role,record in contract["roles"].items():
     mat.use_nodes=True
     mat.node_tree.nodes.get("Principled BSDF").inputs["Roughness"].default_value=record["roughness"]
     mat.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value=record["metallic"]
-    if role in ("fabric","webbing"):
+    if role in ("fabric","webbing","shell"):
         nodes=mat.node_tree.nodes;links=mat.node_tree.links
         bs=nodes.get("Principled BSDF")
         for filename in ("roughness.jpg","normal_gl.jpg"):
@@ -160,6 +160,14 @@ for i in range(segments):
         rf.append((i*8+j,((i+1)%segments)*8+j,((i+1)%segments)*8+(j+1)%8,i*8+(j+1)%8))
 rim=shape("CrownEdge",rv,rf,"webbing")
 helmet_parts=[helmet,rim]
+# Original fictional visual details. Fit to the already measured crown, with
+# coherent subdued fabric and matte hardware instead of a bare glossy dome.
+for side in (-1,1):
+    helmet_parts.append(box("SideTrim_"+str(side),(side*(rx+.001),cy+.006,base_z+.030),(.018,.100,.039),"webbing",.007))
+    helmet_parts.append(box("EarCover_"+str(side),(side*(rx-.012),cy+.017,base_z-.024),(.036,.065,.068),"fabric",.012))
+    helmet_parts.append(box("SideBadge_"+str(side),(side*(rx+.012),cy+.020,base_z+.028),(.005,.027,.021),"hardware",.002))
+helmet_parts.append(box("FrontIdentity",(0,cy-ry+.004,base_z+.047),(.069,.018,.037),"webbing",.005))
+helmet_parts.append(box("RearFabricPanel",(0,cy+ry-.010,base_z+.044),(.074,.019,.050),"fabric",.006))
 
 # Use weighted torso vertices, excluding arm/hand geometry, to fit a rigid visual carrier.
 torso_bones={"pelvis","spine_01","spine_02","spine_03","clavicle_l","clavicle_r"}
@@ -200,6 +208,17 @@ for i in (-1,0,1):
     vest.append(box("UtilityPocket",(x,front-.033,z),(half*.49,.055,.115),"fabric",.012))
     vest.append(box("PocketFlap",(x,front-.063,z+.043),(half*.50,.011,.037),"webbing",.004))
 vest.append(box("IdentificationPanel",(0,front-.014,upper-.065),(.115,.008,.038),"webbing",.004))
+# A layered soft outer carrier and rear fabric storage break up the flat slab
+# silhouette. Parts remain rigid presentation meshes on the original socket.
+vest.append(box("RearPaddedPanel",(0,back+.024,bottom+.12),(half*1.56,.066,.205),"fabric",.018))
+vest.append(box("RearUpperIdentity",(0,back+.063,upper-.082),(.132,.009,.039),"webbing",.004))
+for index in range(3):
+    vest.append(box("RearStitchedBand_"+str(index),(0,back+.060,bottom+.061+index*.038),(half*1.34,.009,.019),"webbing",.003))
+for side in (-1,1):
+    vest.append(box("ShoulderPad_"+str(side),(side*half*.64,(front+back)*.5,upper+.030),(.073,(back-front)*.73,.027),"fabric",.010))
+    vest.append(box("LowerSidePocket_"+str(side),(side*half*.87,back+.015,bottom+.061),(.069,.062,.103),"fabric",.010))
+    vest.append(box("SidePocketFlap_"+str(side),(side*half*.87,back+.048,bottom+.091),(.070,.008,.029),"webbing",.003))
+    vest.append(box("ShoulderFastener_"+str(side),(side*half*.63,front-.013,upper-.025),(.040,.018,.029),"hardware",.004))
 parts={"helmet":helmet_parts,"vest":vest}
 
 def geometry_metrics(objects):
@@ -232,7 +251,7 @@ def export_component(component,variant):
         for o,m in original.items():o.matrix_world=m
         bpy.context.view_layer.update()
 
-report={"schema":1,"status":"candidate","approval":False,"rig":contract["rig"],"source_commit":anatomy["source_commit"],"source_height_m":height,"texture_provenance":provenance,"components":{},"variants":{},"geometry_approved":False,"clothed_fit_approved":False}
+report={"visual_revision":"G3_layered_matte_kit","schema":1,"status":"candidate","approval":False,"rig":contract["rig"],"source_commit":anatomy["source_commit"],"source_height_m":height,"texture_provenance":provenance,"components":{},"variants":{},"geometry_approved":False,"clothed_fit_approved":False}
 for component,objects in parts.items():
     dims,count=geometry_metrics(objects)
     if not all(math.isfinite(v) and .01<v<1 for v in dims) or count>contract["components"][component]["max_triangles"]:
