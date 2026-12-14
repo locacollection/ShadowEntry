@@ -10,13 +10,15 @@ var status := "idle"
 var pending_waypoint_id := -1
 var pending_actions: Array = []
 var _clear: Callable
+var _sequence_clear: Callable
 var _route: Array[Dictionary] = []
 var _cursor := 0
 var _speed := 0.0
 
-func _init(start: Vector2, clearance: Callable) -> void:
+func _init(start: Vector2, clearance: Callable, sequence_clear: Callable=Callable()) -> void:
 	position_m=start
 	_clear=clearance
+	_sequence_clear=sequence_clear
 
 func load_route(plan, speed_mps: float) -> bool:
 	if not paused or not is_finite(speed_mps) or speed_mps<=0.0 or speed_mps>10.0 or not _clear.is_valid() or pending_waypoint_id>=0:
@@ -26,12 +28,16 @@ func load_route(plan, speed_mps: float) -> bool:
 	var candidate: Array[Dictionary] = plan.snapshot()
 	if candidate.is_empty():
 		return false
-	var previous := position_m
-	for node in candidate:
-		var point: Vector2 = node["point"]
-		if not bool(_clear.call(previous,point)):
+	if _sequence_clear.is_valid():
+		if not bool(_sequence_clear.call(position_m,candidate)):
 			return false
-		previous=point
+	else:
+		var previous := position_m
+		for node in candidate:
+			var point: Vector2 = node["point"]
+			if not bool(_clear.call(previous,point)):
+				return false
+			previous=point
 	_route=candidate
 	_cursor=0
 	_speed=speed_mps
