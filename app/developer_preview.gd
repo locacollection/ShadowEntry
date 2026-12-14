@@ -284,6 +284,8 @@ func _equipment_frame() -> void:
 		label="gameplay-standing"
 	elif smoke_stance_stage==2 and running and smoke_moderate_frames>30:
 		label="gameplay-crouched"
+	elif arrival_smoke and arrival_pause_done and running and mission.status=="active":
+		label="mission-arrival"
 	if not label.is_empty() and not equipment_frames.has(label):
 		var image:=get_viewport().get_texture().get_image()
 		if not _save_equipment_frame(label,image):
@@ -558,8 +560,8 @@ func _build_room(directory: String) -> String:
 		if item==null:
 			return "World construction failed."
 		add_child(item)
-	_add_floor_textile(textile,Vector2(3.5,2.85),Vector2(3.1,3.25),Color("#777166"))
-	_add_floor_textile(textile,Vector2(8.5,4.0),Vector2(1.75,3.4),Color("#716658"))
+	_add_floor_textile(textile,Vector2(3.5,2.85),Vector2(3.1,3.25),Color("#b2a38b"))
+	_add_floor_textile(textile,Vector2(8.5,4.0),Vector2(1.75,3.4),Color("#c2b09a"))
 	for i in range(2):
 		var spawn: Dictionary=map["spawns"][i]
 		var palette: String=Assembly.PALETTES[i]
