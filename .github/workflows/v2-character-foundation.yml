@@ -58,6 +58,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: .work/mocap-cache
+          key: se-100style-2afae61-all-six-v1
       - name: Acquire and audit pinned CC0 source data
         run: python dev/production/characters/source_audit.py .work/human-source
       - uses: actions/cache@v4
