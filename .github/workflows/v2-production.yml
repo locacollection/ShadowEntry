@@ -105,6 +105,8 @@ jobs:
           grep -F "V2_CONDITIONAL_DOOR_PLAN failures=0" .work/fixture/door-interaction-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/visibility_field_test.gd 2>&1 | tee .work/fixture/visibility-test.log
           grep -F "V2_VISIBILITY_FIELD failures=0" .work/fixture/visibility-test.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/civilian_visibility_test.gd 2>&1 | tee .work/fixture/civilian-test.log
+          grep -F "V2_CIVILIAN_VISIBILITY failures=0" .work/fixture/civilian-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/pose_transition_test.gd 2>&1 | tee .work/fixture/pose-transition-test.log
           grep -F "V2_POSE_TRANSITION failures=0" .work/fixture/pose-transition-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/blend_contact_review_test.gd 2>&1 | tee .work/fixture/blend-contact-test.log
