@@ -16,10 +16,11 @@ const Collision=preload("res://game/maps/map_collision.gd")
 const Clearance=preload("res://game/planning/route_clearance.gd")
 const Plan=preload("res://game/planning/route_plan.gd")
 const Follower=preload("res://game/actors/route_follower.gd")
+const Stance=preload("res://game/actors/stance_state.gd")
 const Actions=preload("res://game/planning/waypoint_actions.gd")
 const CameraGestures=preload("res://game/presentation/map_camera_gestures.gd")
 const PAYLOAD="res://preview_payload.zip"
-const CLIPS=["idle","walk_forward","walk_forward_mocap","walk_back","walk_left","walk_right"]
+const CLIPS=["idle","walk_forward","crouch_idle","crouch_walk","walk_forward_mocap","walk_back","walk_left","walk_right"]
 const CARDINAL=["walk_forward_mocap","walk_back","walk_left","walk_right"]
 var actors: Array[Dictionary]=[]
 var clips: Dictionary={}
@@ -79,6 +80,13 @@ var smoke_live_frames:=0
 var smoke_live_peak_step:=0.0
 var smoke_peak_context: Dictionary={}
 var smoke_previous_feet: Dictionary={}
+var stance_button: Button
+var smoke_stance_stage:=0
+var smoke_crouch_start:=Vector2.ZERO
+var smoke_crouch_goal:=Vector2.ZERO
+var smoke_crouch_frames:=0
+var smoke_stand_height:=0.0
+var smoke_crouch_height:=0.0
 
 func _ready() -> void:
 	_build_ui()
@@ -118,6 +126,7 @@ func _ready() -> void:
 		entry["plan"]=Plan.new(p,clearance.segment_clear)
 		entry["follower"]=Follower.new(p,clearance.segment_clear)
 		entry["action_runner"]=Actions.new()
+		entry["stance"]=Stance.new()
 		entry["pose_transition"]=PoseTransition.new()
 		entry["contact_runtime"]=ContactLibrary.Runtime.new()
 		entry["follower"].facing_rad=float(entry["facing"])
@@ -486,7 +495,7 @@ func _build_ui() -> void:
 			camera_button=button
 	var edit_row:=HBoxContainer.new()
 	panel.add_child(edit_row)
-	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"]]:
+	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"],["Crouch / Stand","stance"]]:
 		var button:=Button.new()
 		button.text=item[0]
 		button.custom_minimum_size=Vector2(130,56)
@@ -497,6 +506,7 @@ func _build_ui() -> void:
 			"edit": edit_button=button
 			"insert": insert_button=button
 			"delete": delete_button=button
+			"stance": stance_button=button
 	insert_button.hide()
 	delete_button.hide()
 	go_button=Button.new()
@@ -734,6 +744,11 @@ func _command(command: String) -> void:
 	var entry: Dictionary=actors[selected]
 	var f=entry["follower"]
 	var plan=entry["plan"]
+	if command=="stance":
+		var stance=entry["stance"]
+		stance.request("stand" if stance.requested=="crouch" else "crouch")
+		status.text="Stance queued: "+stance.requested+" | Play to apply." if not running else "Changing stance: "+stance.requested
+		return
 	if command=="go_signal":
 		if running:
 			go_pulse=true
@@ -835,7 +850,7 @@ func _command(command: String) -> void:
 			var follower=actor_entry["follower"]
 			if follower.status=="idle":
 				follower.load_route(actor_entry["plan"],_gait_speed("walk_forward_mocap"))
-			if follower.resume() or follower.status=="awaiting_action":
+			if follower.resume() or follower.status=="awaiting_action" or actor_entry["stance"].pending():
 				any=true
 		running=any
 		tactical_hold=not any
@@ -1075,9 +1090,19 @@ func _physics_process(delta: float) -> void:
 				_command("go_signal")
 				smoke_go_sent=true
 	var active:=false
+	var stance_blocked:=false
 	for entry in actors:
 		var f=entry["follower"]
 		var actor: Node3D=entry["actor"]
+		var stance=entry["stance"]
+		if stance.pending():
+			var was_pending: bool=stance.tick(delta,running)
+			if running and was_pending:
+				entry["contact_runtime"].reset()
+				_pose(entry,"crouch_idle" if stance.requested=="crouch" else "idle",delta,delta)
+				active=true
+			continue
+		var crouched: bool=stance.current=="crouch"
 		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse)
 		var before: Vector2=f.position_m
 		var tangent: Vector2=f.next_displacement()
@@ -1086,18 +1111,39 @@ func _physics_process(delta: float) -> void:
 			heading=atan2(tangent.x,tangent.y)
 		var mix:=_mix(tangent,heading)
 		var stride_scale:=1.0
-		if live_profiles and tangent.length_squared()>0.00000001:
+		if live_profiles and not crouched and tangent.length_squared()>0.00000001:
 			var planned: Dictionary=contact_library.sample(tangent.rotated(heading),0.0)
 			if planned.is_empty():
 				_fail("Invalid planned contact direction.")
 				return
 			stride_scale=float(planned["stride"])
-		if mix.is_empty() or not f.set_speed_mps(float(mix["speed"])*stride_scale):
+		var speed:=float(clips["crouch_walk"]["score"]["estimated_speed_mps"]) if crouched else float(mix["speed"])*stride_scale
+		if mix.is_empty() or not f.set_speed_mps(speed):
 			_fail("Invalid directional speed.")
 			return
-		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
+		var movement_delta:=delta
+		if crouched and running and not action_pending and not f.paused and tangent.length_squared()>0.00000001:
+			if not Stance.forward_compatible(tangent,heading):
+				f.pause()
+				stance_blocked=true
+				_pose(entry,"crouch_idle",delta,delta)
+				continue
+			actor.rotation.y=rotate_toward(actor.rotation.y,heading,delta*8.0)
+			if not Stance.forward_compatible(tangent,actor.rotation.y):
+				_pose(entry,"crouch_idle",delta,delta)
+				active=true
+				continue
+			# End this tick at the waypoint rather than walking a second
+			# segment using a forward-only animation with the old heading.
+			movement_delta=minf(delta,(tangent.length()+0.000001)/speed)
+		var travelled: float=f.tick(movement_delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
-		if travelled>0:
+		if travelled>0 and crouched:
+			entry["contact_runtime"].reset()
+			_pose(entry,"crouch_walk",delta,travelled/speed)
+			if live_smoke and smoke_stance_stage==1 and entry==actors[1]:
+				smoke_crouch_frames+=1
+		elif travelled>0:
 			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
 			# During turns use the actually displayed yaw, not the target
 			# heading. A route corner never teleports the skeletal pose.
@@ -1145,7 +1191,7 @@ func _physics_process(delta: float) -> void:
 					smoke_diagonal_seen[str(pair)]=true
 		elif not tactical_hold and (running or f.status in ["idle","completed","blocked"]):
 			entry["contact_runtime"].reset()
-			_pose(entry,"idle",delta,delta)
+			_pose(entry,"crouch_idle" if crouched else "idle",delta,delta)
 			if running and (f.fixed_facing or f.look_target!=null):
 				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
 		if not f.paused or f.status=="awaiting_action":
@@ -1157,8 +1203,14 @@ func _physics_process(delta: float) -> void:
 	go_pulse=false
 	if running and not active:
 		running=false
-		status.text="Route finished or blocked | clear to plan again."
+		status.text="Crouch direction unsupported | Stand, then resume." if stance_blocked else "Route finished or blocked | clear to plan again."
 	_draw_routes()
+	if stance_button!=null:
+		var selected_stance=actors[selected]["stance"]
+		stance_button.text="Stance: "+selected_stance.requested+(" (queued)" if selected_stance.pending() else "")
+	if live_smoke and smoke_stance_stage>0:
+		_stance_smoke_tick()
+		return
 	if smoke and smoke_directional and not running:
 		var f=actors[1]["follower"]
 		if smoke_seen.size()!=4 or smoke_diagonal_seen.size()!=4 or not f.fixed_facing or absf(f.facing_rad)>0.01 or f.position_m.distance_to(actors[1]["start"]+Vector2(0.8,0))>0.002:
@@ -1174,6 +1226,9 @@ func _physics_process(delta: float) -> void:
 			print("V2_LIVE_PROFILE_SMOKE PASS ",JSON.stringify({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_world_step_m":smoke_live_peak_step,"peak_context":smoke_peak_context,"direction_transitions":actors[1]["pose_transition"].direction_transition_count,"approval":false}))
 		elif not _review_blended_contact():
 			_fail("Native blended contact review failed to produce valid evidence.")
+			return
+		if live_smoke:
+			_start_stance_smoke()
 			return
 		print("V2_ANDROID_PREVIEW_SMOKE PASS")
 		get_tree().quit(0)
@@ -1210,3 +1265,64 @@ func _physics_process(delta: float) -> void:
 			_command("toggle")
 			if not running:
 				_fail("Directional fixture did not start.")
+
+
+func _pelvis_height(entry: Dictionary) -> float:
+	var skeleton: Skeleton3D=entry["skeleton"]
+	var actor: Node3D=entry["actor"]
+	var index:=skeleton.find_bone("pelvis")
+	if index<0:
+		return -1.0
+	return actor.to_local(skeleton.to_global(skeleton.get_bone_global_pose(index).origin)).y
+
+func _start_stance_smoke() -> void:
+	selected=1
+	_command("clear")
+	var entry: Dictionary=actors[1]
+	var f=entry["follower"]
+	smoke_crouch_start=f.position_m
+	smoke_crouch_goal=smoke_crouch_start+Vector2(0,0.65)
+	smoke_stand_height=_pelvis_height(entry)
+	f.set_fixed_facing(0.0)
+	_command("stance")
+	if entry["plan"].append(smoke_crouch_goal)<0:
+		_fail("Crouch fixture route blocked.")
+		return
+	smoke_stance_stage=1
+	_command("toggle")
+	if not running:
+		_fail("Crouch fixture did not start.")
+
+func _stance_smoke_tick() -> void:
+	var entry: Dictionary=actors[1]
+	var stance=entry["stance"]
+	var f=entry["follower"]
+	if actors[0]["stance"].current!="stand" or actors[0]["stance"].pending():
+		_fail("Stance request affected the other operator.")
+		return
+	if smoke_stance_stage==1:
+		if stance.pending() and f.position_m.distance_to(smoke_crouch_start)>0.0001:
+			_fail("Movement occurred during stance transition.")
+			return
+		if running:
+			return
+		smoke_crouch_height=_pelvis_height(entry)
+		if stance.current!="crouch" or smoke_crouch_frames<20 or f.position_m.distance_to(smoke_crouch_goal)>0.002 or smoke_stand_height-smoke_crouch_height<0.10:
+			_fail("Crouch fixture failed: "+str({"stance":stance.current,"frames":smoke_crouch_frames,"stand_height":smoke_stand_height,"crouch_height":smoke_crouch_height,"position":f.position_m}))
+			return
+		_command("clear")
+		_command("stance")
+		smoke_stance_stage=2
+		_command("toggle")
+		if not running:
+			_fail("Stand-only transition did not start.")
+		return
+	if running:
+		return
+	var height:=_pelvis_height(entry)
+	if stance.current!="stand" or stance.pending() or f.position_m.distance_to(smoke_crouch_goal)>0.002 or height-smoke_crouch_height<0.10:
+		_fail("Stand transition fixture failed.")
+		return
+	print("V2_STANCE_SMOKE PASS ",JSON.stringify({"crouch_walk_frames":smoke_crouch_frames,"standing_pelvis_m":height,"crouch_pelvis_m":smoke_crouch_height,"other_unchanged":true,"approval":false}))
+	print("V2_ANDROID_PREVIEW_SMOKE PASS")
+	get_tree().quit(0)
