@@ -63,6 +63,15 @@ static func native_bounds(node: Node3D) -> AABB:
 		box=box.expand(p)
 	return box
 
+static func _filter_materials(node: Node) -> void:
+	if node is MeshInstance3D and node.mesh!=null:
+		for i in range(node.mesh.get_surface_count()):
+			var material: Material=node.get_active_material(i)
+			if material is StandardMaterial3D:
+				material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	for child in node.get_children():
+		_filter_materials(child)
+
 static func _load_model(candidate: Dictionary) -> Node3D:
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
@@ -77,6 +86,7 @@ static func _load_model(candidate: Dictionary) -> Node3D:
 	if (b.size-expected).abs().length()>DIM_TOL or absf(b.position.y)>DIM_TOL or absf(b.get_center().x)>DIM_TOL or absf(b.get_center().z)>DIM_TOL:
 		model.free()
 		return null
+	_filter_materials(model)
 	return model
 
 static func _plan_polygon(rect: Rect2) -> PackedVector2Array:
