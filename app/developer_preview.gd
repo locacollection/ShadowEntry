@@ -87,6 +87,11 @@ var smoke_crouch_goal:=Vector2.ZERO
 var smoke_crouch_frames:=0
 var smoke_stand_height:=0.0
 var smoke_crouch_height:=0.0
+var smoke_stance_pause_ticks:=0
+var smoke_stance_pause_done:=false
+var smoke_stance_hold: Dictionary={}
+var smoke_stance_feet: Dictionary={}
+var smoke_stance_peak:=0.0
 
 func _ready() -> void:
 	_build_ui()
@@ -1300,7 +1305,34 @@ func _stance_smoke_tick() -> void:
 	if actors[0]["stance"].current!="stand" or actors[0]["stance"].pending():
 		_fail("Stance request affected the other operator.")
 		return
+	var actor: Node3D=entry["actor"]
+	var feet:=BlendReview.sample(entry["skeleton"],actor)
+	if feet.is_empty():
+		_fail("Invalid stance pose feet.")
+		return
+	for key in feet:
+		var point: Vector3=actor.to_global(feet[key])
+		if smoke_stance_feet.has(key):
+			smoke_stance_peak=maxf(smoke_stance_peak,point.distance_to(smoke_stance_feet[key]))
+		smoke_stance_feet[key]=point
 	if smoke_stance_stage==1:
+		if not smoke_stance_pause_done and stance.pending() and stance.elapsed>=0.1 and running:
+			_command("toggle")
+			smoke_stance_hold={"elapsed":stance.elapsed,"position":f.position_m,"pose":WorldContact.capture(entry["skeleton"])}
+			return
+		if not smoke_stance_hold.is_empty() and not smoke_stance_pause_done:
+			if running or stance.elapsed!=smoke_stance_hold["elapsed"] or f.position_m!=smoke_stance_hold["position"] or WorldContact.capture(entry["skeleton"])!=smoke_stance_hold["pose"]:
+				_fail("Paused stance transition changed.")
+				return
+			smoke_stance_pause_ticks+=1
+			if smoke_stance_pause_ticks>=8:
+				smoke_stance_pause_done=true
+				_command("toggle")
+				if not running:
+					_fail("Paused stance did not resume.")
+					return
+				print("V2_STANCE_PAUSE_SMOKE PASS")
+			return
 		if stance.pending() and f.position_m.distance_to(smoke_crouch_start)>0.0001:
 			_fail("Movement occurred during stance transition.")
 			return
@@ -1311,8 +1343,22 @@ func _stance_smoke_tick() -> void:
 			_fail("Crouch fixture failed: "+str({"stance":stance.current,"frames":smoke_crouch_frames,"stand_height":smoke_stand_height,"crouch_height":smoke_crouch_height,"position":f.position_m}))
 			return
 		_command("clear")
-		_command("stance")
+		if entry["plan"].append(smoke_crouch_goal+Vector2(0.3,0))<0:
+			_fail("Sideways negative-control fixture blocked by geometry.")
+			return
 		smoke_stance_stage=2
+		_command("toggle")
+		return
+	if smoke_stance_stage==2:
+		if running:
+			return
+		if f.position_m.distance_to(smoke_crouch_goal)>0.002 or stance.current!="crouch":
+			_fail("Unsupported crouched strafe moved operator.")
+			return
+		print("V2_CROUCH_DIRECTION_GUARD_SMOKE PASS")
+		_command("clear")
+		_command("stance")
+		smoke_stance_stage=3
 		_command("toggle")
 		if not running:
 			_fail("Stand-only transition did not start.")
@@ -1320,9 +1366,9 @@ func _stance_smoke_tick() -> void:
 	if running:
 		return
 	var height:=_pelvis_height(entry)
-	if stance.current!="stand" or stance.pending() or f.position_m.distance_to(smoke_crouch_goal)>0.002 or height-smoke_crouch_height<0.10:
+	if stance.current!="stand" or stance.pending() or f.position_m.distance_to(smoke_crouch_goal)>0.002 or height-smoke_crouch_height<0.10 or smoke_stance_peak>0.18 or not smoke_stance_pause_done:
 		_fail("Stand transition fixture failed.")
 		return
-	print("V2_STANCE_SMOKE PASS ",JSON.stringify({"crouch_walk_frames":smoke_crouch_frames,"standing_pelvis_m":height,"crouch_pelvis_m":smoke_crouch_height,"other_unchanged":true,"approval":false}))
+	print("V2_STANCE_SMOKE PASS ",JSON.stringify({"crouch_walk_frames":smoke_crouch_frames,"standing_pelvis_m":height,"crouch_pelvis_m":smoke_crouch_height,"other_unchanged":true,"peak_world_step_m":smoke_stance_peak,"approval":false}))
 	print("V2_ANDROID_PREVIEW_SMOKE PASS")
 	get_tree().quit(0)
