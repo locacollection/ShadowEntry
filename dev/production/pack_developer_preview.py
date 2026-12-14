@@ -54,7 +54,7 @@ folder = "retarget-review"
 motion = read(f"{folder}/retarget_report.json")
 quality = read(f"{folder}/locomotion_quality_report.json")
 assert motion["approval"] is quality["approval"] is False
-for name in ("idle", "walk_forward"):
+for name in ("idle", "walk_forward", "crouch_idle", "crouch_walk"):
     row, = (r for r in motion["clips"] if r["id"] == name)
     score, = (r for r in quality["clips"] if r["id"] == name)
     assert score["status"] == "calibration_candidate" and not score["reasons"]
