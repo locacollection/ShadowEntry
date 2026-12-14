@@ -75,7 +75,7 @@ func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dicti
 	if mix.is_empty():
 		return {}
 	var states:=_states(mix,index)
-	var profile:=library.sample(direction,0.0)
+	var profile: Dictionary=library.sample(direction,0.0)
 	if profile.is_empty():
 		return {}
 	var scale:=float(profile["stride"])
@@ -85,7 +85,7 @@ func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dicti
 		actor.position+=Vector3(direction.x,0,direction.y)*distance
 		if not pose.prepare_direction(s,direction) or not pose.advance_directional(states,s,DT,distance/scale):
 			return {}
-		var correction:=library.sample(direction,pose.phase)
+		var correction: Dictionary=library.sample(direction,pose.phase)
 		runtime.apply(s,actor,correction,DT,smoothstep(0.0,1.0,pose.elapsed/Pose.DURATION))
 		if not _observe(entry,metrics):
 			return {}
