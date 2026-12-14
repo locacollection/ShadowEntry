@@ -7,6 +7,7 @@ const Clearance=preload("res://game/planning/route_clearance.gd")
 const Plan=preload("res://game/planning/route_plan.gd")
 const Follower=preload("res://game/actors/route_follower.gd")
 const Actions=preload("res://game/planning/waypoint_actions.gd")
+const DoorRoute=preload("res://game/planning/door_route_validator.gd")
 var failures:=0
 var positions: Array[Dictionary]=[]
 
@@ -135,6 +136,51 @@ func _run() -> void:
 	await physics_frame
 	check(doors.state("door_a")=="closed" and not clearance.segment_clear(approach,far_side),"Closed again blocks passage")
 	check(_ray(space,Collision.VISION_LAYER) and not _ray(space,Collision.COVER_LAYER),"Independent channels restored")
+	# Conditional plans are independent of the real leaf and other plans.
+	var predictor:=DoorRoute.new(clearance,doors,0.3)
+	var predicted:=Plan.new(far_side,clearance.segment_clear,predictor.validate)
+	var unrelated:=Plan.new(far_side,clearance.segment_clear,predictor.validate)
+	var before_action:=predicted.append(Vector2(5.3,3.7))
+	var open_action: Array[Dictionary]=[{"type":"door","door_id":"door_a","target":"open"}]
+	var close_action: Array[Dictionary]=[{"type":"door","door_id":"door_a","target":"closed"}]
+	var empty_actions: Array[Dictionary]=[]
+	check(before_action>0 and predicted.append(approach)<0,"Closed door requires earlier explicit opening")
+	check(predicted.set_actions(before_action,open_action),"Plan opening at earlier node")
+	var crossed:=predicted.append(approach)
+	check(crossed>0,"Plan passage through predicted open leaf")
+	check(doors.state("door_a")=="closed" and _ray(space,Collision.VISION_LAYER) and unrelated.append(approach)<0,"Prediction never changes physical door or unrelated route")
+	var saved:=predicted.snapshot()
+	check(not predicted.set_actions(before_action,empty_actions) and predicted.snapshot()==saved,"Reject removal of required opening atomically")
+	check(not predicted.set_actions(before_action,close_action) and predicted.snapshot()==saved,"Reject incompatible action change atomically")
+	check(not predicted.remove_node(before_action,true) and predicted.snapshot()==saved,"Reject deleting required action waypoint")
+	check(not predicted.move_node(before_action,Vector2(4.2,3.7)) and predicted.snapshot()==saved,"Reject out-of-range action relocation")
+	check(DoorRoute._distance(Vector2(0,0),Vector2(1,1),Vector2(1,0),Vector2(0,1))<0.00001,"Crossing segment distance")
+	check(predicted.set_actions(crossed,close_action),"Plan final closing")
+	check(predicted.append(far_side)<0,"Predicted closing rejects later crossing")
+	var sequence:=Follower.new(far_side,clearance.segment_clear,predictor.validate)
+	check(sequence.load_route(predicted,1.0) and sequence.resume(),"Load conditional full route")
+	var action_runner:=Actions.new()
+	positions=[{"point":far_side,"radius":0.3}]
+	var saw_open:=false
+	for i in range(500):
+		doors.tick(1.0/60.0,true)
+		var pending:=action_runner.tick(sequence,1.0/60.0,true,false,null,doors,0)
+		if not pending:
+			sequence.tick(1.0/60.0)
+		positions[0]["point"]=sequence.position_m
+		if doors.state("door_a")=="open":
+			saw_open=true
+		if sequence.position_m.x>6.1 and not saw_open:
+			check(false,"Crossed before door opened")
+			break
+		await physics_frame
+		if sequence.status=="completed":
+			break
+	await physics_frame
+	await physics_frame
+	check(saw_open and sequence.status=="completed" and sequence.position_m.distance_to(approach)<0.002 and doors.state("door_a")=="closed","One route opens, crosses and closes")
+	check(not clearance.segment_clear(approach,far_side),"Actual collision remains authoritative")
+	print("V2_CONDITIONAL_DOOR_PLAN failures=",failures)
 	doors.free()
 	collision.free()
 	print("V2_DOOR_INTERACTION failures=",failures)
