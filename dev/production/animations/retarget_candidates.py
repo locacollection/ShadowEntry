@@ -14,8 +14,9 @@ from crouch_posture import adapt as adapt_crouch, height_summary
 args=sys.argv[sys.argv.index("--")+1:]
 alternative=len(args)==4 and args[3]=="--mocap-backward-review"
 crouch_review=len(args)==4 and args[3]=="--mocap-crouch-review"
+moderate_idle=len(args)==4 and args[3]=="--moderate-idle-review"
 mocap=len(args)==4 and args[3] in ("--mocap","--mocap-backward-review","--mocap-crouch-review")
-if len(args)!=3 and not mocap: raise ValueError("Expected motion, target, output and optional --mocap")
+if len(args)!=3 and not mocap and not moderate_idle: raise ValueError("Expected motion, target, output and optional review mode")
 motion,target,out=map(Path,args[:3])
 out.mkdir(parents=True,exist_ok=False)
 report=json.loads((motion/("cycle_report.json" if mocap else "motion_source_report.json")).read_text())
@@ -45,6 +46,8 @@ target_file=target/"clothed_candidate.glb"
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 assert target_report["sha256"]==sha(target_file) and target_report["rig"]=="se_humanoid_v1"
 CLIPS={row["id"]:row["id"] for row in report["clips"]} if mocap else {"idle":"Idle_relaxed","walk_forward":"Walk_forwards","run_forward":"Run_jog_forwards","crouch_idle":"Idle_crouching","crouch_walk":"Walk_crouched_forwards"}
+if moderate_idle:
+    CLIPS={"crouch_idle_moderate":"Idle_crouching"}
 ALIASES={
  "pelvis":["pelvis","hips","hip"],"spine_01":["spine_01","spine","spine1","spine.001"],
  "spine_02":["spine_02","chest","spine2","spine.001","spine.002","spine1"],
@@ -173,7 +176,7 @@ for label,clip in CLIPS.items():
     for frame in range(count+1):
         t=min(hi,lo+frame/30.0) if time_stretch==1.0 else lo+duration*frame/count
         source_pose=src.world(t)
-        if crouch_review: source_pelvis_heights.append(float(source_pose[source_hip].translation.z*ratio))
+        if crouch_review or moderate_idle: source_pelvis_heights.append(float(source_pose[source_hip].translation.z*ratio))
         for p in bones:
             p.location=(0,0,0);p.scale=(1,1,1);p.rotation_quaternion=(1,0,0,0)
         # Retarget armature-space rotational deltas through both rest bases.
@@ -242,6 +245,10 @@ for label,clip in CLIPS.items():
         posture_report["source_knee_flexion_deg"]=row["median_knee_flexion_deg"]
         posture_report["source_pelvis_to_ankle_leg_ratio"]=row["median_pelvis_to_ankle_leg_ratio"]
         print("V2_CROUCH_POSTURE_ADAPTATION",label,json.dumps(posture_report,allow_nan=False),flush=True)
+    if moderate_idle:
+        target_feet,hip_keys,posture_report=adapt_crouch(dst,scene,target_feet,hip_keys,world_to_hip,idle=True)
+        posture_report["scaled_source_pelvis"]=height_summary(source_pelvis_heights)
+        print("V2_MODERATE_IDLE_ADAPTATION",json.dumps(posture_report,allow_nan=False),flush=True)
     contact_report=None
     if mocap:
         offsets,contact_report=correct_contact(target_feet,expected_direction,row["major_speed_mps"]*ratio)
@@ -293,5 +300,7 @@ for label,clip in CLIPS.items():
         results[-1]["posture_adaptation"]=posture_report
         results[-1]["source_motion_modified"]=posture_report["source_motion_modified"]
         results[-1]["axis_contact_fit"]=axis_report
+    if moderate_idle:
+        results[-1].update(posture_adaptation=posture_report,source_motion_modified=posture_report["source_motion_modified"],source_license="CC0-1.0",retarget_method="bounded_moderate_idle_adaptation_v1" if posture_report["applied"] else "rest_rotation_v1")
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
-(out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE_crouch_review" if crouch_review else ("100STYLE_backward_review" if alternative else ("100STYLE" if mocap else "CC0_baseline"))},indent=2)+"\n")
+(out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"CC0_moderate_idle_review" if moderate_idle else ("100STYLE_crouch_review" if crouch_review else ("100STYLE_backward_review" if alternative else ("100STYLE" if mocap else "CC0_baseline")))},indent=2)+"\n")
