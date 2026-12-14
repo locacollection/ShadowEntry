@@ -15,14 +15,10 @@ const DoorRoute=preload("res://game/planning/door_route_validator.gd")
 const Visibility=preload("res://game/environment/visibility_field.gd")
 const Fog=preload("res://game/presentation/fog_overlay.gd")
 const Civilian=preload("res://game/actors/civilian_state.gd")
+const MissionEntities=preload("res://game/actors/mission_entities.gd")
 const EntityVisibility=preload("res://game/presentation/entity_visibility.gd")
-var civilian: Civilian
-var civilian_node: Node3D
-var civilian_skeleton: Skeleton3D
-var civilian_pose=PoseTransition.new()
-var civilian_visibility: EntityVisibility
-var civilian_clearance: Clearance
-var civilian_indices: Dictionary={}
+var mission_entities: MissionEntities
+var civilian_models: Dictionary={}
 var civilian_speed:=0.0
 var civilian_active:=false
 var civilian_review_started:=false
@@ -225,7 +221,7 @@ func _ready() -> void:
 	if not fog_overlay.configure(visibility_field,map):
 		_fail("Fog overlay initialization failed.")
 		return
-	if moderate_enabled and not _build_civilian(directory):
+	if moderate_enabled and not _build_civilians(directory):
 		_fail("Civilian candidate initialization failed.")
 		return
 	civilian_active=not smoke
@@ -383,74 +379,83 @@ func _paint(color: Color,roughness: float) -> StandardMaterial3D:
 	mat.roughness=roughness
 	return mat
 
-func _build_civilian(directory: String) -> bool:
-	# Temporary use of the existing verified clothed rig WITHOUT its police kit.
-	# This is not approved civilian artwork or a new animation source.
+func _build_civilians(directory: String) -> bool:
+	# Existing verified clothed rig without police kit; temporary review art.
 	var folder:=directory.path_join("appearance-charcoal")
 	var report:=Assembly._read(folder.path_join("clothed_report.json"))
 	if report.get("status")!="candidate" or report.get("approval")!=false or report.get("rig")!="se_humanoid_v1":
 		return false
-	civilian_node=Assembly._verified_model(folder.path_join("clothed_candidate.glb"),String(report.get("sha256","")),folder.path_join("validation.json"))
-	if civilian_node==null:
-		return false
-	add_child(civilian_node)
-	civilian_node.hide()
-	civilian_skeleton=Assembly._find_skeleton(civilian_node)
-	if civilian_skeleton==null or civilian_skeleton.get_bone_count()!=53:
-		return false
-	for id in ["idle","walk_forward"]:
-		var clip: Dictionary=clips[id]
-		var mapping:=Motion._rest_map(clip["source"],civilian_skeleton)
-		if mapping.size()!=53:
-			return false
-		civilian_indices[id]=mapping
 	var height:=float(report.get("height_m",0))
-	civilian_clearance=Clearance.new(get_world_3d().direct_space_state,map,0.3,height)
-	civilian= Civilian.new()
 	civilian_speed=_gait_speed("walk_forward")
-	# Small authored test loop in the hall, outside the existing door test route.
-	if not civilian.configure(PackedVector2Array([Vector2(9.3,5.8),Vector2(10.2,5.8)]),civilian_speed,_civilian_clear):
+	var spec:=Assembly._read("res://editor/review/lighting_entities.json")
+	mission_entities=MissionEntities.new()
+	add_child(mission_entities)
+	if not mission_entities.configure(get_world_3d().direct_space_state,map,spec,civilian_speed,height,_operator_occupants):
 		return false
-	civilian_node.position=Vector3(civilian.position_m.x,0,civilian.position_m.y)
-	civilian_node.rotation.y=civilian.yaw
-	civilian_visibility=EntityVisibility.new()
-	return civilian_visibility.bind(civilian_node,height) and _civilian_sample("idle",0.0,0.0)
-
-func _civilian_clear(a: Vector2,b: Vector2) -> bool:
-	if not civilian_clearance.segment_clear(a,b):
-		return false
-	for entry in actors:
-		var actor: Node3D=entry["actor"]
-		var p:=Vector2(actor.position.x,actor.position.z)
-		var closest:=a if a.distance_squared_to(b)<0.00000001 else Geometry2D.get_closest_point_to_segment(p,a,b)
-		if closest.distance_to(p)<0.3+float(entry["radius"]):
+	for id in mission_entities.ids():
+		var entity:=mission_entities.state(id)
+		var model:=Assembly._verified_model(folder.path_join("clothed_candidate.glb"),String(report.get("sha256","")),folder.path_join("validation.json"))
+		if model==null:
+			return false
+		add_child(model)
+		model.hide()
+		var skeleton:=Assembly._find_skeleton(model)
+		if skeleton==null or skeleton.get_bone_count()!=53:
+			return false
+		var indices: Dictionary={}
+		for clip_id in ["idle","walk_forward"]:
+			var clip: Dictionary=clips[clip_id]
+			var mapping:=Motion._rest_map(clip["source"],skeleton)
+			if mapping.size()!=53:
+				return false
+			indices[clip_id]=mapping
+		model.position=Vector3(entity.position_m.x,0,entity.position_m.y)
+		model.rotation.y=entity.yaw
+		var visibility:=EntityVisibility.new()
+		var pose:=PoseTransition.new()
+		if not visibility.bind(model,height):
+			return false
+		civilian_models[id]={"model":model,"skeleton":skeleton,"indices":indices,"visibility":visibility,"pose":pose}
+		if not _civilian_sample(id,"idle",0.0,0.0):
 			return false
 	return true
 
-func _civilian_sample(id: String,dt: float,phase_dt: float) -> bool:
-	var clip: Dictionary=clips[id]
-	return civilian_pose.advance(id,clip["source"],civilian_skeleton,civilian_indices[id],clip["player"],clip["clip"],dt,phase_dt)
+func _civilian_sample(id: String,clip_id: String,dt: float,phase_dt: float) -> bool:
+	var clip: Dictionary=clips[clip_id]
+	var row: Dictionary=civilian_models[id]
+	return row["pose"].advance(clip_id,clip["source"],row["skeleton"],row["indices"][clip_id],clip["player"],clip["clip"],dt,phase_dt)
 
 func _tick_civilian(delta: float,playing: bool) -> bool:
 	if not civilian_active:
 		return true
-	var travelled:=civilian.tick(delta,playing)
-	if playing:
-		civilian_node.position=Vector3(civilian.position_m.x,0,civilian.position_m.y)
-		civilian_node.rotation.y=civilian.yaw
-		if not _civilian_sample("walk_forward" if travelled>0.0 else "idle",delta,travelled/civilian_speed if travelled>0.0 else delta):
+	mission_entities.active=true
+	var distances:=mission_entities.tick(delta,playing)
+	var observers:=_visibility_observers()
+	for id in mission_entities.ids():
+		var entity:=mission_entities.state(id)
+		var row: Dictionary=civilian_models[id]
+		var model: Node3D=row["model"]
+		var travelled:=float(distances[id])
+		if playing:
+			model.position=Vector3(entity.position_m.x,0,entity.position_m.y)
+			model.rotation.y=entity.yaw
+			if not _civilian_sample(id,"walk_forward" if travelled>0.0 else "idle",delta,travelled/civilian_speed if travelled>0.0 else delta):
+				return false
+		if not row["visibility"].refresh(visibility_field,observers):
 			return false
-	# Query the fresh observer snapshots every physics tick, independent of
-	# the floor overlay toggle and its lower-frequency explored mask.
-	return civilian_visibility.refresh(visibility_field,_visibility_observers())
+	return true
 
-func _door_occupants() -> Array[Dictionary]:
+func _operator_occupants() -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	for entry in actors:
 		var actor: Node3D=entry["actor"]
 		result.append({"point":Vector2(actor.position.x,actor.position.z),"radius":float(entry["radius"])})
-	if civilian_active and civilian!=null:
-		result.append({"point":civilian.position_m,"radius":0.3})
+	return result
+
+func _door_occupants() -> Array[Dictionary]:
+	var result:=_operator_occupants()
+	if civilian_active and mission_entities!=null:
+		result.append_array(mission_entities.occupants())
 	return result
 
 func _build_room(directory: String) -> String:
@@ -1894,43 +1899,62 @@ func _review_civilian_visibility() -> void:
 	if civilian_review_started:
 		return
 	civilian_review_started=true
-	if civilian==null or civilian.distance_m<0.5 or civilian.arrivals<1 or civilian_pose.transition_count<2:
-		_fail("Civilian did not simulate independently during live route.")
+	if mission_entities.ids()!=["civilian_a","civilian_b"]:
+		_fail("Mission entity registry identity mismatch.")
 		return
-	var before:=civilian.snapshot()
-	var pose:=WorldContact.capture(civilian_skeleton)
-	var phase: float=civilian_pose.phase
+	var before:=mission_entities.snapshot()
+	var poses: Dictionary={}
+	var phases: Dictionary={}
 	var other_positions: Array[Vector2]=[]
 	for entry in actors:
 		other_positions.append(entry["follower"].position_m)
-	# Review-only observer fixtures in the same native hall. No player
-	# relocation and no gameplay visibility override.
-	var point:=civilian.position_m
-	var observer: Array[Dictionary]=[{"point":point+Vector2(0,-1),"yaw":PI,"height":1.55}]
-	await get_tree().physics_frame
-	if not civilian_visibility.refresh(visibility_field,observer) or civilian_node.visible:
-		_fail("Unseen civilian model leaked.")
-		return
-	observer[0]["yaw"]=0.0
-	if not civilian_visibility.refresh(visibility_field,observer) or not civilian_node.visible:
-		_fail("Civilian model did not reveal.")
-		return
-	await RenderingServer.frame_post_draw
-	observer[0]["yaw"]=PI
-	await get_tree().physics_frame
-	if not civilian_visibility.refresh(visibility_field,observer) or civilian_node.visible:
-		_fail("Civilian model remained visible after losing sight.")
-		return
+	for id in mission_entities.ids():
+		var entity:=mission_entities.state(id)
+		var row: Dictionary=civilian_models[id]
+		if entity.distance_m<0.5 or entity.arrivals<1 or row["pose"].transition_count<2:
+			_fail("Civilian did not simulate independently: "+id)
+			return
+		poses[id]=WorldContact.capture(row["skeleton"])
+		phases[id]=row["pose"].phase
+		var model: Node3D=row["model"]
+		var point:=entity.position_m
+		var observer: Array[Dictionary]=[{"point":point+Vector2(0,-1),"yaw":PI,"height":1.55}]
+		await get_tree().physics_frame
+		if not row["visibility"].refresh(visibility_field,observer) or model.visible:
+			_fail("Unseen civilian model leaked: "+id)
+			return
+		observer[0]["yaw"]=0.0
+		if not row["visibility"].refresh(visibility_field,observer) or not model.visible:
+			_fail("Civilian model did not reveal: "+id)
+			return
+		await RenderingServer.frame_post_draw
+		observer[0]["yaw"]=PI
+		await get_tree().physics_frame
+		if not row["visibility"].refresh(visibility_field,observer) or model.visible:
+			_fail("Civilian model remained visible: "+id)
+			return
 	for i in range(8):
 		await get_tree().physics_frame
-		if civilian.tick(1.0/60.0,false)!=0.0 or civilian.snapshot()!=before or WorldContact.capture(civilian_skeleton)!=pose or civilian_pose.phase!=phase:
-			_fail("Hidden or paused civilian changed simulation/pose.")
+		mission_entities.tick(1.0/60.0,false)
+		if mission_entities.snapshot()!=before:
+			_fail("Paused entity registry changed state.")
 			return
+		for id in mission_entities.ids():
+			var row: Dictionary=civilian_models[id]
+			if WorldContact.capture(row["skeleton"])!=poses[id] or row["pose"].phase!=phases[id]:
+				_fail("Paused civilian changed pose: "+id)
+				return
 	for i in range(actors.size()):
 		if actors[i]["follower"].position_m!=other_positions[i]:
 			_fail("Civilian review changed operator position.")
 			return
-	print("V2_CIVILIAN_PREVIEW PASS ",JSON.stringify({"travel_m":civilian.distance_m,"arrivals":civilian.arrivals,"pose_transitions":civilian_pose.transition_count,"reveals":civilian_visibility.reveals,"hides":civilian_visibility.hides,"pause_exact":true,"approval":false}))
+	var evidence: Dictionary={}
+	for id in mission_entities.ids():
+		var entity:=mission_entities.state(id)
+		var row: Dictionary=civilian_models[id]
+		evidence[id]={"travel_m":entity.distance_m,"arrivals":entity.arrivals,"pose_transitions":row["pose"].transition_count,"reveals":row["visibility"].reveals,"hides":row["visibility"].hides,"pause_exact":true,"approval":false}
+	print("V2_CIVILIAN_PREVIEW PASS ",JSON.stringify(evidence["civilian_a"]))
+	print("V2_MISSION_ENTITIES_PREVIEW PASS ",JSON.stringify({"entities":evidence,"approval":false}))
 	print("V2_ANDROID_PREVIEW_SMOKE PASS")
 	get_tree().quit(0)
 
