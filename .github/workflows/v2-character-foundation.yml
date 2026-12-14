@@ -9,6 +9,8 @@ on:
       - 'dev/production/build_developer_preview.sh'
       - 'dev/production/characters/**'
       - 'dev/production/animations/**'
+      - 'dev/production/mocap/**'
+      - 'editor/review/native_motion_render.gd'
       - 'dev/production/equipment/**'
       - 'editor/review/character_assembly.gd'
       - 'editor/review/assembled_character_render.gd'
@@ -354,6 +356,32 @@ jobs:
           python dev/production/animations/locomotion_quality.py .work/retarget-review | tee .work/locomotion-quality.log
           grep -F 'V2_LOCOMOTION_QUALITY PASS reviewed=5 approved=0' .work/locomotion-quality.log
           grep -E '^V2_LOCOMOTION_QUALITY ' .work/locomotion-quality.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retarget authentic cardinal mocap and classify native playback
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          python dev/production/mocap/intake.py .work/mocap-review
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/analyze.py -- "$PWD/.work/mocap-review" 2>&1 | tee .work/mocap-windows.log
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/extract_cycles.py -- "$PWD/.work/mocap-review" "$PWD/.work/mocap-cycles" 2>&1 | tee .work/mocap-cycles.log
+          grep -F 'V2_MOCAP_CYCLES PASS reviewed=4 candidates=4 approved=0' .work/mocap-cycles.log
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/mocap-cycles" "$PWD/.work/appearance-navy" "$PWD/.work/directional-retarget" --mocap 2>&1 | tee .work/directional-retarget.log
+          test "$(grep -c '^V2_RETARGET_CLIP ' .work/directional-retarget.log)" -eq 4
+          for id in walk_forward_mocap walk_back walk_left walk_right; do
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/directional-retarget/$id.glb" ".work/directional-retarget/$id-validation.json"
+          done
+          export SE_RETARGET_REVIEW="$PWD/.work/directional-retarget"
+          export SE_CHARACTER_REVIEW="$PWD/.work/appearance-navy"
+          export SE_MOTION_FAMILY=100STYLE
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/native_motion_render.gd 2>&1 | tee .work/directional-native.log
+          grep -F 'V2_NATIVE_MOTION_REVIEW failures=0 clips=4 approved=0' .work/directional-native.log
+          test "$(grep -c '^V2_MOTION_FRAME ' .work/directional-native.log)" -eq 12
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/directional-native.log; then exit 1; fi
+          python dev/production/mocap/native_quality.py .work/directional-retarget | tee .work/directional-quality.log
+          grep -F 'V2_DIRECTIONAL_NATIVE_QUALITY PASS reviewed=4' .work/directional-quality.log
+          grep -E '^V2_DIRECTIONAL_NATIVE_QUALITY ' .work/directional-quality.log >> "$GITHUB_STEP_SUMMARY"
 
       - name: Review calibrated walking and crouch motion in furnished room
         shell: bash
