@@ -12,7 +12,7 @@ cp project.godot "$stage/"
 cp -r game "$stage/"
 cp app/developer_preview.gd "$stage/app/"
 cp scenes/developer_preview.tscn "$stage/scenes/"
-for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json lighting_entities.json lighting_mission.json bedroom_placements.json; do
+for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json lighting_entities.json lighting_mission.json lighting_missions.json lighting_mission_hall.json bedroom_placements.json; do
   cp "editor/review/$file" "$stage/editor/review/"
 done
 python dev/production/pack_developer_preview.py "$work" "$stage/preview_payload.zip"
@@ -106,6 +106,22 @@ grep -F 'V2_CIVILIAN_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_ENTITIES_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_OBJECTIVES_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_RESTART_PREVIEW PASS' "$dist/moderate-live.log"
+grep -F 'V2_MISSION_SELECTION_PREVIEW PASS' "$dist/moderate-live.log"
+python - "$dist/moderate-live.log" <<'PY'
+import json,sys
+from pathlib import Path
+prefix="V2_MISSION_SELECTION_PREVIEW PASS "
+rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith(prefix)]
+assert len(rows)==1
+r=rows[0]
+assert r["attempts"]==3 and r["selected"]=="hall_review"
+history=r["history"]
+assert len(history)==2
+assert [(h["attempt"],h["mission_id"],h["status"],h["completed"],h["total"]) for h in history]==[(1,"room_inspection","succeeded",4,4),(3,"hall_review","succeeded",2,2)]
+assert 0<history[0]["elapsed_s"]<120 and 0<history[1]["elapsed_s"]<90
+print("V2_MISSION_SELECTION_CONTRACT PASS")
+PY
+
 python - "$dist/moderate-live.log" <<'PY'
 import json,sys
 from pathlib import Path

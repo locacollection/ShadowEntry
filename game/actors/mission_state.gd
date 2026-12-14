@@ -16,6 +16,9 @@ func configure(map: Dictionary,document: Variant) -> bool:
 	_definition=resolved
 	return true
 
+func mission_id() -> String:
+	return String(_definition.get("id",""))
+
 func terminal() -> bool:
 	return status in ["succeeded","failed"]
 
