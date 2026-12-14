@@ -21,7 +21,7 @@ class ContactCorrectionTests(unittest.TestCase):
                 rows[key].append([x+wobble,y,0.])
         return rows
     def test_periodic_bounded_correction(self):
-        offsets,report=correct(self.make_trace(.06),(1.,0.),.6)
+        offsets,report=correct(self.make_trace(.10),(1.,0.),.6)
         self.assertTrue(report["applied"])
         self.assertLess(report["after"]["residual_mps"],report["before"]["residual_mps"])
         self.assertEqual(offsets[0],offsets[-1])
@@ -35,4 +35,4 @@ class ContactCorrectionTests(unittest.TestCase):
         self.assertTrue(all(x==0 and z==0 for x,z in offsets))
     def test_invalid_axis_rejected(self):
         with self.assertRaises(ValueError):
-            correct(self.make_trace(.06),(2.,0.),.6)
+            correct(self.make_trace(.10),(2.,0.),.6)
