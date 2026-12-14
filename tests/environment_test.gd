@@ -2,6 +2,8 @@ extends SceneTree
 const Map = preload("res://game/maps/map_document.gd")
 const Env = preload("res://game/environment/environment_document.gd")
 const Rig = preload("res://game/environment/environment_rig.gd")
+const Architecture = preload("res://game/maps/architecture_mesh.gd")
+const Geometry = preload("res://game/maps/map_geometry.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -54,6 +56,33 @@ func _run() -> void:
 					shadow_count+=1
 			check(lights.get_child_count()==4 and shadow_count==2,"Bounded presentation lighting budget")
 			interior.free()
+	var cutaway:=Architecture.cutaway_document(map,{"south_bed":0.65,"south_hall":0.65,"east":1.1,"west":1.1})
+	check(not cutaway.is_empty(),"Valid visual cutaway")
+	if not cutaway.is_empty():
+		var full_wall: Dictionary={}
+		var cut_wall: Dictionary={}
+		for piece in Geometry.pieces(map):
+			if piece["id"]=="south_bed_solid_0":
+				full_wall=piece
+		for piece in Geometry.pieces(cutaway):
+			if piece["id"]=="south_bed_solid_0":
+				cut_wall=piece
+		check(not full_wall.is_empty() and not cut_wall.is_empty(),"Both wall documents contain foreground wall")
+		if not full_wall.is_empty() and not cut_wall.is_empty():
+			var full_size: Vector3=full_wall["size"]
+			var cut_size: Vector3=cut_wall["size"]
+			check(is_equal_approx(full_size.y,2.6) and is_equal_approx(cut_size.y,0.65) and Geometry.footprint(full_wall)==Geometry.footprint(cut_wall),"Cutaway preserves footprint and physical source")
+		var generic:=StandardMaterial3D.new()
+		var pavement:=StandardMaterial3D.new()
+		var built:=Architecture.build(cutaway,generic,generic,generic,{"terrace":pavement})
+		check(built!=null,"Room-specific material render builds")
+		if built!=null:
+			var floor:=built.get_node_or_null("Floor_terrace_floor") as MeshInstance3D
+			check(floor!=null and floor.mesh.surface_get_material(0)==pavement,"Terrace uses independent material")
+			built.free()
+		check(Architecture.build(map,generic,generic,generic,{"unknown":pavement})==null,"Reject unknown floor override")
+	check(Architecture.cutaway_document(map,{"partition":0.65}).is_empty(),"Never shorten interactive doorway wall")
+	check(Architecture.cutaway_document(map,{"unknown":1.0}).is_empty(),"Reject unknown cutaway wall")
 	var bad := profile.duplicate(true)
 	bad["map_id"]="another_map"
 	check(not Env.validate(bad,map).is_empty(),"Reject mismatched map")
