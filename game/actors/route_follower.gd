@@ -4,6 +4,7 @@ const EPS := 0.00001
 var position_m: Vector2
 var facing_rad := 0.0
 var fixed_facing := false
+var look_target: Variant = null
 var paused := true
 var status := "idle"
 var pending_waypoint_id := -1
@@ -59,7 +60,31 @@ func set_fixed_facing(angle: float) -> bool:
 		return false
 	facing_rad=wrapf(angle,-PI,PI)
 	fixed_facing=true
+	look_target=null
 	return true
+
+func set_look_target(point: Vector2) -> bool:
+	if not point.is_finite():
+		return false
+	look_target=point
+	fixed_facing=false
+	refresh_facing()
+	return true
+
+func release_facing() -> void:
+	fixed_facing=false
+	look_target=null
+
+func refresh_facing() -> void:
+	if look_target is Vector2:
+		var displacement: Vector2=look_target-position_m
+		if displacement.length_squared()>EPS*EPS:
+			facing_rad=atan2(displacement.x,displacement.y)
+
+func copy_facing(other) -> void:
+	facing_rad=other.facing_rad
+	fixed_facing=other.fixed_facing
+	look_target=other.look_target
 
 func tick(delta: float) -> float:
 	if paused or not is_finite(delta) or delta<=0.0 or delta>1.0 or _cursor>=_route.size():
@@ -78,9 +103,10 @@ func tick(delta: float) -> float:
 			paused=true
 			status="blocked"
 			break
-		if not fixed_facing and remaining>EPS:
+		if not fixed_facing and look_target==null and remaining>EPS:
 			facing_rad=atan2(displacement.x,displacement.y)
 		position_m=next
+		refresh_facing()
 		travelled+=step
 		budget-=step
 		if next.is_equal_approx(target):
