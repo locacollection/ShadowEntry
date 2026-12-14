@@ -10,6 +10,9 @@ const WorldContact=preload("res://game/presentation/world_contact_correction.gd"
 const ContactLibrary=preload("res://game/presentation/contact_profile_library.gd")
 const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
 const Equipment=preload("res://game/presentation/equipment_presentation.gd")
+const Doors=preload("res://game/maps/door_runtime.gd")
+var door_runtime: Doors
+var door_label: Label
 var equipment_label: Label
 var equipment_review_dir: String=""
 var equipment_frames: Dictionary={}
@@ -335,6 +338,13 @@ func _paint(color: Color,roughness: float) -> StandardMaterial3D:
 	mat.roughness=roughness
 	return mat
 
+func _door_occupants() -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	for entry in actors:
+		var actor: Node3D=entry["actor"]
+		result.append({"point":Vector2(actor.position.x,actor.position.z),"radius":float(entry["radius"])})
+	return result
+
 func _build_room(directory: String) -> String:
 	var loaded:=Map.load_document("res://editor/review/lighting_layout.json")
 	if not loaded["ok"]:
@@ -372,6 +382,11 @@ func _build_room(directory: String) -> String:
 		actor.position=Vector3(point.x,0,point.y)
 		actor.rotation.y=deg_to_rad(float(spawn["facing_deg"]))
 		actors.append({"actor":actor,"skeleton":item["skeleton"],"mounts":item["mounts"],"palette":palette,"start":point,"radius":spawn["radius_m"],"height":item["height_m"],"facing":actor.rotation.y,"phase":0.0})
+	var door_definition:=Assembly._read("res://editor/review/lighting_doors.json")
+	door_runtime=Doors.new()
+	add_child(door_runtime)
+	if not door_runtime.configure(map,door_definition,_paint(Color("#716559"),0.75),_door_occupants):
+		return "Invalid preview door configuration."
 	var motion_dir:=directory.path_join("retarget-review")
 	var report:=Assembly._read(motion_dir.path_join("retarget_report.json"))
 	var quality:=Assembly._read(motion_dir.path_join("locomotion_quality_report.json"))
@@ -788,6 +803,15 @@ func _build_ui() -> void:
 		var command: String="action_"+item[1]
 		button.pressed.connect(func(): commands.append(command))
 		sequence_row.add_child(button)
+	var door_row:=HBoxContainer.new()
+	action_panel.add_child(door_row)
+	for item in [["Open door","action_door_open"],["Close door","action_door_close"]]:
+		var button:=Button.new()
+		button.text=item[0]
+		button.custom_minimum_size=Vector2(130,48)
+		var command: String=item[1]
+		button.pressed.connect(func(): commands.append(command))
+		door_row.add_child(button)
 	action_panel.hide()
 	var hint:=Label.new()
 	hint.text="DEV PREVIEW | provisional assets | not a finished mission"
@@ -795,6 +819,9 @@ func _build_ui() -> void:
 	equipment_label=Label.new()
 	equipment_label.text="Equipment: loading"
 	panel.add_child(equipment_label)
+	door_label=Label.new()
+	door_label.text="Door: loading"
+	panel.add_child(door_label)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not ready_to_play:
@@ -1017,6 +1044,15 @@ func _command(command: String) -> void:
 			_append_action({"type":"wait","seconds":wait_seconds.value})
 		elif kind in ["crouch","stand"]:
 			_append_action({"type":"stance","value":kind})
+		elif kind in ["door_open","door_close"]:
+			for node in plan.snapshot():
+				if int(node["id"])==selected_node:
+					var id:=door_runtime.nearest(node["point"])
+					if id.is_empty():
+						status.text="Choose a waypoint near a door."
+					else:
+						_append_action({"type":"door","door_id":id,"target":"open" if kind=="door_open" else "closed"})
+					break
 		elif kind in ["release","go"]:
 			_append_action({"type":kind})
 		elif kind in ["earlier","later","remove"]:
@@ -1340,6 +1376,7 @@ func _physics_process(delta: float) -> void:
 					return
 				_command("go_signal")
 				smoke_go_sent=true
+	door_runtime.tick(delta,running)
 	var active:=false
 	var stance_blocked:=false
 	for entry in actors:
@@ -1361,7 +1398,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		var crouched: bool=stance.current=="crouch"
 		var moderate: bool=crouched and moderate_enabled
-		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse,stance)
+		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse,stance,door_runtime,actors.find(entry))
 		var before: Vector2=f.position_m
 		var tangent: Vector2=f.next_displacement()
 		var heading: float=f.facing_rad
@@ -1494,6 +1531,8 @@ func _physics_process(delta: float) -> void:
 		running=false
 		status.text="Crouch direction unsupported | Stand, then resume." if stance_blocked else "Route finished or blocked | clear to plan again."
 	_draw_routes()
+	if door_label!=null:
+		door_label.text="Door: "+door_runtime.state("door_a")
 	if equipment_label!=null:
 		var equipment: Equipment=actors[selected]["equipment"]
 		var worn: Array[String]=[]
