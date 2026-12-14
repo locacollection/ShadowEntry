@@ -10,11 +10,11 @@ func request(value: String) -> bool:
 		return false
 	if requested!=value:
 		requested=value
-		elapsed=0.0 if current!=requested else DURATION
+		elapsed=0.0
 	return true
 
 func pending() -> bool:
-	return current!=requested
+	return elapsed<DURATION
 
 ## True means this entire tick is reserved for the stance transition.
 func tick(delta: float,playing: bool) -> bool:
