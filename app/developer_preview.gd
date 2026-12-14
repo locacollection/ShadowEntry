@@ -1474,6 +1474,8 @@ func _stance_smoke_tick() -> void:
 		if smoke_stance_feet.has(key):
 			smoke_stance_peak=maxf(smoke_stance_peak,point.distance_to(smoke_stance_feet[key]))
 		smoke_stance_feet[key]=point
+		if moderate_smoke and key.begins_with("ball"):
+			smoke_moderate_minimum_toe=minf(smoke_moderate_minimum_toe,point.y)
 	if smoke_stance_stage==1:
 		if not smoke_stance_pause_done and stance.pending() and stance.elapsed>=0.1 and running:
 			_command("toggle")
@@ -1502,7 +1504,13 @@ func _stance_smoke_tick() -> void:
 			_fail("Crouch fixture failed: "+str({"stance":stance.current,"frames":smoke_crouch_frames,"stand_height":smoke_stand_height,"crouch_height":smoke_crouch_height,"position":f.position_m}))
 			return
 		_command("clear")
-		if entry["plan"].append(smoke_crouch_goal+Vector2(0.3,0))<0:
+		if moderate_smoke:
+			var offsets: Array[Vector2]=[Vector2(0,-0.45),Vector2(0.45,-0.45),Vector2(0.45,0),Vector2.ZERO,Vector2(0.3,-0.3),Vector2(0.6,0),Vector2(0.3,0.3),Vector2.ZERO,Vector2(0.35,-0.15),Vector2(0.5,0.2),Vector2(0.1,0.35),Vector2.ZERO]
+			for offset in offsets:
+				if entry["plan"].append(smoke_crouch_goal+offset)<0:
+					_fail("Moderate directional fixture blocked by geometry.")
+					return
+		elif entry["plan"].append(smoke_crouch_goal+Vector2(0.3,0))<0:
 			_fail("Sideways negative-control fixture blocked by geometry.")
 			return
 		smoke_stance_stage=2
@@ -1520,7 +1528,7 @@ func _stance_smoke_tick() -> void:
 			if stance.requested!=request:
 				_fail("Manual stance interrupted pending action.")
 				return
-		if stance.current=="crouch" and not stance.pending() and entry["pose_transition"].clip_id=="crouch_walk":
+		if stance.current=="crouch" and not stance.pending() and entry["pose_transition"].clip_id==("directional" if moderate_smoke else "crouch_walk"):
 			smoke_waypoint_crouch_ticks+=1
 		if running:
 			return
@@ -1528,16 +1536,46 @@ func _stance_smoke_tick() -> void:
 			_fail("Waypoint stance fixture failed: "+str({"status":f.status,"stance":stance.current,"nodes":smoke_waypoint_seen,"crouch_ticks":smoke_waypoint_crouch_ticks,"peak":smoke_stance_peak}))
 			return
 		print("V2_WAYPOINT_STANCE_SMOKE PASS ",JSON.stringify({"transitions":smoke_waypoint_seen,"crouch_walk_frames":smoke_waypoint_crouch_ticks,"peak_world_step_m":smoke_stance_peak,"approval":false}))
+		if moderate_smoke:
+			print("V2_MODERATE_WAYPOINT_SMOKE PASS")
 		print("V2_ANDROID_PREVIEW_SMOKE PASS")
 		get_tree().quit(0)
 		return
 	if smoke_stance_stage==2:
-		if running:
-			return
-		if f.position_m.distance_to(smoke_crouch_goal)>0.002 or stance.current!="crouch":
-			_fail("Unsupported crouched strafe moved operator.")
-			return
-		print("V2_CROUCH_DIRECTION_GUARD_SMOKE PASS")
+		if moderate_smoke:
+			var runtime=entry["crouch_runtime"]
+			var guard: FloorGuard=entry["floor_guard"]
+			var state=entry["pose_transition"]
+			if not smoke_moderate_pause_done and smoke_moderate_hold.is_empty() and running and smoke_moderate_frames>20:
+				_command("toggle")
+				smoke_moderate_hold={"position":f.position_m,"pose":WorldContact.capture(entry["skeleton"]),"phase":state.phase,"yaw":actor.rotation.y,"left":runtime.left,"right":runtime.right,"lift":runtime.lift,"floor":guard.lift_m}
+				return
+			if not smoke_moderate_hold.is_empty() and not smoke_moderate_pause_done:
+				if running or f.position_m!=smoke_moderate_hold["position"] or WorldContact.capture(entry["skeleton"])!=smoke_moderate_hold["pose"] or state.phase!=smoke_moderate_hold["phase"] or actor.rotation.y!=smoke_moderate_hold["yaw"] or runtime.left!=smoke_moderate_hold["left"] or runtime.right!=smoke_moderate_hold["right"] or runtime.lift!=smoke_moderate_hold["lift"] or guard.lift_m!=smoke_moderate_hold["floor"]:
+					_fail("Moderate tactical pause changed movement or correction state.")
+					return
+				smoke_moderate_hold_ticks+=1
+				if smoke_moderate_hold_ticks>=8:
+					smoke_moderate_pause_done=true
+					_command("toggle")
+					if not running:
+						_fail("Moderate tactical pause did not resume.")
+						return
+					print("V2_MODERATE_PAUSE_SMOKE PASS")
+				return
+			if running:
+				return
+			if f.status!="completed" or f.position_m.distance_to(smoke_crouch_goal)>0.002 or stance.current!="crouch" or not f.fixed_facing or absf(f.facing_rad)>0.01 or smoke_moderate_seen.size()!=4 or smoke_moderate_pairs.size()!=4 or smoke_moderate_intermediate<5 or smoke_moderate_frames<30 or runtime.applied_frames<30 or runtime.rejected_frames>maxi(2,roundi(smoke_moderate_frames*0.05)) or guard.rejected_frames!=0 or smoke_stance_peak>0.18 or smoke_moderate_minimum_toe< -0.04 or not smoke_moderate_pause_done:
+				_fail("Moderate directional route smoke failed: "+str({"status":f.status,"position":f.position_m,"cardinal":smoke_moderate_seen,"pairs":smoke_moderate_pairs,"intermediate":smoke_moderate_intermediate,"frames":smoke_moderate_frames,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_step":smoke_stance_peak,"minimum_toe":smoke_moderate_minimum_toe}))
+				return
+			print("V2_MODERATE_DIRECTIONAL_SMOKE PASS ",JSON.stringify({"cardinal":smoke_moderate_seen,"pairs":smoke_moderate_pairs,"intermediate":smoke_moderate_intermediate,"frames":smoke_moderate_frames,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_world_step_m":smoke_stance_peak,"minimum_toe_m":smoke_moderate_minimum_toe,"approval":false}))
+		else:
+			if running:
+				return
+			if f.position_m.distance_to(smoke_crouch_goal)>0.002 or stance.current!="crouch":
+				_fail("Unsupported crouched strafe moved operator.")
+				return
+			print("V2_CROUCH_DIRECTION_GUARD_SMOKE PASS")
 		_command("clear")
 		_command("stance")
 		smoke_stance_stage=3
@@ -1556,7 +1594,7 @@ func _stance_smoke_tick() -> void:
 	f=entry["follower"]
 	f.set_fixed_facing(PI)
 	smoke_waypoint_stance_node=smoke_crouch_goal-Vector2(0,0.25)
-	smoke_waypoint_stance_end=smoke_crouch_start
+	smoke_waypoint_stance_end=smoke_crouch_start+Vector2(0.25,0) if moderate_smoke else smoke_crouch_start
 	var plan=entry["plan"]
 	var first: int=plan.append(smoke_waypoint_stance_node)
 	var second: int=plan.append(smoke_waypoint_stance_end)
