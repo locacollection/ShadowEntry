@@ -47,13 +47,13 @@ def floats(doc,blob,index,width):
     require(all(math.isfinite(v) for row in rows for v in row),"nonfinite motion")
     return rows
 
-def inspect(data):
+def inspect(data, *, inventory_static=False):
     doc,blob=read_glb(data)
     require(all("uri" not in b for b in doc.get("buffers",[])),"external buffer")
     require(all("uri" not in b for b in doc.get("images",[])),"external image")
     nodes=doc.get("nodes",[])
     joints={i for skin in doc.get("skins",[]) for i in skin["joints"]}
-    clips=[]
+    clips=[]; rejected=[]
     for anim in doc.get("animations",[]):
         times=[]; moving=set(); rotation_count=0; names=set()
         for channel in anim["channels"]:
@@ -74,9 +74,18 @@ def inspect(data):
                 require(all(abs(sum(v*v for v in q)-1)<.03 for q in rows),"nonunit rotation")
                 rotation_count+=1
                 if any(abs(sum(x*y for x,y in zip(rows[0],q)))<.9999 for q in rows[1:]): moving.add(node)
-        require(times and max(times)-min(times)>0 and rotation_count>0 and moving,"no changing skeletal rotation")
+        duration=max(times)-min(times) if times else 0.0
+        if not (duration>0 and rotation_count>0 and moving):
+            require(inventory_static,"no changing skeletal rotation")
+            rejected.append({"name":anim.get("name","unnamed"),"duration_s":duration,
+                             "rotation_channels":rotation_count,"moving_nodes":len(moving),
+                             "reason":"no_changing_skeletal_rotation"})
+            continue
         clips.append({"name":anim.get("name","unnamed"),"duration_s":max(times)-min(times),"rotation_channels":rotation_count,"moving_nodes":len(moving),"targets":sorted({nodes[i].get("name",str(i)) for i,p in names})})
-    return {"nodes":len(nodes),"skin_joints":len(joints),"clips":clips}
+    result={"nodes":len(nodes),"skin_joints":len(joints),"clips":clips}
+    if inventory_static:
+        result["rejected_clips"]=rejected
+    return result
 
 def intake(archive,out):
     require(archive.stat().st_size<=MAX_ARCHIVE,"archive size")

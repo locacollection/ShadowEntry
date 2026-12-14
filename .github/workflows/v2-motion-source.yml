@@ -35,3 +35,9 @@ jobs:
               for clip in row["clips"]:
                   print(clip["name"], round(clip["duration_s"],3), clip["moving_nodes"])
           PY
+
+      - name: Inspect free directional animation source without promotion
+        run: |
+          set -euo pipefail
+          python dev/production/animations/directional_source.py .work/directional-source.zip .work/directional-review | tee .work/directional.log
+          grep -E '^V2_DIRECTIONAL_(HINT|INTAKE)' .work/directional.log >> "$GITHUB_STEP_SUMMARY"
