@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "map_id": "lighting_review",
+  "doors": [
+    {
+      "opening_id": "door_a",
+      "hinge": "start",
+      "swing": 1,
+      "initial": "closed",
+      "thickness_m": 0.04,
+      "seconds": 0.8,
+      "channels": {
+        "movement": true,
+        "vision": true,
+        "cover": false
+      }
+    }
+  ]
+}

@@ -18,3 +18,9 @@ Fresh app shell reads an explicit catalog of approved missions. It lists no play
 
 ## Milestone order
 The first meaningful playable benchmark requires actual licensed matching interior assets, complete animation family, native world rendering, operator movement and touch planning, not merely a valid map JSON or passing test. The map editor, character variants, AI, objectives, save/load, and tactical action systems are developed against the same contracts. Device visual and performance approval remains separate from automated tests.
+
+## Door interaction foundation (Step 3.9)
+
+A separate schema-1 door document binds explicit door definitions to existing doorway IDs, preserving the canonical map format. Door leaf geometry and native query collision share a hinge transform. The preview uses provisional dimensional architecture, not approved door art. Movement, visibility and cover masks remain independent. Simulation time owns opening and closing, validates the swept leaf against world movement geometry and operator occupancy, reserves requests per operator, and freezes on tactical pause. Obstructed motion retains its partial transform. Explicit cancellation while paused abandons the pending route rather than skipping actions.
+
+Contextual waypoint actions name a nearby door and wait for the requested state before completing. Closed leaves block path validation; planning an approach, opening, then drawing a passage route is supported. Advance planning through a closed door with an earlier opening action is intentionally deferred. The preview tests use the actual furnished room, and the headless regression checks physical passage, visibility/cover separation, busy requests, obstruction and pause. Dedicated hand interaction clips, finished licensed door artwork, actual device performance and visual approval are still pending. No production mission promotion.
