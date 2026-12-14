@@ -35,7 +35,7 @@ func _idle_state(folder: String,id: String,report: Dictionary) -> Dictionary:
 func _idle(pose,entry: Dictionary,state: Dictionary,id: String,index: int,dt: float) -> bool:
 	return pose.advance(id,state["source"],entry["skeleton"],state["mappings"][index],state["player"],state["clip"],dt,dt)
 
-func _observe(entry: Dictionary,metrics: Dictionary,guard: RefCounted=null) -> bool:
+func _observe(entry: Dictionary,metrics: Dictionary,guard: FloorGuard=null) -> bool:
 	var s: Skeleton3D=entry["skeleton"]
 	var actor: Node3D=entry["root"]
 	if guard!=null and not guard.apply(s,actor,DT):
@@ -65,7 +65,7 @@ func _fixture(index: int,direction: Vector2,standing: Dictionary,crouched: Dicti
 	actor.position=Vector3.ZERO
 	var pose:=Pose.new()
 	var runtime=Library.Runtime.new()
-	var guard: RefCounted=FloorGuard.new() if guard_enabled else null
+	var guard: FloorGuard=FloorGuard.new() if guard_enabled else null
 	var metrics: Dictionary={"previous":{},"frames":0,"peak_step_m":0.0,"minimum_toe_y_m":1.0,"last_pelvis_m":0.0}
 	if not _idle(pose,entry,standing,"idle",index,DT) or not _observe(entry,metrics,guard):
 		return {}
