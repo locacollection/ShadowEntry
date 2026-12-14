@@ -29,7 +29,7 @@ PY
 # Run the exact staged preview on desktop using the same input assets.
 "$godot" --headless --path "$stage" --editor --import 2>&1 | tee "$dist/import.log"
 timeout 30s "$godot" --headless --path "$stage" --check-only --script res://app/developer_preview.gd 2>&1 | tee "$dist/check.log"
-timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --preview-smoke 2>&1 | tee "$dist/smoke.log"
+timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 SE_CONTACT_PROFILE_OUT="$dist/contact_profiles.json" "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --preview-smoke 2>&1 | tee "$dist/smoke.log"
 grep -F 'V2_ANDROID_PREVIEW_READY actors=2' "$dist/smoke.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_ROUTE_EDITOR_SMOKE PASS' "$dist/smoke.log"
@@ -43,7 +43,30 @@ grep -F 'V2_DIRECTIONAL_PREVIEW_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_DIAGONAL_BLEND_SMOKE PASS' "$dist/smoke.log"
 grep -F 'V2_BLEND_CONTACT_REVIEW PASS reviewed=8 approved=0' "$dist/smoke.log"
 test "$(grep -c '^V2_BLEND_CONTACT {' "$dist/smoke.log")" -eq 8
-grep -F 'V2_WORLD_CONTACT_REVIEW PASS reviewed=8 approved=0' "$dist/smoke.log"
+grep -F 'V2_BACKWARD_PREVIEW_READY walk_back_alt_1 ' "$dist/smoke.log"
+grep -F 'V2_WORLD_CONTACT_REVIEW PASS reviewed=8 approved=0 blocked=0' "$dist/smoke.log"
+grep -F 'V2_CONTACT_PROFILE_REVIEW PASS directions=8 actors=2 approved=0' "$dist/smoke.log"
+test "$(grep -c '^V2_CONTACT_PROFILE_REPLAY ' "$dist/smoke.log")" -eq 8
+python - "$dist/contact_profiles.json" <<'PY'
+import json,sys,math
+from pathlib import Path
+report=json.loads(Path(sys.argv[1]).read_text())
+assert report["schema"]==1 and report["approval"] is False
+assert set(report["source_clips"])=={"walk_forward_mocap","walk_back","walk_left","walk_right"}
+assert report["source_clips"]["walk_back"]["source_id"]=="walk_back_alt_1"
+assert len(report["profiles"])==len({p["direction"] for p in report["profiles"]})==8
+for p in report["profiles"]:
+    assert p["approval"] is False and len(p["replay"])==2
+    assert {r["actor"] for r in p["replay"]}=={0,1}
+    assert all(r["status"]=="calibration_candidate" for r in p["replay"])
+    assert 0<=p["lift_m"]<=.04 and .85<=p["stride_scale"]<=1.15
+    for key in ("left","right"):
+        seq=p[key]
+        assert len(seq)==p["samples"] and math.dist(seq[0],seq[-1])<=1e-6
+        assert all(math.hypot(*v)<=.065001 for v in seq)
+        assert all(math.dist(x,y)<=.009001 for x,y in zip(seq,seq[1:]))
+print("V2_CONTACT_PROFILE_CONTRACT PASS")
+PY
 test "$(grep -c '^V2_WORLD_CONTACT_CORRECTION {' "$dist/smoke.log")" -eq 8
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
 
