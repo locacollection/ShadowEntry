@@ -1192,8 +1192,6 @@ func _command(command: String) -> void:
 		if not mission_catalog.contains(target) or not mission_session.begin(target,mission):
 			status.text="Invalid mission selection."
 			return
-		if mission_restarting:
-			return
 		mission_restarting=true
 		running=false
 		tactical_hold=true
@@ -1600,7 +1598,7 @@ func _physics_process(delta: float) -> void:
 		if not running:
 			_fail("Smoke execution did not start.")
 			return
-	if smoke and smoke_started and not smoke_paused:
+	if smoke and not catalog_smoke and smoke_started and not smoke_paused:
 		var follower=actors[1]["follower"]
 		if follower.position_m.distance_to(actors[1]["start"])>0.2:
 			smoke_paused=true
@@ -1616,7 +1614,7 @@ func _physics_process(delta: float) -> void:
 				_fail("Smoke paused route rebase failed.")
 				return
 			print("V2_PAUSED_ROUTE_EDIT_SMOKE PASS")
-	if smoke and smoke_paused and not smoke_resumed:
+	if smoke and not catalog_smoke and smoke_paused and not smoke_resumed:
 		if running or actors[1]["follower"].position_m.distance_to(smoke_hold)>0.0001:
 			_fail("Smoke pause failed.")
 			return
@@ -1635,7 +1633,7 @@ func _physics_process(delta: float) -> void:
 			if not running:
 				_fail("Smoke resume failed.")
 				return
-	if smoke and smoke_resumed and running:
+	if smoke and not catalog_smoke and smoke_resumed and running:
 		var follower=actors[1]["follower"]
 		var runner=actors[1]["action_runner"]
 		if follower.status=="awaiting_action":
