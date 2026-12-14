@@ -243,6 +243,17 @@ jobs:
               assert body[:8]==b"\x89PNG\r\n\x1a\n" and hashlib.sha256(body).hexdigest()==digest
           print("V2_BEDROOM_VALIDATION PASS")
           PY
+      - name: Acquire and normalize licensed living room candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          for asset in sofa_03 modern_coffee_table_01; do
+            python dev/production/tools/polyhaven_intake.py "$asset" model ".work/bedroom-sources/$asset"
+          done
+          "$PWD/.work/blender-4.5.3-linux-x64/blender" --background --factory-startup --python-exit-code 1 --python dev/production/bedroom/author_interior_candidates.py -- "$PWD/.work/bedroom-sources" "$PWD/.work/interior-review"
+          for asset in sofa_03 modern_coffee_table_01; do
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs ".work/interior-review/$asset.glb" ".work/interior-review/$asset-validation.json"
+          done
       - name: Verify integrated character and furnished room
         shell: bash
         run: |
