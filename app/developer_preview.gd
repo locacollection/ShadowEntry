@@ -752,7 +752,7 @@ func _build_ui() -> void:
 			camera_button=button
 	var edit_row:=HBoxContainer.new()
 	panel.add_child(edit_row)
-	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"],["Crouch / Stand","stance"]]:
+	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"],["Crouch / Stand","stance"],["Cancel door route","cancel_door"]]:
 		var button:=Button.new()
 		button.text=item[0]
 		button.custom_minimum_size=Vector2(130,56)
@@ -1023,6 +1023,18 @@ func _command(command: String) -> void:
 	var entry: Dictionary=actors[selected]
 	var f=entry["follower"]
 	var plan=entry["plan"]
+	if command=="cancel_door":
+		if running or f.status!="awaiting_action" or not entry["action_runner"].pending_door():
+			status.text="Pause a pending door action before cancelling its route."
+			return
+		door_runtime.abort_owner(selected)
+		_reset_edit()
+		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear)
+		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear)
+		entry["follower"].copy_facing(f)
+		entry["action_runner"]=Actions.new()
+		status.text="Door route cancelled. Leaf remains at its current angle."
+		return
 	if command=="stance":
 		if f.status=="awaiting_action":
 			status.text="Finish the pending waypoint sequence before changing stance manually."
