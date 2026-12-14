@@ -161,7 +161,13 @@ for label,clip in CLIPS.items():
         expected_direction=[float(expected.x),float(-expected.y)]
     segment_children={stem+"_"+side:child+"_"+side for side in ("l","r") for stem,child in (("thigh","calf"),("calf","foot"),("foot","ball"))}
     segment_children={name:child for name,child in segment_children.items() if name in links and child in links}
-    local_segments={name:dst.data.bones[name].matrix_local.inverted().to_3x3() @ (dst.data.bones[child].head_local-dst.data.bones[name].head_local) for name,child in segment_children.items()}
+    arm_segments={stem+"_"+side:child+"_"+side for side in ("l","r") for stem,child in (("upperarm","lowerarm"),("lowerarm","hand"))}
+    if not all(name in links and child in links for name,child in arm_segments.items()):
+        raise ValueError("Incomplete arm segment mapping")
+    all_segments={**segment_children,**arm_segments}
+    local_segments={name:dst.data.bones[name].matrix_local.inverted().to_3x3() @ (dst.data.bones[child].head_local-dst.data.bones[name].head_local) for name,child in all_segments.items()}
+    arm_alignment_min_dot=1.0
+    arm_samples=0
     hip=dst.pose.bones["pelvis"]; source_hip=links["pelvis"]
     source_rest_hip=src.rest_world[source_hip].translation
     # Review jog at a slower cadence without changing its authored key poses.
@@ -188,8 +194,14 @@ for label,clip in CLIPS.items():
             if p.name in links:
                 delta_rotation=source_pose[links[p.name]].to_quaternion().normalized() @ src_rest[p.name].inverted()
                 desired=(alignment @ delta_rotation @ alignment.inverted() if moving else delta_rotation) @ dst_rest[p.name]
-                # Preserve the two idle controls; repair only rejected moving clips.
-                if moving and p.name in segment_children:
+                # Preserve the existing leg retargeting. Independently align the
+                # upper/forearm segments to the real sampled source joint directions,
+                # including idle: copied rest rotations alone can splay the arms.
+                if p.name in arm_segments:
+                    child=arm_segments[p.name]
+                    direction=alignment @ (source_pose[links[child]].translation-source_pose[links[p.name]].translation)
+                    desired=align_segment(desired,local_segments[p.name],direction)
+                elif moving and p.name in segment_children:
                     child=segment_children[p.name]
                     direction=alignment @ (source_pose[links[child]].translation-source_pose[links[p.name]].translation)
                     desired=align_segment(desired,local_segments[p.name],direction)
@@ -212,6 +224,17 @@ for label,clip in CLIPS.items():
             if horizontal.length>.35: raise ValueError("In-place pelvis displacement outlier")
         hip.location=world_to_hip @ (horizontal+Vector((0,0,dz)))
         bpy.context.view_layer.update()
+        # Check the resulting native pose geometry, not the desired quaternion.
+        for name,child in arm_segments.items():
+            source_direction=alignment @ (source_pose[links[child]].translation-source_pose[links[name]].translation)
+            target_direction=(dst.matrix_world @ dst.pose.bones[child].head)-(dst.matrix_world @ dst.pose.bones[name].head)
+            if min(source_direction.length,target_direction.length)<1e-6:
+                raise ValueError("Degenerate baked arm segment")
+            dot=source_direction.normalized().dot(target_direction.normalized())
+            if not math.isfinite(dot) or dot<.995:
+                raise ValueError("Baked arm direction differs from source: "+name+" "+str(dot))
+            arm_alignment_min_dot=min(arm_alignment_min_dot,dot)
+            arm_samples+=1
         correction=0.0
         if moving:
             # Match the source's absolute lowest toe height, including its flight
@@ -281,6 +304,9 @@ for label,clip in CLIPS.items():
             axis_report["candidate_count"]=len(axis_trials)
             print("V2_CROUCH_AXIS_CONTACT",label,json.dumps(axis_report,allow_nan=False),flush=True)
 
+    if arm_samples!=(count+1)*4:
+        raise ValueError("Incomplete arm alignment evidence")
+    print("V2_ARM_SEGMENT_ALIGNMENT",label,arm_samples,arm_alignment_min_dot,flush=True)
     if len(moved)<5: raise ValueError("Insufficient transferred motion "+clip)
     baked=dst.animation_data.action;baked.name=label
     # Source node data was sampled directly; no source objects entered this scene.
@@ -294,6 +320,7 @@ for label,clip in CLIPS.items():
     removed_scale_channels=strip_redundant_scale(file)
     (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
     results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"source_duration_s":duration,"time_stretch":time_stretch,"ground_offset_range_m":[min(ground_offsets),max(ground_offsets)],"retarget_method":"grounded_segment_v3" if moving else "rest_rotation_v1","approval":False})
+    results[-1]["arm_alignment"]={"method":"source_segment_direction_v1","samples":arm_samples,"minimum_dot":arm_alignment_min_dot,"approval":False}
     if mocap:
         results[-1].update({"source_recording":row["source_recording"],"recording_sha256":row["source_sha256"],"source_cycle_sha256":row["sha256"],"source_window_frames":[row["start_frame"],row["end_frame"]],"source_direction":row["direction"],"expected_direction_xz":expected_direction,"source_major_speed_mps":row["major_speed_mps"],"source_license":report["license"],"source_credit":report["credit"],"retarget_method":"grounded_segment_mocap_v3_ik" if leg_report["applied"] else ("grounded_segment_mocap_v2" if contact_report["applied"] else "grounded_segment_mocap_v1"),"contact_correction":contact_report,"leg_contact_ik":leg_report})
     if crouch_review:
