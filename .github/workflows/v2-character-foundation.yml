@@ -11,6 +11,7 @@ on:
       - 'dev/production/animations/**'
       - 'dev/production/mocap/**'
       - 'editor/review/native_motion_render.gd'
+      - 'editor/review/backward_contact_review.gd'
       - 'dev/production/equipment/**'
       - 'editor/review/character_assembly.gd'
       - 'editor/review/assembled_character_render.gd'
@@ -386,6 +387,45 @@ jobs:
           python dev/production/mocap/native_quality.py .work/directional-retarget | tee .work/directional-quality.log
           grep -F 'V2_DIRECTIONAL_NATIVE_QUALITY PASS reviewed=4' .work/directional-quality.log
           grep -E '^V2_DIRECTIONAL_NATIVE_QUALITY ' .work/directional-quality.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare independent backward source cycles and diagonal contact
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/backward_alternatives.py -- "$PWD/.work/mocap-review" "$PWD/.work/mocap-cycles" "$PWD/.work/backward-alternatives" 2>&1 | tee .work/backward-source.log
+          grep -F 'V2_BACKWARD_ALTERNATIVES PASS' .work/backward-source.log
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/backward-alternatives" "$PWD/.work/appearance-navy" "$PWD/.work/backward-retarget" --mocap-backward-review 2>&1 | tee .work/backward-retarget.log
+          for file in .work/backward-retarget/walk_back_alt_*.glb; do
+            NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs "$file" "${file%.glb}-validation.json"
+          done
+          export SE_RETARGET_REVIEW="$PWD/.work/backward-retarget"
+          export SE_CHARACTER_REVIEW="$PWD/.work/appearance-navy"
+          export SE_MOTION_FAMILY=100STYLE_backward_review
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/native_motion_render.gd 2>&1 | tee .work/backward-native.log
+          grep -F 'V2_NATIVE_MOTION_REVIEW failures=0' .work/backward-native.log
+          python dev/production/mocap/backward_quality.py .work/backward-retarget .work/directional-retarget | tee .work/backward-quality.log
+          export SE_BACKWARD_BASELINE="$PWD/.work/directional-retarget"
+          export SE_BACKWARD_ALTERNATIVES="$PWD/.work/backward-retarget"
+          timeout 180s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://editor/review/backward_contact_review.gd 2>&1 | tee .work/backward-contact.log
+          grep -F 'V2_BACKWARD_CONTACT_REVIEW PASS' .work/backward-contact.log
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/backward-native.log .work/backward-contact.log; then exit 1; fi
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          folder=Path(".work/backward-retarget")
+          source=json.loads((folder/"retarget_report.json").read_text())
+          report=json.loads((folder/"backward_contact_report.json").read_text())
+          assert report["approval"] is False
+          assert len(report["candidates"])==len(source["clips"])+1
+          assert {r["id"] for r in report["candidates"]}=={"walk_back"}|{r["id"] for r in source["clips"]}
+          print("## Independent backward candidate comparison (review only)")
+          for row in report["candidates"]:
+              print(f'- {row["id"]}: {row["status"]}, {row.get("passing",0)}/3 corrected backward directions passing')
+              for direction,trial in row.get("directions",{}).items():
+                  print(f'  - {direction}: {trial["baseline"]["median_world_slip_mps"]:.4f} → {trial["corrected"]["median_world_slip_mps"]:.4f} m/s; {trial["corrected"]["status"]}')
+          PY
 
       - name: Review calibrated walking and crouch motion in furnished room
         shell: bash

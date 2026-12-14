@@ -173,6 +173,14 @@ func _run() -> void:
 	var report := Assembly._read(dir.path_join("retarget_report.json"))
 	var base := Assembly._read(character_dir.path_join("clothed_report.json"))
 	var expected: Array= MOCAP_CLIPS if OS.get_environment("SE_MOTION_FAMILY")=="100STYLE" else CLIPS
+	if OS.get_environment("SE_MOTION_FAMILY")=="100STYLE_backward_review":
+		expected=[]
+		if report.get("source_family")!="100STYLE_backward_review" or not report.get("clips") is Array or report["clips"].is_empty() or report["clips"].size()>4:
+			push_error("Invalid alternative backward review family")
+			quit(1)
+			return
+		for i in range(report["clips"].size()):
+			expected.append("walk_back_alt_"+str(i+1))
 	if expected==MOCAP_CLIPS and report.get("source_family")!="100STYLE":
 		push_error("Wrong directional motion family")
 		quit(1)
