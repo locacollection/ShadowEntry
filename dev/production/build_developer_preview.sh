@@ -34,6 +34,12 @@ grep -F 'V2_ANDROID_PREVIEW_READY actors=2' "$dist/smoke.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/smoke.log"
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
 
+# Automated review is the default; only explicit --apk requests export.
+if [[ "${1:-}" != "--apk" ]]; then
+  echo "V2_PREVIEW_VALIDATION PASS (no APK requested)"
+  exit 0
+fi
+
 # Godot 4.8 official templates and SDK. Prebuilt APK export, not a custom Gradle build.
 export XDG_DATA_HOME="$work/preview-xdg-data"
 export XDG_CONFIG_HOME="$work/preview-xdg-config"
