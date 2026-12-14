@@ -194,16 +194,33 @@ func _build_room(directory: String) -> String:
 	var directional_quality:=Assembly._read(directional_dir.path_join("directional_quality_report.json"))
 	if directional_report.get("approval")!=false or directional_quality.get("approval")!=false or directional_report.get("source_family")!="100STYLE" or directional_report.get("target_sha256")!=base.get("sha256"):
 		return "Directional source identity failed."
+	var backward_dir:=directory.path_join("backward-retarget")
+	var backward_report:=Assembly._read(backward_dir.path_join("retarget_report.json"))
+	var backward_quality:=Assembly._read(backward_dir.path_join("backward_quality_report.json"))
+	var backward_comparison:=Assembly._read(backward_dir.path_join("backward_contact_report.json"))
+	if backward_report.get("approval")!=false or backward_quality.get("approval")!=false or backward_comparison.get("approval")!=false or backward_report.get("source_family")!="100STYLE_backward_review" or backward_report.get("target_sha256")!=base.get("sha256"):
+		return "Backward alternative identity failed."
+	var backward_rows: Array=backward_comparison["candidates"].filter(func(row): return row.get("id")=="walk_back_alt_1")
+	if backward_rows.size()!=1 or int(backward_rows[0].get("passing",0))!=3 or backward_rows[0].get("approval")!=false:
+		return "Backward alternative not qualified."
 	for id in CLIPS:
 		var is_directional: bool=id in CARDINAL
 		var motion_folder:=directional_dir if is_directional else motion_dir
 		var selected_report:=directional_report if is_directional else report
 		var selected_quality:=directional_quality if is_directional else quality
-		var rows: Array=selected_report["clips"].filter(func(row): return row.get("id")==id)
-		var scores: Array=selected_quality["clips"].filter(func(row): return row.get("id")==id)
+		var source_id: String=id
+		if id=="walk_back":
+			source_id="walk_back_alt_1"
+			motion_folder=backward_dir
+			selected_report=backward_report
+			selected_quality=backward_quality
+		var rows: Array=selected_report["clips"].filter(func(row): return row.get("id")==source_id)
+		var scores: Array=selected_quality["clips"].filter(func(row): return row.get("id")==source_id)
 		if rows.size()!=1 or scores.size()!=1 or scores[0].get("status")!="calibration_candidate" or not scores[0].get("reasons",[]).is_empty():
 			return "Motion is blocked: "+id
-		var source:=Assembly._verified_model(motion_folder.path_join(id+".glb"),String(rows[0]["sha256"]),motion_folder.path_join(id+"-validation.json"))
+		if id=="walk_back" and (rows[0].get("source_window_frames")!=[3075.0,3112.0] or rows[0].get("source_recording")!="Neutral_BW"):
+			return "Unexpected backward source window."
+		var source:=Assembly._verified_model(motion_folder.path_join(source_id+".glb"),String(rows[0]["sha256"]),motion_folder.path_join(source_id+"-validation.json"))
 		if source==null:
 			return "Motion import failed."
 		add_child(source)
@@ -227,7 +244,9 @@ func _build_room(directory: String) -> String:
 			if mapping.size()!=53:
 				return "Rig rest mismatch."
 			indices.append(mapping)
-		clips[id]={"player":player,"clip":player.get_animation(playable[0]),"source":skeleton,"indices":indices,"score":scores[0]}
+		clips[id]={"player":player,"clip":player.get_animation(playable[0]),"source":skeleton,"indices":indices,"score":scores[0],"source_id":source_id,"sha256":rows[0]["sha256"]}
+		if id=="walk_back":
+			print("V2_BACKWARD_PREVIEW_READY ",source_id," ",rows[0]["sha256"])
 		if is_directional:
 			var expected: Array=scores[0]["expected_direction_xz"]
 			var phase_info: Dictionary=scores[0].get("phase_alignment",{})
