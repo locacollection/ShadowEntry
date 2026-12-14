@@ -7,7 +7,7 @@ var _rows: Dictionary={}
 var _order: Array[String]=[]
 var default_id: String=""
 
-func configure(map: Dictionary,manifest: Variant,documents: Dictionary) -> bool:
+func configure(map: Dictionary,manifest: Variant,documents: Dictionary,population: Variant=null) -> bool:
 	if not _rows.is_empty() or not manifest is Dictionary or manifest.get("schema")!=1 or manifest.get("map_id")!=map.get("id") or not manifest.get("missions") is Array or manifest["missions"].is_empty() or manifest["missions"].size()>MAX_MISSIONS:
 		return false
 	var rows: Dictionary={}
@@ -18,7 +18,7 @@ func configure(map: Dictionary,manifest: Variant,documents: Dictionary) -> bool:
 		var id: String=row["id"]
 		if not documents.has(id):
 			return false
-		var definition:=Goals.resolve(map,documents[id])
+		var definition:=Goals.resolve(map,documents[id],population)
 		if definition.is_empty() or definition["id"]!=id:
 			return false
 		rows[id]={"title":row["title"],"document":documents[id].duplicate(true),"total":definition["objectives"].size(),"limit":definition["time_limit"]}
