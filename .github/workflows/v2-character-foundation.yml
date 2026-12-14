@@ -9,6 +9,7 @@ on:
       - 'editor/review/character_assembly.gd'
       - 'editor/review/assembled_character_render.gd'
       - 'editor/review/integrated_character_room_render.gd'
+      - 'editor/review/equipped_room_motion.gd'
       - 'editor/review/bedroom_candidates.gd'
       - 'editor/review/bedroom_placements.json'
       - 'editor/review/lighting_*.json'
@@ -341,3 +342,22 @@ jobs:
           python dev/production/animations/locomotion_quality.py .work/retarget-review | tee .work/locomotion-quality.log
           grep -F 'V2_LOCOMOTION_QUALITY PASS reviewed=5 approved=0' .work/locomotion-quality.log
           grep -E '^V2_LOCOMOTION_QUALITY ' .work/locomotion-quality.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Review calibrated walking and crouch motion in furnished room
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          export SE_BEDROOM_SOURCES="$PWD/.work/bedroom-sources"
+          export SE_BEDROOM_REVIEW="$PWD/.work/bedroom-review"
+          export SE_CHARACTER_REVIEW="$PWD/.work/appearance-navy"
+          export SE_CHARCOAL_REVIEW="$PWD/.work/appearance-charcoal"
+          export SE_KIT_REVIEW="$PWD/.work/assembly-kit"
+          export SE_ROOM_MOTION_REVIEW="$PWD/.work/retarget-review"
+          timeout 30s "$godot" --headless --path "$GITHUB_WORKSPACE" --check-only --script res://editor/review/integrated_character_room_render.gd 2>&1 | tee .work/equipped-motion-check.log
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/integrated_character_room_render.gd 2>&1 | tee .work/equipped-motion.log
+          grep -F 'V2_EQUIPPED_MOTION PASS actors=2 frames=3 approved=0' .work/equipped-motion.log
+          test "$(grep -c '^V2_EQUIPPED_MOTION_FRAME ' .work/equipped-motion.log)" -eq 3
+          test "$(grep '^V2_EQUIPPED_MOTION_FRAME ' .work/equipped-motion.log | sed 's/.*sha256=//' | sort -u | wc -l)" -eq 3
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/equipped-motion-check.log .work/equipped-motion.log; then exit 1; fi
+          grep -E '^V2_EQUIPPED_' .work/equipped-motion.log >> "$GITHUB_STEP_SUMMARY"
