@@ -67,10 +67,10 @@ for asset in IDS:
     root,dims,report=imported(asset)
     # Keep source dimensions; rotate/scale only after review, never auto-fit.
     if asset=="sofa_03":
-        if not 2.2<=dims.x<=2.85 or not .45<=dims.y<=1.15 or not .6<=dims.z<=1.6:
+        if not 2.2<=dims.x<=2.75 or not .45<=dims.y<=1.15 or not .6<=dims.z<=1.6:
             raise ValueError("Sofa dimensions outside placement allowance: "+str(dims))
     else:
-        if not .8<=dims.x<=1.4 or not .35<=dims.y<=.95 or not .2<=dims.z<=.8:
+        if not .8<=dims.x<=1.4 or not .35<=dims.y<=.8 or not .2<=dims.z<=.8:
             raise ValueError("Coffee table dimensions outside placement allowance: "+str(dims))
     rows.append(report)
 (out/"interior_report.json").write_text(json.dumps({"schema":1,"approval":False,"status":"candidate","assets":rows},indent=2)+"\n")
