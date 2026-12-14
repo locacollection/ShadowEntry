@@ -39,3 +39,33 @@ jobs:
           "$PWD/.work/blender-4.5.3-linux-x64/blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/analyze.py -- "$PWD/.work/mocap-review" 2>&1 | tee .work/mocap-analysis.log
           grep -F 'V2_MOCAP_WINDOWS PASS' .work/mocap-analysis.log
           grep -F 'V2_MOCAP_WINDOWS' .work/mocap-analysis.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Extract root-normalized source loops and measure unmodified seams
+        run: |
+          set -euo pipefail
+          "$PWD/.work/blender-4.5.3-linux-x64/blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/extract_cycles.py -- "$PWD/.work/mocap-review" "$PWD/.work/mocap-cycles" 2>&1 | tee .work/mocap-cycles.log
+          grep -F 'V2_MOCAP_CYCLES PASS reviewed=4' .work/mocap-cycles.log
+          grep -E '^V2_MOCAP_CYCLE' .work/mocap-cycles.log >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          sys.path.insert(0,"dev/production/animations")
+          from motion_source import inspect,read_glb
+          folder=Path(".work/mocap-cycles")
+          report=json.loads((folder/"cycle_report.json").read_text())
+          assert report["approval"] is False and report["license"]=="CC-BY-4.0"
+          assert {r["direction"] for r in report["clips"]}=={"forward","backward","left","right"}
+          for row in report["clips"]:
+              assert row["approval"] is False
+              path=folder/(row["id"]+".glb")
+              if row["status"]!="cycle_candidate":
+                  assert not path.exists()
+                  continue
+              data=path.read_bytes()
+              assert hashlib.sha256(data).hexdigest()==row["sha256"]
+              doc,_=read_glb(data)
+              assert not any(k in doc for k in ("meshes","skins","images","materials"))
+              assert len(inspect(data)["clips"])==1 and row["root_drift_m"]<=.002
+              assert row["toe_seam_m"]<=.10 and min(row["toe_contact_samples"])>=3
+          print("V2_MOCAP_CYCLE_CONTRACT PASS")
+          PY
