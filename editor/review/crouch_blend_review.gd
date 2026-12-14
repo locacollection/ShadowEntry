@@ -156,7 +156,7 @@ func _run() -> void:
 			_fail("Invalid crouch correction profile "+label)
 			return
 		var profile: Dictionary=decoded
-		var passing:=raw["posture"]["passing"] and trial["result"]["status"]=="calibration_candidate"
+		var passing: bool=bool(raw["posture"]["passing"]) and trial["result"]["status"]=="calibration_candidate"
 		for index in range(2):
 			var replay:=_cycle(index,mix,direction,step,count,profile)
 			if replay.is_empty():
