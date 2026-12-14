@@ -1,6 +1,7 @@
 extends Node
 ## Simulation registry; independent from renderer, fog, and operator selection.
 const Document=preload("res://game/maps/mission_entities_document.gd")
+const Map=preload("res://game/maps/map_document.gd")
 const Civilian=preload("res://game/actors/civilian_state.gd")
 const Clearance=preload("res://game/planning/route_clearance.gd")
 var active:=false
@@ -64,7 +65,7 @@ func _clear(a: Vector2,b: Vector2,id: String) -> bool:
 		var item: Dictionary=_entries[other]
 		others.append({"point":item["state"].position_m,"radius":item["radius"]})
 	for row in others:
-		if not row is Dictionary or not row.get("point") is Vector2 or not row["point"].is_finite() or not Document.Map._number(row.get("radius"),0.05,2.0):
+		if not row is Dictionary or not row.get("point") is Vector2 or not row["point"].is_finite() or not Map._number(row.get("radius"),0.05,2.0):
 			return false
 		var p: Vector2=row["point"]
 		var closest:=a if a.distance_squared_to(b)<0.00000001 else Geometry2D.get_closest_point_to_segment(p,a,b)
