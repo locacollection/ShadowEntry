@@ -7,12 +7,14 @@ var _camera: Camera3D
 var _bounds: Rect2
 var _touches: Dictionary={}
 var _initial_position: Vector3
+var _initial_basis: Basis
 var _initial_size: float
 
 func _init(camera: Camera3D,bounds: Rect2) -> void:
 	_camera=camera
 	_bounds=bounds
 	_initial_position=camera.position
+	_initial_basis=camera.basis
 	_initial_size=camera.size
 
 func reset_gesture() -> void:
@@ -21,6 +23,7 @@ func reset_gesture() -> void:
 func reset_view() -> void:
 	reset_gesture()
 	_camera.position=_initial_position
+	_camera.basis=_initial_basis
 	_camera.size=_initial_size
 
 func world_point(screen: Vector2) -> Vector2:
