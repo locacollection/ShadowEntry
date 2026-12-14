@@ -1,6 +1,6 @@
 extends RefCounted
 ## Neutral non-combat simulation, independent of render visibility.
-## Author two or more bounded waypoints; pause and obstacles never teleport.
+## Author bounded movement waypoints or one stationary point; pause and obstacles never teleport.
 const MAX_POINTS:=32
 const TURN_SPEED:=3.0
 const WAIT_SECONDS:=0.6
@@ -19,8 +19,10 @@ var _speed:=0.0
 var _wait:=0.0
 var _clear: Callable
 
-func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell_s: float=WAIT_SECONDS,behavior: String="loop") -> bool:
+func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell_s: float=WAIT_SECONDS,behavior: String="loop",stationary_yaw: float=0.0) -> bool:
 	if not _points.is_empty() or points.is_empty() or points.size()>MAX_POINTS or not is_finite(speed) or speed<0.1 or speed>1.5 or not clearance.is_valid() or not is_finite(dwell_s) or dwell_s<0.1 or dwell_s>10.0 or behavior not in ["loop","once","stationary"]:
+		return false
+	if not is_finite(stationary_yaw) or absf(stationary_yaw)>PI or (behavior!="stationary" and stationary_yaw!=0.0):
 		return false
 	if behavior=="stationary":
 		if points.size()!=1 or not points[0].is_finite() or not bool(clearance.call(points[0],points[0])):
@@ -40,6 +42,7 @@ func configure(points: PackedVector2Array,speed: float,clearance: Callable,dwell
 	position_m=points[0]
 	if behavior=="stationary":
 		_index=0
+		yaw=stationary_yaw
 		status="stationary"
 		return true
 	_index=1

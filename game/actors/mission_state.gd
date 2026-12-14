@@ -63,6 +63,9 @@ func tick(delta: float,positions: Dictionary,door_states: Dictionary,entity_stat
 		"civilian_check_in":
 			var state: Variant=entity_states.get(goal["entity_id"])
 			achieved=state is Dictionary and state.get("checked_in") is bool and state["checked_in"]
+		"civilian_arrival":
+			var arrival_state: Variant=entity_states.get(goal["entity_id"])
+			achieved=arrival_state is Dictionary and arrival_state.get("behavior")=="once" and arrival_state.get("arrived") is bool and arrival_state["arrived"]
 	if achieved:
 		completed+=1
 		if completed==total():

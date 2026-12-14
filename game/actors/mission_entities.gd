@@ -89,7 +89,7 @@ func reset() -> bool:
 		var radius:=float(definition["radius"])
 		_entries[id]={"state":Civilian.new(),"radius":radius,"clearance":Clearance.new(_space,_map,radius,_height)}
 		var entity: Civilian=_entries[id]["state"]
-		if not entity.configure(definition["points"],_speed,_clear.bind(id),float(definition["dwell_s"]),String(definition["behavior"])):
+		if not entity.configure(definition["points"],float(definition.get("speed_m_s",_speed)),_clear.bind(id),float(definition["dwell_s"]),String(definition["behavior"]),float(definition["stationary_yaw"])):
 			_entries=previous
 			return false
 	return true
