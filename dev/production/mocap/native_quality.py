@@ -37,6 +37,7 @@ def main(folder):
         residual=r["median_residual_mps"]
         r["comparison_to_pr225"]={"previous_residual_mps":BASELINE[id],"change_mps":None if residual is None else residual-BASELINE[id]}
         r["contact_correction"]=row.get("contact_correction")
+        r["leg_contact_ik"]=row.get("leg_contact_ik")
         results.append(r)
         print("V2_DIRECTIONAL_NATIVE_QUALITY",json.dumps(r,allow_nan=False,separators=(",",":")))
     (folder/"directional_quality_report.json").write_text(json.dumps({"schema":1,"approval":False,"clips":results},indent=2,allow_nan=False)+"\n")
