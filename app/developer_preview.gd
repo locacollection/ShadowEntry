@@ -64,6 +64,9 @@ var smoke_pause_ticks:=0
 var smoke_hold:=Vector2.ZERO
 var smoke_directional:=false
 var smoke_seen: Dictionary={}
+var smoke_diagonal_seen: Dictionary={}
+var gait_axes: Dictionary={}
+var gait_speeds: Dictionary={}
 
 func _ready() -> void:
 	_build_ui()
@@ -222,6 +225,14 @@ func _build_room(directory: String) -> String:
 				return "Rig rest mismatch."
 			indices.append(mapping)
 		clips[id]={"player":player,"clip":player.get_animation(playable[0]),"source":skeleton,"indices":indices,"score":scores[0]}
+		if is_directional:
+			var expected: Array=scores[0]["expected_direction_xz"]
+			var phase_info: Dictionary=scores[0].get("phase_alignment",{})
+			var offset:=float(phase_info.get("phase_offset_cycles",-1.0))
+			if offset<0.0 or offset>=1.0 or not is_finite(offset):
+				return "Directional phase metadata missing."
+			gait_axes[id]=Vector2(float(expected[0]),float(expected[1]))
+			gait_speeds[id]=_gait_speed(id)
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.size=9.5
@@ -242,19 +253,20 @@ func _build_room(directory: String) -> String:
 
 # Resolve using the rig's actual anatomical axes, not screen-left/right.
 # A 3D yaw maps +Z toward +X; the corresponding XZ Vector2 rotation is negative.
-func _gait(displacement: Vector2,facing: float) -> String:
+func _mix(displacement: Vector2,facing: float) -> Dictionary:
 	if displacement.length_squared()<0.00000001:
-		return "walk_forward_mocap"
-	var local:=displacement.normalized().rotated(facing)
-	var best: String="walk_forward_mocap"
-	var alignment: float=-2.0
+		return {"weights":{"walk_forward_mocap":1.0},"speed":_gait_speed("walk_forward_mocap")}
+	return PoseTransition.directional_mix(displacement,facing,gait_axes,gait_speeds)
+
+func _pose_movement(entry: Dictionary,mix: Dictionary,dt: float,distance: float) -> bool:
+	var states: Array[Dictionary]=[]
+	var i:=actors.find(entry)
 	for id in CARDINAL:
-		var expected: Array=clips[id]["score"]["expected_direction_xz"]
-		var dot:=local.dot(Vector2(float(expected[0]),float(expected[1])))
-		if dot>alignment:
-			alignment=dot
-			best=id
-	return best
+		if not mix["weights"].has(id):
+			continue
+		var state: Dictionary=clips[id]
+		states.append({"source":state["source"],"player":state["player"],"clip":state["clip"],"mapping":state["indices"][i],"weight":mix["weights"][id],"speed":gait_speeds[id],"offset":state["score"]["phase_alignment"]["phase_offset_cycles"]})
+	return entry["pose_transition"].advance_directional(states,entry["skeleton"],dt,distance)
 
 func _gait_speed(id: String) -> float:
 	var score: Dictionary=clips[id]["score"]
@@ -875,16 +887,26 @@ func _physics_process(delta: float) -> void:
 		var heading: float=f.facing_rad
 		if not f.fixed_facing and f.look_target==null and tangent.length_squared()>0.00000001:
 			heading=atan2(tangent.x,tangent.y)
-		var gait:=_gait(tangent,heading)
-		f.set_speed_mps(_gait_speed(gait))
+		var mix:=_mix(tangent,heading)
+		if mix.is_empty() or not f.set_speed_mps(float(mix["speed"])):
+			_fail("Invalid directional speed.")
+			return
 		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
 		if travelled>0:
-			gait=_gait(f.position_m-before,f.facing_rad)
+			mix=_mix(f.position_m-before,f.facing_rad)
 			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
-			_pose(entry,gait,delta,travelled/_gait_speed(gait))
+			if mix.is_empty() or not _pose_movement(entry,mix,delta,travelled):
+				_fail("Invalid directional pose mix.")
+				return
 			if smoke and smoke_directional and entry==actors[1]:
-				smoke_seen[gait]=true
+				var weights: Dictionary=mix["weights"]
+				if weights.size()==1:
+					smoke_seen[weights.keys()[0]]=true
+				elif weights.size()==2:
+					var pair: Array=weights.keys()
+					pair.sort()
+					smoke_diagonal_seen[str(pair)]=true
 		elif running or f.status in ["idle","completed","blocked"]:
 			_pose(entry,"idle",delta,delta)
 			if running and (f.fixed_facing or f.look_target!=null):
@@ -902,10 +924,11 @@ func _physics_process(delta: float) -> void:
 	_draw_routes()
 	if smoke and smoke_directional and not running:
 		var f=actors[1]["follower"]
-		if smoke_seen.size()!=4 or not f.fixed_facing or absf(f.facing_rad)>0.01 or f.position_m.distance_to(actors[1]["start"]+Vector2(0.8,0))>0.002:
-			_fail("Directional movement smoke failed: "+str(smoke_seen))
+		if smoke_seen.size()!=4 or smoke_diagonal_seen.size()!=4 or not f.fixed_facing or absf(f.facing_rad)>0.01 or f.position_m.distance_to(actors[1]["start"]+Vector2(0.8,0))>0.002:
+			_fail("Directional movement smoke failed: "+str(smoke_seen)+" diagonals="+str(smoke_diagonal_seen))
 			return
 		print("V2_DIRECTIONAL_PREVIEW_SMOKE PASS ",smoke_seen)
+		print("V2_DIAGONAL_BLEND_SMOKE PASS ",smoke_diagonal_seen)
 		print("V2_ANDROID_PREVIEW_SMOKE PASS")
 		get_tree().quit(0)
 		return
@@ -930,7 +953,7 @@ func _physics_process(delta: float) -> void:
 			print("V2_WAYPOINT_ACTION_SMOKE PASS")
 			var plan=actors[1]["plan"]
 			actors[1]["follower"].set_fixed_facing(0.0)
-			for offset in [Vector2(0,-0.45),Vector2(0.45,-0.45),Vector2(0.45,0),Vector2.ZERO]:
+			for offset in [Vector2(0,-0.45),Vector2(0.45,-0.45),Vector2(0.45,0),Vector2.ZERO,Vector2(0.3,-0.3),Vector2(0.6,0),Vector2(0.3,0.3),Vector2.ZERO]:
 				if plan.append(goal+offset)<0:
 					_fail("Directional fixture route blocked.")
 					return
