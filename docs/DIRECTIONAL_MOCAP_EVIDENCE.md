@@ -30,3 +30,11 @@ PR #224 produced four cycle candidates (forward 43 frames, backward 38, left 38,
 The existing retarget solver now supports an explicit 100STYLE mode without replacing the baseline CC0 animations. It retains bounded lateral pelvis sway as well as vertical displacement, applies semantic joint and segment alignment, and produces a separate directional review directory. The review carries recording and cycle hashes, original frame ranges, license/credit, source speeds and expected native direction. All four must import into Godot on the same dressed 53-bone rest skeleton, without root drift or animated scale. Native foot traces are compared against source/bake traces; estimated planted-foot travel must point within 30 degrees of its intended cardinal axis and stay near scaled measured source speed. Failed candidates are classified as blocked, not used by the preview.
 
 No directional asset is registered for production or shipped by this change. Native measurements and subsequent gameplay-scale visual review are separate gates; diagonal locomotion is not yet qualified.
+
+## Contact consistency correction
+
+PR #225 rendered all four retargets and passed the structural native checks. Only forward qualified for calibration; backward, left and right were blocked exclusively by inconsistent low-toe contact velocity. Their measured residuals were 0.2171, 0.1701 and 0.1808 m/s, respectively.
+
+The next bake fits a bounded periodic horizontal pelvis offset against the existing low-toe contact samples. The correction is limited to 0.065 m total displacement and 0.018 m per 30 Hz frame, has zero mean and identical endpoint offsets, and cannot change vertical motion, bone rotations or original loop seam. Candidate corrections are scored against direction, scaled recording speed and contact residual; clean input is left unchanged. Actual Blender poses are remeasured after keyframe changes and compared to the expected translation. The original quality thresholds are retained, and Godot metrics are compared to the PR #225 native baseline.
+
+Low toe height is only a contact hypothesis, not proof of a planted shoe. This is a calibration correction, not an IK-based foot lock or visual approval. If a direction still fails its gate, it remains blocked.
