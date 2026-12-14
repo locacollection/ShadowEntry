@@ -266,6 +266,14 @@ for label,clip in CLIPS.items():
         _,trials=independent_candidates(target_feet,expected_direction,row["major_speed_mps"]*ratio)
         target_feet,leg_report=bake_independent_legs(dst,scene,target_feet,trials,expected_direction,row["major_speed_mps"]*ratio)
         print("V2_LEG_CONTACT_IK",label,json.dumps(leg_report,allow_nan=False),flush=True)
+        axis_report=None
+        if crouch_review and row["direction"] in ("left","right"):
+            from axis_contact_fit import candidates as axis_candidates
+            _,axis_trials=axis_candidates(target_feet,expected_direction,row["major_speed_mps"]*ratio)
+            target_feet,axis_report=bake_independent_legs(dst,scene,target_feet,axis_trials,expected_direction,row["major_speed_mps"]*ratio,axis_fit=True)
+            axis_report["candidate_count"]=len(axis_trials)
+            print("V2_CROUCH_AXIS_CONTACT",label,json.dumps(axis_report,allow_nan=False),flush=True)
+
     if len(moved)<5: raise ValueError("Insufficient transferred motion "+clip)
     baked=dst.animation_data.action;baked.name=label
     # Source node data was sampled directly; no source objects entered this scene.
@@ -284,5 +292,6 @@ for label,clip in CLIPS.items():
     if crouch_review:
         results[-1]["posture_adaptation"]=posture_report
         results[-1]["source_motion_modified"]=posture_report["source_motion_modified"]
+        results[-1]["axis_contact_fit"]=axis_report
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results,"source_family":"100STYLE_crouch_review" if crouch_review else ("100STYLE_backward_review" if alternative else ("100STYLE" if mocap else "CC0_baseline"))},indent=2)+"\n")
