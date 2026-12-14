@@ -7,6 +7,9 @@ var clip_id:=""
 var phase:=0.0
 var elapsed:=DURATION
 var transition_count:=0
+var direction_transition_count:=0
+var _previous_direction:=Vector2.ZERO
+const DIRECTION_JUMP:=PI/6.0
 var _from_position:=PackedVector3Array()
 var _from_rotation: Array[Quaternion]=[]
 
@@ -26,6 +29,7 @@ func advance(id: String,source: Skeleton3D,target: Skeleton3D,indices: PackedInt
 		if j<0 or j>=source.get_bone_count():
 			return false
 	if clip_id!=id:
+		_previous_direction=Vector2.ZERO
 		_capture(target)
 		elapsed=DURATION if clip_id.is_empty() else 0.0
 		if not clip_id.is_empty():
@@ -78,6 +82,20 @@ static func directional_mix(displacement: Vector2,facing: float,axes: Dictionary
 	for id in weights:
 		weights[id]=float(weights[id])/total
 	return {"weights":weights,"speed":1.0/total}
+
+## Preserve gait phase while crossfading an abrupt change in requested
+## direction from the currently displayed pose, including prior corrections.
+## A normal continuous turn does not restart the crossfade every frame.
+func prepare_direction(target: Skeleton3D,local: Vector2) -> bool:
+	if not local.is_finite() or local.length_squared()<0.00000001:
+		return false
+	var direction:=local.normalized()
+	if clip_id=="directional" and _previous_direction.length_squared()>0.5 and absf(_previous_direction.angle_to(direction))>=DIRECTION_JUMP:
+		_capture(target)
+		elapsed=0.0
+		direction_transition_count+=1
+	_previous_direction=direction
+	return true
 
 ## One phase clock is shared by all moving clips, so crossing an axis or
 ## changing the blend weights does not restart a foot cycle.
