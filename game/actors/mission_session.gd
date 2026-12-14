@@ -28,7 +28,7 @@ func record(mission: Mission,abandoned: bool=false) -> bool:
 		status="abandoned"
 	elif not mission.terminal():
 		return false
-	_history.append({"attempt":attempt_id,"mission_id":selected_id,"status":status,"elapsed_s":mission.elapsed_s,"completed":mission.completed,"total":mission.total()})
+	_history.append({"attempt":attempt_id,"mission_id":selected_id,"status":status,"elapsed_s":mission.elapsed_s,"completed":mission.completed,"total":mission.total(),"failure_reason":mission.failure_reason()})
 	if _history.size()>MAX_HISTORY:
 		_history.pop_front()
 	_recorded=true

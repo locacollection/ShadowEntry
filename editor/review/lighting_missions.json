@@ -18,6 +18,10 @@
     {
       "id": "civilian_arrival_review",
       "title": "Civilian arrival review"
+    },
+    {
+      "id": "deadline_review",
+      "title": "Deadline and retry review"
     }
   ]
 }

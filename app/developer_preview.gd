@@ -29,6 +29,10 @@ var catalog_smoke:=false
 var check_in_smoke:=false
 var assistance_smoke:=false
 var arrival_smoke:=false
+var deadline_smoke:=false
+var deadline_retry_smoke:=false
+var deadline_hold_ticks:=0
+var deadline_hold: Dictionary={}
 var arrival_pause_ticks:=0
 var arrival_pause_done:=false
 var arrival_hold: Dictionary={}
@@ -1846,7 +1850,14 @@ func _physics_process(delta: float) -> void:
 	_draw_routes()
 	if mission!=null:
 		mission_label.text="Mission: %s | %d/%d | %.0fs left"%[mission.status.capitalize(),mission.completed,mission.total(),ceilf(mission.remaining_s())] if mission_enabled else "Mission: review mode"
-		mission_goal_label.text=String(mission.current_goal().get("label","All objectives complete")) if mission_enabled else ""
+		if not mission_enabled:
+			mission_goal_label.text=""
+		elif mission.status=="failed":
+			mission_goal_label.text="Time limit reached | %d/%d objectives complete | Retry"%[mission.completed,mission.total()]
+		elif mission.status=="succeeded":
+			mission_goal_label.text="Mission complete | %.2fs | Replay"%mission.elapsed_s
+		else:
+			mission_goal_label.text=String(mission.current_goal().get("label","All objectives complete"))
 		var best:=mission_session.best_seconds(mission_session.selected_id)
 		mission_attempt_label.text="%s | Attempt %d | Best %s | Results %d"%[mission_catalog.title(mission_session.selected_id),mission_session.attempt_id,("%.2fs"%best) if best>=0.0 else "none",mission_session.history().size()]
 	if door_label!=null:
@@ -2127,7 +2138,8 @@ func _configure_mission_catalog() -> bool:
 		"room_inspection":Assembly._read("res://editor/review/lighting_mission.json"),
 		"hall_review":Assembly._read("res://editor/review/lighting_mission_hall.json"),
 		"civilian_assistance":Assembly._read("res://editor/review/lighting_mission_assistance.json"),
-		"civilian_arrival_review":Assembly._read("res://editor/review/lighting_mission_arrival.json")
+		"civilian_arrival_review":Assembly._read("res://editor/review/lighting_mission_arrival.json"),
+		"deadline_review":Assembly._read("res://editor/review/lighting_mission_deadline.json")
 	}
 	var population:=Assembly._read("res://editor/review/lighting_entities.json")
 	if not mission_catalog.configure(map,Assembly._read("res://editor/review/lighting_missions.json"),documents,population,{"civilian_arrival_review":Assembly._read("res://editor/review/lighting_entities_arrival.json")}):
@@ -2198,6 +2210,35 @@ func _verify_mission_restart() -> void:
 		print("V2_MISSION_RESTART_PREVIEW PASS")
 		get_tree().set_meta("v2_mission_restart_probe","switch")
 		_command("load_mission:hall_review")
+		return
+	if stage in ["deadline","deadline_retry"]:
+		var retry:=stage=="deadline_retry"
+		var history:=mission_session.history()
+		if mission.mission_id()!="deadline_review" or mission.total()!=2 or mission_session.attempt_id!=(7 if retry else 6) or history.size()!=(5 if retry else 4) or mission_session.best_seconds("deadline_review")!=-1.0:
+			_fail("Deadline mission or retry did not preserve prior results.")
+			return
+		if retry and (history[4]["status"]!="failed" or history[4]["failure_reason"]!="time_limit"):
+			_fail("Retry lost failed attempt.")
+			return
+		ready_to_play=true
+		smoke_started=true
+		catalog_smoke=true
+		deadline_smoke=true
+		deadline_retry_smoke=retry
+		smoke_stance_stage=8
+		mission_enabled=true
+		civilian_active=true
+		selected=1
+		var deadline_plan=actors[1]["plan"]
+		var first: int=deadline_plan.append(Vector2(8.8,4))
+		var second: int=deadline_plan.append(Vector2(8.8,4.8))
+		var delay_actions: Array[Dictionary]=[{"type":"wait","seconds":10.0}]
+		if first<0 or second<0 or (not retry and not deadline_plan.set_actions(first,delay_actions)):
+			_fail("Deadline fixture route invalid.")
+			return
+		_command("toggle")
+		if not running:
+			_fail("Deadline fixture did not start.")
 		return
 	if stage=="arrival":
 		if mission.mission_id()!="civilian_arrival_review" or mission.total()!=2 or mission_session.attempt_id!=5 or mission_session.history().size()!=3:
@@ -2280,6 +2321,39 @@ func _verify_mission_restart() -> void:
 		_fail("Second mission did not start.")
 
 func _catalog_smoke_tick() -> void:
+	if deadline_smoke:
+		if running:
+			return
+		var history:=mission_session.history()
+		if deadline_retry_smoke:
+			if mission.status!="succeeded" or mission.completed!=2 or history.size()!=6 or history[5]["attempt"]!=7 or history[5]["status"]!="succeeded" or history[5]["failure_reason"]!="" or mission_session.best_seconds("deadline_review")<=0.0 or mission.elapsed_s>=5.0:
+				_fail("Deadline retry failed: "+str(history))
+				return
+			print("V2_DEADLINE_RETRY_PREVIEW PASS ",JSON.stringify({"history":history,"best_s":mission_session.best_seconds("deadline_review")}))
+			print("V2_ANDROID_PREVIEW_SMOKE PASS")
+			get_tree().quit(0)
+			return
+		if mission.status!="failed" or mission.failure_reason()!="time_limit" or mission.completed!=1 or mission.remaining_s()!=0.0 or history.size()!=5 or history[4]["attempt"]!=6 or history[4]["failure_reason"]!="time_limit" or mission_session.best_seconds("deadline_review")!=-1.0:
+			_fail("Expected deadline failure did not occur: "+str(history))
+			return
+		var state: Dictionary={"mission":mission.snapshot(),"entities":mission_entities.snapshot(),"door":door_runtime.state("door_a"),"actors":[]}
+		for entry in actors:
+			state["actors"].append({"point":entry["follower"].position_m,"pose":WorldContact.capture(entry["skeleton"]),"phase":entry["pose_transition"].phase})
+		if deadline_hold_ticks==0:
+			deadline_hold=state
+			_command("toggle")
+			if running:
+				_fail("Terminal mission restarted without confirmation.")
+				return
+		elif state!=deadline_hold or mission_session.history().size()!=5:
+			_fail("Terminal failure did not freeze simulation.")
+			return
+		deadline_hold_ticks+=1
+		if deadline_hold_ticks>=12:
+			print("V2_DEADLINE_FAILURE_PREVIEW PASS ",JSON.stringify({"history":history,"frozen":true,"reason":mission.failure_reason()}))
+			get_tree().set_meta("v2_mission_restart_probe","deadline_retry")
+			_command("restart_mission")
+		return
 	if arrival_smoke:
 		var moving:=mission_entities.state("civilian_a")
 		var stationary:=mission_entities.state("civilian_b")
@@ -2319,8 +2393,8 @@ func _catalog_smoke_tick() -> void:
 			_fail("Arrival mission contract failed: "+str({"mission":mission.snapshot(),"entities":mission_entities.snapshot(),"history":history}))
 			return
 		print("V2_ARRIVAL_MISSION_PREVIEW PASS ",JSON.stringify({"mission":mission.snapshot(),"history":history,"travel_m":moving.distance_m,"arrivals":moving.arrivals,"stationary_travel_m":stationary.distance_m,"pause_exact":arrival_pause_done,"pose_transitions":moving_pose["pose"].transition_count}))
-		print("V2_ANDROID_PREVIEW_SMOKE PASS")
-		get_tree().quit(0)
+		get_tree().set_meta("v2_mission_restart_probe","deadline")
+		_command("load_mission:deadline_review")
 		return
 	if running:
 		return
