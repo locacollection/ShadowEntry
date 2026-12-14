@@ -147,6 +147,18 @@ func _run() -> void:
 			_fail("Missing crouched cycle "+label)
 			return
 		var trial:=Correction.evaluate(actors[0]["skeleton"],actors[0]["root"],raw["rows"],raw["poses"],direction*step,raw["measured"])
+		# Preserve the seven already qualified blends. Refine only the
+		# previously blocked forward diagonal using the same original poses.
+		if label=="forward_negative_x" and not trial.is_empty() and trial["result"]["status"]!="calibration_candidate":
+			var refined:=Correction.evaluate(actors[0]["skeleton"],actors[0]["root"],raw["rows"],raw["poses"],direction*step,raw["measured"],true)
+			if refined.is_empty():
+				_fail("Incomplete diagonal refinement.")
+				return
+			print("V2_CROUCH_DIAGONAL_REFINEMENT ",JSON.stringify({"previous_slip_mps":trial["result"]["median_world_slip_mps"],"refined_slip_mps":refined["result"]["median_world_slip_mps"],"status":refined["result"]["status"],"correction":refined["correction"],"approval":false}))
+			var improves: bool=refined["result"]["reasons"].size()<trial["result"]["reasons"].size() or (refined["result"]["reasons"].size()==trial["result"]["reasons"].size() and float(refined["result"]["median_world_slip_mps"])<float(trial["result"]["median_world_slip_mps"]))
+			if improves:
+				trial=refined
+
 		if trial.is_empty():
 			_fail("Crouch contact evaluation failed "+label)
 			return
