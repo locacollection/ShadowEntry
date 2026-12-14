@@ -27,6 +27,11 @@ s=s.replace('config/name="Shadow Entry V2"', 'config/name="Shadow Entry V2 Previ
 p.write_text(s)
 PY
 
+# Test the independent equipment contract outside the exported game.
+timeout 30s "$godot" --headless --path "$root" --script res://tests/equipment_presentation_test.gd 2>&1 | tee "$dist/equipment-test.log"
+grep -F 'V2_EQUIPMENT_PRESENTATION_TEST failures=0' "$dist/equipment-test.log"
+if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/equipment-test.log"; then exit 1; fi
+
 # Run the exact staged preview on desktop using the same input assets.
 "$godot" --headless --path "$stage" --editor --import 2>&1 | tee "$dist/import.log"
 timeout 30s "$godot" --headless --path "$stage" --check-only --script res://app/developer_preview.gd 2>&1 | tee "$dist/check.log"
@@ -87,7 +92,7 @@ if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/live-profile.log"; then exi
 
 # Review the exact default moderate-crouch playable configuration separately.
 # Keep the original forward-only and standing smoke checks above intact.
-timeout 240s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --moderate-live-smoke 2>&1 | tee "$dist/moderate-live.log"
+timeout 240s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 SE_EQUIPMENT_REVIEW_OUT="$dist/equipment-review" "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --moderate-live-smoke 2>&1 | tee "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_PREVIEW_READY directions=8 transitions=16' "$dist/moderate-live.log"
 grep -F 'V2_LIVE_PROFILE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_STANCE_PAUSE_SMOKE PASS' "$dist/moderate-live.log"
@@ -95,6 +100,30 @@ grep -F 'V2_MODERATE_PAUSE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_DIRECTIONAL_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_STANCE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_WAYPOINT_SMOKE PASS' "$dist/moderate-live.log"
+grep -F 'V2_EQUIPMENT_SLOT_ISOLATION PASS actors=2' "$dist/moderate-live.log"
+grep -F 'V2_EQUIPMENT_LIVE_REVIEW PASS' "$dist/moderate-live.log"
+python - "$dist" <<'PY'
+import hashlib,json,sys
+from pathlib import Path
+dist=Path(sys.argv[1])
+prefix="V2_EQUIPMENT_LIVE_REVIEW PASS "
+rows=[json.loads(s[len(prefix):]) for s in (dist/"moderate-live.log").read_text().splitlines() if s.startswith(prefix)]
+assert len(rows)==1
+r=rows[0]
+assert r["approval"] is False and r["changed_samples"]>=20
+assert {a["palette"] for a in r["actors"]}=={"navy","charcoal"}
+for actor in r["actors"]:
+    e=actor["equipment"]
+    assert e["approval"] is False and e["slots"]==["helmet","vest"] and e["samples"]>=20
+    assert e["visibility"]=={"helmet":True,"vest":True}
+    assert 0<=e["peak_position_error_m"]<=.025 and 0<=e["peak_basis_error"]<=.04
+assert set(r["frames"])=={"gameplay-standing","gameplay-crouched","oblique-equipped"}
+for name,digest in r["frames"].items():
+    file=dist/"equipment-review"/(name+".png")
+    assert hashlib.sha256(file.read_bytes()).hexdigest()==digest
+print("V2_EQUIPMENT_RENDER_CONTRACT PASS")
+PY
+
 grep -F 'V2_WAYPOINT_STANCE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/moderate-live.log"
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/moderate-live.log"; then exit 1; fi

@@ -28,6 +28,7 @@ on:
       - 'game/presentation/**'
       - 'tests/*contact*test.gd'
       - 'tests/pose_transition_test.gd'
+      - 'tests/equipment_presentation_test.gd'
       - 'game/maps/**'
       - 'game/environment/**'
       - 'dev/production/tests/test_garment_mapping.py'
@@ -631,6 +632,7 @@ jobs:
           print(f'Passing: {sum(row["status"]=="calibration_candidate" for row in rows)}/8. Production approval: none.')
           PY
           grep -E '^V2_MODERATE_(PREVIEW_READY|PAUSE_SMOKE PASS|DIRECTIONAL_SMOKE PASS|WAYPOINT_SMOKE PASS)' .work/android-preview-dist/moderate-live.log >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^V2_EQUIPMENT_(SLOT_ISOLATION PASS|LIVE_REVIEW PASS|FRAME )' .work/android-preview-dist/moderate-live.log >> "$GITHUB_STEP_SUMMARY"
           echo "Native interactive review only; candidate assets, no production or phone approval." >> "$GITHUB_STEP_SUMMARY"
       - name: Deliver explicitly requested developer preview APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk

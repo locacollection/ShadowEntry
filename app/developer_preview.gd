@@ -9,6 +9,11 @@ const BlendReview=preload("res://game/presentation/blend_contact_review.gd")
 const WorldContact=preload("res://game/presentation/world_contact_correction.gd")
 const ContactLibrary=preload("res://game/presentation/contact_profile_library.gd")
 const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
+const Equipment=preload("res://game/presentation/equipment_presentation.gd")
+var equipment_label: Label
+var equipment_review_dir: String=""
+var equipment_frames: Dictionary={}
+var equipment_review_failed:=false
 const Map=preload("res://game/maps/map_document.gd")
 const Env=preload("res://game/environment/environment_document.gd")
 const Rig=preload("res://game/environment/environment_rig.gd")
@@ -148,6 +153,25 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	for entry in actors:
+		var equipment:=Equipment.new()
+		if not equipment.bind(entry["actor"],entry["skeleton"],entry["mounts"]):
+			_fail("Equipment slot binding failed.")
+			return
+		entry["equipment"]=equipment
+	if moderate_smoke:
+		equipment_review_dir=OS.get_environment("SE_EQUIPMENT_REVIEW_OUT")
+		if equipment_review_dir.is_empty() or DirAccess.make_dir_recursive_absolute(equipment_review_dir)!=OK:
+			_fail("Missing equipment review output directory.")
+			return
+		var a: Equipment=actors[0]["equipment"]
+		var b: Equipment=actors[1]["equipment"]
+		var other:=b.visibility()
+		if not a.set_visible("helmet",false) or a.visibility()["helmet"]!=false or b.visibility()!=other or a.set_visible("unknown",false) or not a.set_visible("helmet",true):
+			_fail("Equipment slot isolation failed.")
+			return
+		RenderingServer.frame_post_draw.connect(_equipment_frame)
+		print("V2_EQUIPMENT_SLOT_ISOLATION PASS actors=2")
+	for entry in actors:
 		var p: Vector2=entry["start"]
 		var clearance:=Clearance.new(get_world_3d().direct_space_state,map,float(entry["radius"]),float(entry["height"]))
 		if not clearance.segment_clear(p,p):
@@ -167,6 +191,105 @@ func _ready() -> void:
 	ready_to_play=true
 	status.text="Planning | Drag a route from the selected operator."
 	print("V2_ANDROID_PREVIEW_READY actors=2")
+
+# Run after the native skeleton and attachment transforms have been rendered.
+func _equipment_frame() -> void:
+	if not ready_to_play or equipment_review_failed:
+		return
+	for entry in actors:
+		var equipment: Equipment=entry["equipment"]
+		var problem:=equipment.inspect()
+		if not problem.is_empty():
+			equipment_review_failed=true
+			_fail(problem)
+			return
+	var label: String=""
+	if smoke_stance_stage==0 and smoke_directional and running and smoke_live_frames>30:
+		label="gameplay-standing"
+	elif smoke_stance_stage==2 and running and smoke_moderate_frames>30:
+		label="gameplay-crouched"
+	if not label.is_empty() and not equipment_frames.has(label):
+		var image:=get_viewport().get_texture().get_image()
+		if not _save_equipment_frame(label,image):
+			equipment_review_failed=true
+			_fail("Missing equipped gameplay frame.")
+
+func _save_equipment_frame(label: String,image: Image) -> bool:
+	if image==null or image.is_empty():
+		return false
+	var path:=equipment_review_dir.path_join(label+".png")
+	if image.save_png(path)!=OK:
+		return false
+	var digest:=FileAccess.get_sha256(path)
+	if digest.length()!=64:
+		return false
+	equipment_frames[label]=digest
+	print("V2_EQUIPMENT_FRAME ",label," sha256=",digest)
+	return true
+
+func _finish_equipment_review() -> void:
+	if equipment_review_failed:
+		return
+	# Same real room/lighting and actors; a final oblique camera is diagnostic
+	# only. It never changes the playable camera or any simulation state.
+	if not equipment_frames.has("gameplay-standing") or not equipment_frames.has("gameplay-crouched"):
+		_fail("Missing gameplay equipment review frames.")
+		return
+	var entry: Dictionary=actors[1]
+	var actor: Node3D=entry["actor"]
+	var equipment: Equipment=entry["equipment"]
+	var focus:=actor.global_position+Vector3(0,0.85,0)
+	camera.size=2.8
+	camera.position=focus+Vector3(2.4,2.1,3.3)
+	camera.look_at(focus)
+	for i in range(3):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var equipped:=get_viewport().get_texture().get_image()
+	if not _save_equipment_frame("oblique-equipped",equipped):
+		_fail("Missing oblique equipment frame.")
+		return
+	var saved_pose:=WorldContact.capture(entry["skeleton"])
+	var other: Equipment=actors[0]["equipment"]
+	var other_visibility:=other.visibility()
+	for id in equipment.slot_ids():
+		if not equipment.set_visible(id,false):
+			_fail("Cannot hide equipment control.")
+			return
+	for i in range(3):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var control:=get_viewport().get_texture().get_image()
+	for id in equipment.slot_ids():
+		if not equipment.set_visible(id,true):
+			_fail("Cannot restore equipment control.")
+			return
+	if control==null or control.is_empty() or equipped.get_size()!=control.get_size() or WorldContact.capture(entry["skeleton"])!=saved_pose or other.visibility()!=other_visibility:
+		_fail("Equipment visibility changed unrelated state.")
+		return
+	var changed:=0
+	for x in range(5,equipped.get_width(),5):
+		for y in range(5,equipped.get_height(),5):
+			var a:=equipped.get_pixel(x,y)
+			var b:=control.get_pixel(x,y)
+			if absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)>0.10:
+				changed+=1
+	if changed<20:
+		_fail("Equipment did not visibly contribute to the oblique frame.")
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var evidence: Array[Dictionary]=[]
+	for item in actors:
+		var slots: Equipment=item["equipment"]
+		var problem:=slots.inspect()
+		if not problem.is_empty() or slots.samples<20 or slots.slot_ids()!=["helmet","vest"]:
+			_fail("Incomplete equipment attachment evidence: "+problem)
+			return
+		evidence.append({"palette":item["palette"],"equipment":slots.evidence()})
+	print("V2_EQUIPMENT_LIVE_REVIEW PASS ",JSON.stringify({"actors":evidence,"frames":equipment_frames,"changed_samples":changed,"approval":false}))
+	print("V2_ANDROID_PREVIEW_SMOKE PASS")
+	get_tree().quit(0)
 
 func _fail(message: String) -> void:
 	status.text=message
@@ -248,7 +371,7 @@ func _build_room(directory: String) -> String:
 		add_child(actor)
 		actor.position=Vector3(point.x,0,point.y)
 		actor.rotation.y=deg_to_rad(float(spawn["facing_deg"]))
-		actors.append({"actor":actor,"skeleton":item["skeleton"],"start":point,"radius":spawn["radius_m"],"height":item["height_m"],"facing":actor.rotation.y,"phase":0.0})
+		actors.append({"actor":actor,"skeleton":item["skeleton"],"mounts":item["mounts"],"palette":palette,"start":point,"radius":spawn["radius_m"],"height":item["height_m"],"facing":actor.rotation.y,"phase":0.0})
 	var motion_dir:=directory.path_join("retarget-review")
 	var report:=Assembly._read(motion_dir.path_join("retarget_report.json"))
 	var quality:=Assembly._read(motion_dir.path_join("locomotion_quality_report.json"))
@@ -669,6 +792,9 @@ func _build_ui() -> void:
 	var hint:=Label.new()
 	hint.text="DEV PREVIEW | provisional assets | not a finished mission"
 	panel.add_child(hint)
+	equipment_label=Label.new()
+	equipment_label.text="Equipment: loading"
+	panel.add_child(equipment_label)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not ready_to_play:
@@ -1368,6 +1494,14 @@ func _physics_process(delta: float) -> void:
 		running=false
 		status.text="Crouch direction unsupported | Stand, then resume." if stance_blocked else "Route finished or blocked | clear to plan again."
 	_draw_routes()
+	if equipment_label!=null:
+		var equipment: Equipment=actors[selected]["equipment"]
+		var worn: Array[String]=[]
+		var visible:=equipment.visibility()
+		for id in equipment.slot_ids():
+			if visible[id]:
+				worn.append(String(id).capitalize())
+		equipment_label.text="Equipment | "+String(actors[selected]["palette"]).capitalize()+": "+", ".join(worn)
 	if stance_button!=null:
 		var selected_stance=actors[selected]["stance"]
 		stance_button.text="Stance: "+selected_stance.requested+(" (queued)" if selected_stance.pending() else "")
@@ -1537,6 +1671,9 @@ func _stance_smoke_tick() -> void:
 		print("V2_WAYPOINT_STANCE_SMOKE PASS ",JSON.stringify({"transitions":smoke_waypoint_seen,"crouch_walk_frames":smoke_waypoint_crouch_ticks,"peak_world_step_m":smoke_stance_peak,"approval":false}))
 		if moderate_smoke:
 			print("V2_MODERATE_WAYPOINT_SMOKE PASS")
+			ready_to_play=false
+			call_deferred("_finish_equipment_review")
+			return
 		print("V2_ANDROID_PREVIEW_SMOKE PASS")
 		get_tree().quit(0)
 		return
