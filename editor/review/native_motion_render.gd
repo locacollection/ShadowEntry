@@ -200,6 +200,12 @@ func _run() -> void:
 				quit(1)
 				return
 			expected.append(id)
+	if OS.get_environment("SE_MOTION_FAMILY")=="CC0_moderate_idle_review":
+		if report.get("source_family")!="CC0_moderate_idle_review":
+			push_error("Invalid moderate idle review family")
+			quit(1)
+			return
+		expected=["crouch_idle_moderate"]
 	if expected==MOCAP_CLIPS and report.get("source_family")!="100STYLE":
 		push_error("Wrong directional motion family")
 		quit(1)
