@@ -7,11 +7,39 @@ const Union = preload("res://game/maps/plan_union.gd")
 const MAX_WALL_VOLUMES := 256
 const EPS := 0.00001
 
-static func build(data: Dictionary, floor_material: Material, wall_material: Material, cap_material: Material = null) -> Node3D:
+## Visual-only wall document. Never pass this copy to collision, cover or vision.
+## Restrict cutaway to solid walls so functional door/window geometry stays intact.
+static func cutaway_document(data: Dictionary, heights: Dictionary) -> Dictionary:
+	if not Document.validate(data).is_empty():
+		return {}
+	var result:=data.duplicate(true)
+	var applied:=0
+	for wall in result["walls"]:
+		var id: String=wall["id"]
+		if not heights.has(id):
+			continue
+		if not wall["openings"].is_empty() or not Document._number(heights[id],0.2,float(wall["height_m"])):
+			return {}
+		wall["height_m"]=float(heights[id])
+		applied+=1
+	if applied!=heights.size() or not Document.validate(result).is_empty():
+		return {}
+	return result
+
+static func build(data: Dictionary, floor_material: Material, wall_material: Material, cap_material: Material = null, room_materials: Dictionary = {}) -> Node3D:
 	if floor_material == null or wall_material == null or not Document.validate(data).is_empty():
 		return null
 	var floors: Array[Dictionary] = []
 	var walls: Array[Dictionary] = []
+	var special_floors: Dictionary={}
+	for room in data["rooms"]:
+		var id: String=room["id"]
+		if room_materials.has(id):
+			if not room_materials[id] is Material:
+				return null
+			special_floors[id+"_floor"]={"material":room_materials[id],"volumes":[]}
+	if special_floors.size()!=room_materials.size():
+		return null
 	for piece in Geometry.pieces(data):
 		if piece["kind"] not in ["floor","wall"]:
 			continue
@@ -19,7 +47,10 @@ static func build(data: Dictionary, floor_material: Material, wall_material: Mat
 		var size_m: Vector3 = piece["size"]
 		var volume := {"polygon":Geometry.footprint(piece),"bottom":center.y-size_m.y*0.5,"top":center.y+size_m.y*0.5}
 		if piece["kind"]=="floor":
-			floors.append(volume)
+			if special_floors.has(piece["id"]):
+				special_floors[piece["id"]]["volumes"].append(volume)
+			else:
+				floors.append(volume)
 		else:
 			walls.append(volume)
 	for joint in Geometry.junctions(data):
@@ -29,6 +60,10 @@ static func build(data: Dictionary, floor_material: Material, wall_material: Mat
 	var root := Node3D.new()
 	root.name = "Architecture"
 	_add_mesh(root,"Floors",floors,floor_material)
+	for id in special_floors:
+		var volumes: Array[Dictionary]=[]
+		volumes.assign(special_floors[id]["volumes"])
+		_add_mesh(root,"Floor_"+id,volumes,special_floors[id]["material"])
 	_add_mesh(root,"Walls",walls,wall_material,cap_material)
 	return root
 

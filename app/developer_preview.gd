@@ -284,6 +284,8 @@ func _equipment_frame() -> void:
 		label="gameplay-standing"
 	elif smoke_stance_stage==2 and running and smoke_moderate_frames>30:
 		label="gameplay-crouched"
+	elif arrival_smoke and arrival_pause_done and running and mission.status=="active":
+		label="mission-arrival"
 	if not label.is_empty() and not equipment_frames.has(label):
 		var image:=get_viewport().get_texture().get_image()
 		if not _save_equipment_frame(label,image):
@@ -316,7 +318,7 @@ func _finish_equipment_review() -> void:
 	var equipment: Equipment=entry["equipment"]
 	var focus:=actor.global_position+Vector3(0,0.85,0)
 	camera.size=2.8
-	camera.position=focus+Vector3(2.4,2.1,3.3)
+	camera.position=focus+Vector3(-1.2,3.8,1.7)
 	camera.look_at(focus)
 	for i in range(3):
 		await get_tree().process_frame
@@ -537,23 +539,29 @@ func _build_room(directory: String) -> String:
 	var floor_mat:=Materials.load_candidate(directory.path_join("bedroom-sources/wood_floor"),"wood_floor",1.7)
 	var wall_mat:=Materials.load_candidate(directory.path_join("bedroom-sources/plaster_grey_04"),"plaster_grey_04",2.0)
 	var textile:=Materials.load_candidate(directory.path_join("bedroom-sources/rough_linen"),"rough_linen",0.6)
-	if not env["ok"] or floor_mat==null or wall_mat==null or textile==null:
+	var paving:=Materials.load_candidate(directory.path_join("bedroom-sources/concrete_pavement"),"concrete_pavement",1.8)
+	if not env["ok"] or floor_mat==null or wall_mat==null or textile==null or paving==null:
 		return "Material or lighting validation failed."
-	wall_mat.albedo_color=Color("#d9cfc0")
+	wall_mat.albedo_color=Color("#e5dfd3")
 	wall_mat.normal_scale=0.65
 	floor_mat.normal_scale=0.85
 	var glass:=_paint(Color(0.70,0.83,0.89,0.20),0.18)
 	glass.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	var architecture:=Architecture.build(map,floor_mat,wall_mat,_paint(Color("#33363a"),0.78))
-	var details:=Architecture.build_details(map,_paint(Color("#57483b"),0.62),_paint(Color("#c4b39d"),0.72),glass)
+	var visual_map:=Architecture.cutaway_document(map,{"south_bed":0.65,"south_hall":0.65,"east":1.1,"west":1.1})
+	if visual_map.is_empty():
+		return "Invalid presentation-only cutaway."
+	paving.albedo_color=Color("#a1a09a")
+	paving.normal_scale=0.55
+	var architecture:=Architecture.build(visual_map,floor_mat,wall_mat,_paint(Color("#33363a"),0.78),{"terrace":paving})
+	var details:=Architecture.build_details(visual_map,_paint(Color("#57483b"),0.62),_paint(Color("#c4b39d"),0.72),glass)
 	var collision:=Collision.build(map)
 	var day:=Rig.build(map,env["profile"],"day")
 	for item in [architecture,details,collision,day]:
 		if item==null:
 			return "World construction failed."
 		add_child(item)
-	_add_floor_textile(textile,Vector2(3.5,2.85),Vector2(3.1,3.25),Color("#777166"))
-	_add_floor_textile(textile,Vector2(8.5,4.0),Vector2(1.75,3.4),Color("#716658"))
+	_add_floor_textile(textile,Vector2(3.5,2.85),Vector2(3.1,3.25),Color("#b2a38b"))
+	_add_floor_textile(textile,Vector2(8.5,4.0),Vector2(1.75,3.4),Color("#c2b09a"))
 	for i in range(2):
 		var spawn: Dictionary=map["spawns"][i]
 		var palette: String=Assembly.PALETTES[i]
@@ -645,10 +653,10 @@ func _build_room(directory: String) -> String:
 			gait_speeds[id]=_gait_speed(id)
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=8.5
+	camera.size=8.7
 	add_child(camera)
-	var focus:=Vector3(6.7,0,3.6)
-	camera.position=focus+Vector3(0,18,6.55)
+	var focus:=Vector3(7.5,0,4.0)
+	camera.position=focus+Vector3(0,18,10.3923)
 	camera.look_at(focus)
 	camera.current=true
 	camera_gestures=CameraGestures.new(camera,Map.rect(map["bounds_m"]))
@@ -656,7 +664,7 @@ func _build_room(directory: String) -> String:
 	add_child(route_mesh)
 	route_material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	route_material.albedo_color=Color.WHITE
-	route_material.no_depth_test=true
+	route_material.no_depth_test=false
 	route_material.vertex_color_use_as_albedo=true
 	route_geometry.clear_surfaces()
 	route_mesh.mesh=route_geometry

@@ -25,7 +25,7 @@ def model(folder, name, digest, validation=None):
     if checks["issues"]["numErrors"] != 0:
         raise RuntimeError(f"Invalid GLB: {name}")
 
-for name in ("wood_floor", "plaster_grey_04", "rough_linen"):
+for name in ("wood_floor", "plaster_grey_04", "rough_linen", "concrete_pavement"):
     folder = f"bedroom-sources/{name}"
     report = read(f"{folder}/manifest.json")
     assert report["license"] == "CC0-1.0" and report["approval"] is False
