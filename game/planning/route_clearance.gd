@@ -77,10 +77,18 @@ func _query(p: Vector2) -> PhysicsShapeQueryParameters3D:
 
 ## Invoke from the physics tick. No grid, snapping, detours or actor resizing.
 func segment_clear(a: Vector2,b: Vector2) -> bool:
+	return segment_clear_excluding(a,b,[])
+
+## Planning-only query. The caller must supply alternative collision for each
+## specifically excluded door. Live follower always uses segment_clear().
+func segment_clear_excluding(a: Vector2,b: Vector2,excluded: Array[RID]) -> bool:
 	if not _valid or not a.is_finite() or not b.is_finite() or not _floor_support(a,b):
 		return false
 	var q := _query(a)
-	if not _space.intersect_shape(q,1).is_empty() or not _space.intersect_shape(_query(b),1).is_empty():
+	q.exclude=excluded
+	var end_query:=_query(b)
+	end_query.exclude=excluded
+	if not _space.intersect_shape(q,1).is_empty() or not _space.intersect_shape(end_query,1).is_empty():
 		return false
 	if a.distance_squared_to(b)<EPS*EPS:
 		return true
