@@ -92,6 +92,10 @@ var smoke_stance_pause_done:=false
 var smoke_stance_hold: Dictionary={}
 var smoke_stance_feet: Dictionary={}
 var smoke_stance_peak:=0.0
+var smoke_waypoint_stance_node:=Vector2.ZERO
+var smoke_waypoint_stance_end:=Vector2.ZERO
+var smoke_waypoint_crouch_ticks:=0
+var smoke_waypoint_seen: Dictionary={}
 
 func _ready() -> void:
 	_build_ui()
@@ -540,6 +544,13 @@ func _build_ui() -> void:
 		action_row.add_child(button)
 	var sequence_row:=HBoxContainer.new()
 	action_panel.add_child(sequence_row)
+	for item in [["Crouch here","action_crouch"],["Stand here","action_stand"]]:
+		var button:=Button.new()
+		button.text=item[0]
+		button.custom_minimum_size=Vector2(120,48)
+		var command: String=item[1]
+		button.pressed.connect(func(): commands.append(command))
+		sequence_row.add_child(button)
 	action_options=OptionButton.new()
 	action_options.custom_minimum_size=Vector2(220,48)
 	sequence_row.add_child(action_options)
@@ -750,6 +761,9 @@ func _command(command: String) -> void:
 	var f=entry["follower"]
 	var plan=entry["plan"]
 	if command=="stance":
+		if f.status=="awaiting_action":
+			status.text="Finish the pending waypoint sequence before changing stance manually."
+			return
 		var stance=entry["stance"]
 		stance.request("stand" if stance.requested=="crouch" else "crouch")
 		status.text="Stance queued: "+stance.requested+" | Play to apply." if not running else "Changing stance: "+stance.requested
@@ -771,6 +785,8 @@ func _command(command: String) -> void:
 			status.text="Tap a point to define the facing direction."
 		elif kind=="wait":
 			_append_action({"type":"wait","seconds":wait_seconds.value})
+		elif kind in ["crouch","stand"]:
+			_append_action({"type":"stance","value":kind})
 		elif kind in ["release","go"]:
 			_append_action({"type":kind})
 		elif kind in ["earlier","later","remove"]:
@@ -1105,10 +1121,12 @@ func _physics_process(delta: float) -> void:
 			if running and was_pending:
 				entry["contact_runtime"].reset()
 				_pose(entry,"crouch_idle" if stance.requested=="crouch" else "idle",delta,delta)
+				if f.status=="awaiting_action":
+					status.text=entry["action_runner"].progress()
 				active=true
 			continue
 		var crouched: bool=stance.current=="crouch"
-		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse)
+		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse,stance)
 		var before: Vector2=f.position_m
 		var tangent: Vector2=f.next_displacement()
 		var heading: float=f.facing_rad
@@ -1349,6 +1367,29 @@ func _stance_smoke_tick() -> void:
 		smoke_stance_stage=2
 		_command("toggle")
 		return
+	if smoke_stance_stage==4:
+		if f.status=="awaiting_action" and stance.pending():
+			var expected:=smoke_waypoint_stance_node if stance.requested=="crouch" else smoke_waypoint_stance_end
+			if f.position_m.distance_to(expected)>0.002:
+				_fail("Waypoint stance moved away from its node.")
+				return
+			smoke_waypoint_seen[stance.requested]=true
+			var request: String=stance.requested
+			_command("stance")
+			if stance.requested!=request:
+				_fail("Manual stance interrupted pending action.")
+				return
+		if stance.current=="crouch" and not stance.pending() and entry["pose_transition"].clip_id=="crouch_walk":
+			smoke_waypoint_crouch_ticks+=1
+		if running:
+			return
+		if f.status!="completed" or stance.current!="stand" or stance.pending() or f.position_m.distance_to(smoke_waypoint_stance_end)>0.002 or smoke_waypoint_seen.size()!=2 or smoke_waypoint_crouch_ticks<10 or smoke_stance_peak>0.18:
+			_fail("Waypoint stance fixture failed: "+str({"status":f.status,"stance":stance.current,"nodes":smoke_waypoint_seen,"crouch_ticks":smoke_waypoint_crouch_ticks,"peak":smoke_stance_peak}))
+			return
+		print("V2_WAYPOINT_STANCE_SMOKE PASS ",JSON.stringify({"transitions":smoke_waypoint_seen,"crouch_walk_frames":smoke_waypoint_crouch_ticks,"peak_world_step_m":smoke_stance_peak,"approval":false}))
+		print("V2_ANDROID_PREVIEW_SMOKE PASS")
+		get_tree().quit(0)
+		return
 	if smoke_stance_stage==2:
 		if running:
 			return
@@ -1370,5 +1411,28 @@ func _stance_smoke_tick() -> void:
 		_fail("Stand transition fixture failed.")
 		return
 	print("V2_STANCE_SMOKE PASS ",JSON.stringify({"crouch_walk_frames":smoke_crouch_frames,"standing_pelvis_m":height,"crouch_pelvis_m":smoke_crouch_height,"other_unchanged":true,"peak_world_step_m":smoke_stance_peak,"approval":false}))
-	print("V2_ANDROID_PREVIEW_SMOKE PASS")
-	get_tree().quit(0)
+	_command("clear")
+	f=entry["follower"]
+	f.set_fixed_facing(PI)
+	smoke_waypoint_stance_node=smoke_crouch_goal-Vector2(0,0.25)
+	smoke_waypoint_stance_end=smoke_crouch_start
+	var plan=entry["plan"]
+	var first: int=plan.append(smoke_waypoint_stance_node)
+	var second: int=plan.append(smoke_waypoint_stance_end)
+	if first<0 or second<0:
+		_fail("Waypoint stance route fixture blocked.")
+		return
+	_command("edit")
+	selected_node=first
+	_command("action_crouch")
+	_command("action_wait")
+	selected_node=second
+	_command("action_stand")
+	var nodes: Array=plan.snapshot()
+	if nodes[0]["actions"].size()!=2 or nodes[0]["actions"][0]!={"type":"stance","value":"crouch"} or nodes[1]["actions"]!=[{"type":"stance","value":"stand"}]:
+		_fail("Waypoint stance authoring failed.")
+		return
+	smoke_stance_stage=4
+	_command("toggle")
+	if not running:
+		_fail("Waypoint stance route did not start.")
