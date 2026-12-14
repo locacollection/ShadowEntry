@@ -8,6 +8,7 @@ const PoseTransition=preload("res://game/presentation/pose_transition.gd")
 const BlendReview=preload("res://game/presentation/blend_contact_review.gd")
 const WorldContact=preload("res://game/presentation/world_contact_correction.gd")
 const ContactLibrary=preload("res://game/presentation/contact_profile_library.gd")
+const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
 const Map=preload("res://game/maps/map_document.gd")
 const Env=preload("res://game/environment/environment_document.gd")
 const Rig=preload("res://game/environment/environment_rig.gd")
@@ -22,6 +23,20 @@ const CameraGestures=preload("res://game/presentation/map_camera_gestures.gd")
 const PAYLOAD="res://preview_payload.zip"
 const CLIPS=["idle","walk_forward","crouch_idle","crouch_walk","walk_forward_mocap","walk_back","walk_left","walk_right"]
 const CARDINAL=["walk_forward_mocap","walk_back","walk_left","walk_right"]
+const CROUCH_CARDINAL=["crouch_forward_mocap","crouch_back_mocap_alt_1","crouch_left_mocap_alt_2","crouch_right_mocap_alt_1"]
+var moderate_enabled:=false
+var moderate_smoke:=false
+var crouch_axes: Dictionary={}
+var crouch_speeds: Dictionary={}
+var crouch_library=ContactLibrary.new()
+var smoke_moderate_seen: Dictionary={}
+var smoke_moderate_pairs: Dictionary={}
+var smoke_moderate_intermediate:=0
+var smoke_moderate_frames:=0
+var smoke_moderate_minimum_toe:=INF
+var smoke_moderate_hold: Dictionary={}
+var smoke_moderate_hold_ticks:=0
+var smoke_moderate_pause_done:=false
 var actors: Array[Dictionary]=[]
 var clips: Dictionary={}
 var camera: Camera3D
@@ -99,8 +114,10 @@ var smoke_waypoint_seen: Dictionary={}
 
 func _ready() -> void:
 	_build_ui()
-	live_smoke="--profile-live-smoke" in OS.get_cmdline_user_args()
+	moderate_smoke="--moderate-live-smoke" in OS.get_cmdline_user_args()
+	live_smoke=moderate_smoke or "--profile-live-smoke" in OS.get_cmdline_user_args()
 	smoke=live_smoke or "--preview-smoke" in OS.get_cmdline_user_args()
+	moderate_enabled=moderate_smoke or not smoke
 	await get_tree().process_frame
 	var directory:=_unpack()
 	if directory.is_empty():
@@ -110,6 +127,11 @@ func _ready() -> void:
 	if not problem.is_empty():
 		_fail(problem)
 		return
+	if moderate_enabled:
+		var crouch_problem:=_load_moderate(directory)
+		if not crouch_problem.is_empty():
+			_fail(crouch_problem)
+			return
 	var profile_path:="res://contact_profiles.json"
 	if FileAccess.file_exists(profile_path):
 		var identities: Dictionary={}
@@ -138,6 +160,9 @@ func _ready() -> void:
 		entry["stance"]=Stance.new()
 		entry["pose_transition"]=PoseTransition.new()
 		entry["contact_runtime"]=ContactLibrary.Runtime.new()
+		entry["crouch_runtime"]=ContactLibrary.Runtime.new()
+		entry["floor_guard"]=FloorGuard.new()
+		entry["moderate_sampled"]=false
 		entry["follower"].facing_rad=float(entry["facing"])
 		_pose(entry,"idle",0.0,0.0)
 	ready_to_play=true
@@ -317,19 +342,99 @@ func _build_room(directory: String) -> String:
 
 # Resolve using the rig's actual anatomical axes, not screen-left/right.
 # A 3D yaw maps +Z toward +X; the corresponding XZ Vector2 rotation is negative.
-func _mix(displacement: Vector2,facing: float) -> Dictionary:
-	if displacement.length_squared()<0.00000001:
-		return {"weights":{"walk_forward_mocap":1.0},"speed":_gait_speed("walk_forward_mocap")}
-	return PoseTransition.directional_mix(displacement,facing,gait_axes,gait_speeds)
+# Load only qualified derived clips and independent crouch correction profiles.
+func _load_moderate(directory: String) -> String:
+	var folder:=directory.path_join("crouch-retarget")
+	var inputs:=Assembly._read(folder.path_join("crouch_blend_inputs.json"))
+	var review:=Assembly._read(folder.path_join("crouch_blend_report.json"))
+	var idle_dir:=directory.path_join("moderate-idle-retarget")
+	var idle:=Assembly._read(idle_dir.path_join("moderate_idle_quality.json"))
+	var transition:=Assembly._read(idle_dir.path_join("moderate_transition_report.json"))
+	var base:=Assembly._read(directory.path_join("appearance-navy/clothed_report.json"))
+	if inputs.get("approval")!=false or review.get("approval")!=false or idle.get("approval")!=false or transition.get("approval")!=false or inputs.get("family")!="moderate_crouch" or review.get("family")!="moderate_crouch" or inputs.get("target_sha256")!=base.get("sha256") or idle.get("target_sha256")!=base.get("sha256"):
+		return "Moderate crouch source identity failed."
+	if int(review.get("passing",0))!=8 or int(transition.get("passing",0))!=16 or idle.get("status")!="calibration_candidate" or not idle.get("reasons",["missing"]).is_empty() or transition.get("idle_sha256")!=idle.get("sha256"):
+		return "Incomplete moderate crouch qualification."
+	if not inputs.get("clips") is Array or inputs["clips"].size()!=4:
+		return "Missing crouch direction inputs."
+	var identities: Dictionary={}
+	for id in CROUCH_CARDINAL:
+		var rows: Array=inputs["clips"].filter(func(row):return row.get("id")==id)
+		if rows.size()!=1:
+			return "Invalid crouch clip identity."
+		var row: Dictionary=rows[0]
+		if row.get("approval")!=false or row.get("source_license")!="CC-BY-4.0":
+			return "Unverified crouch source."
+		var axis: Array=row["axis"]
+		var speed:=float(row["speed_mps"])
+		var offset:=float(row["phase_alignment"]["phase_offset_cycles"])
+		if axis.size()!=2 or not is_finite(speed) or speed<0.12 or speed>1.5 or not is_finite(offset) or offset<0.0 or offset>=1.0:
+			return "Invalid crouch calibration."
+		crouch_axes[id]=Vector2(float(axis[0]),float(axis[1]))
+		crouch_speeds[id]=speed
+		identities[id]={"source_id":id,"sha256":row["sha256"]}
+		if not _load_moderate_clip(folder,id,String(row["sha256"]),row):
+			return "Crouch clip import failed: "+id
+	if transition.get("source_clips")!=identities or not crouch_library.load_report(review,identities):
+		return "Invalid crouch profile identity."
+	if idle.get("id")!="crouch_idle_moderate" or idle.get("source_license")!="CC0-1.0" or not _load_moderate_clip(idle_dir,"crouch_idle_moderate",String(idle["sha256"]),idle):
+		return "Moderate idle import failed."
+	print("V2_MODERATE_PREVIEW_READY directions=8 transitions=16")
+	return ""
 
-func _pose_movement(entry: Dictionary,mix: Dictionary,dt: float,distance: float) -> bool:
+func _load_moderate_clip(folder: String,id: String,digest: String,score: Dictionary) -> bool:
+	var model:=Assembly._verified_model(folder.path_join(id+".glb"),digest,folder.path_join(id+"-validation.json"))
+	if model==null:
+		return false
+	add_child(model)
+	model.hide()
+	var player:=Motion._player(model)
+	var skeleton:=Assembly._find_skeleton(model)
+	if player==null or skeleton==null:
+		return false
+	var playable: Array[StringName]=[]
+	for name in player.get_animation_list():
+		if name!=&"RESET":
+			playable.append(name)
+	if playable.size()!=1:
+		return false
+	var indices: Array[PackedInt32Array]=[]
+	for entry in actors:
+		var mapping:=Motion._rest_map(skeleton,entry["skeleton"])
+		if mapping.size()!=53:
+			return false
+		indices.append(mapping)
+	player.play(playable[0])
+	player.pause()
+	clips[id]={"player":player,"clip":player.get_animation(playable[0]),"source":skeleton,"indices":indices,"score":score,"source_id":id,"sha256":digest}
+	return true
+
+func _idle_clip(crouched: bool) -> String:
+	return ("crouch_idle_moderate" if moderate_enabled else "crouch_idle") if crouched else "idle"
+
+# Only run on freshly sampled poses. Tactical hold never calls this.
+func _moderate_floor(entry: Dictionary,dt: float,engaged: bool) -> bool:
+	if not moderate_enabled:
+		return true
+	var guard: FloorGuard=entry["floor_guard"]
+	if not engaged and guard.lift_m<=0.000001:
+		return true
+	return guard.apply(entry["skeleton"],entry["actor"],dt)
+
+func _mix(displacement: Vector2,facing: float,moderate: bool=false) -> Dictionary:
+	if displacement.length_squared()<0.00000001:
+		return {"weights":{"crouch_forward_mocap":1.0},"speed":crouch_speeds["crouch_forward_mocap"]} if moderate else {"weights":{"walk_forward_mocap":1.0},"speed":_gait_speed("walk_forward_mocap")}
+	return PoseTransition.directional_mix(displacement,facing,crouch_axes if moderate else gait_axes,crouch_speeds if moderate else gait_speeds)
+
+func _pose_movement(entry: Dictionary,mix: Dictionary,dt: float,distance: float,moderate: bool=false) -> bool:
 	var states: Array[Dictionary]=[]
 	var i:=actors.find(entry)
-	for id in CARDINAL:
+	var speeds: Dictionary=crouch_speeds if moderate else gait_speeds
+	for id in (CROUCH_CARDINAL if moderate else CARDINAL):
 		if not mix["weights"].has(id):
 			continue
 		var state: Dictionary=clips[id]
-		states.append({"source":state["source"],"player":state["player"],"clip":state["clip"],"mapping":state["indices"][i],"weight":mix["weights"][id],"speed":gait_speeds[id],"offset":state["score"]["phase_alignment"]["phase_offset_cycles"]})
+		states.append({"source":state["source"],"player":state["player"],"clip":state["clip"],"mapping":state["indices"][i],"weight":mix["weights"][id],"speed":speeds[id],"offset":state["score"]["phase_alignment"]["phase_offset_cycles"]})
 	return entry["pose_transition"].advance_directional(states,entry["skeleton"],dt,distance)
 
 # Verify a serialized profile by sampling the same original blend on either
