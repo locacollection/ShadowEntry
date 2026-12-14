@@ -1,7 +1,7 @@
 """Bake real CC0 source motion onto the verified dressed rig for review only."""
 import bpy, hashlib, json, math, re, sys
 from pathlib import Path
-from mathutils import Vector
+from mathutils import Vector, Quaternion
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from motion_source import DIGEST
 from source_hierarchy import SourceHierarchy
@@ -66,6 +66,28 @@ def leg_length(obj,names):
 def ordered(b):
     return len(b.parent_recursive)
 
+# Align facing using the named left/right hip axis in Blender Z-up space.
+def facing_alignment(src, dst, links):
+    def horizontal(v):
+        v=Vector((v.x,v.y,0))
+        if v.length<1e-5: raise ValueError("Degenerate hip axis")
+        return v.normalized()
+    source=horizontal(src.rest_world[links["thigh_l"]].translation-src.rest_world[links["thigh_r"]].translation)
+    target=horizontal((dst.matrix_world @ dst.data.bones["thigh_l"].head_local)-(dst.matrix_world @ dst.data.bones["thigh_r"].head_local))
+    angle=math.atan2(source.cross(target).z,source.dot(target))
+    return Quaternion((0,0,1),angle)
+
+def align_segment(desired,local_segment,source_segment):
+    # Correct swing to preserve the authored child-joint direction and target length.
+    if min(local_segment.length,source_segment.length)<1e-6:
+        raise ValueError("Degenerate retarget segment")
+    current=(desired @ local_segment).normalized()
+    goal=source_segment.normalized()
+    corrected=(current.rotation_difference(goal) @ desired).normalized()
+    if (corrected @ local_segment.normalized()).dot(goal)<0.999:
+        raise ValueError("Segment alignment failed")
+    return corrected
+
 results=[]
 for label,clip in CLIPS.items():
     matches=[(row,c) for row in report["models"] for c in row["clips"] if c["name"]==clip]
@@ -90,6 +112,11 @@ for label,clip in CLIPS.items():
     src_rest={name:src.rest_world[s].to_quaternion().normalized() for name,s in links.items()}
     dst_rest={p.name:rest_world(dst,p.name) for p in bones}
     root_world=dst.matrix_world.to_quaternion().normalized()
+    moving=label in ("walk_forward","run_forward","crouch_walk")
+    alignment=facing_alignment(src,dst,links)
+    segment_children={stem+"_"+side:child+"_"+side for side in ("l","r") for stem,child in (("thigh","calf"),("calf","foot"),("foot","ball"))}
+    segment_children={name:child for name,child in segment_children.items() if name in links and child in links}
+    local_segments={name:dst.data.bones[name].matrix_local.inverted().to_3x3() @ (dst.data.bones[child].head_local-dst.data.bones[name].head_local) for name,child in segment_children.items()}
     hip=dst.pose.bones["pelvis"]; source_hip=links["pelvis"]
     source_rest_hip=src.rest_world[source_hip].translation
     count=round(meta["duration_s"]*30)
@@ -108,7 +135,13 @@ for label,clip in CLIPS.items():
             parent=solved[p.parent.name] if p.parent else root_world
             local_rest=(p.parent.bone.matrix_local.inverted() @ p.bone.matrix_local if p.parent else p.bone.matrix_local).to_quaternion().normalized()
             if p.name in links:
-                desired=source_pose[links[p.name]].to_quaternion().normalized() @ src_rest[p.name].inverted() @ dst_rest[p.name]
+                delta_rotation=source_pose[links[p.name]].to_quaternion().normalized() @ src_rest[p.name].inverted()
+                desired=(alignment @ delta_rotation @ alignment.inverted() if moving else delta_rotation) @ dst_rest[p.name]
+                # Preserve the two idle controls; repair only rejected moving clips.
+                if moving and p.name in segment_children:
+                    child=segment_children[p.name]
+                    direction=alignment @ (source_pose[links[child]].translation-source_pose[links[p.name]].translation)
+                    desired=align_segment(desired,local_segments[p.name],direction)
                 q=(local_rest.inverted() @ parent.inverted() @ desired).normalized()
                 if p.name in previous and q.dot(previous[p.name])<0: q.negate()
                 previous[p.name]=q.copy()
@@ -142,6 +175,6 @@ for label,clip in CLIPS.items():
     bpy.ops.export_scene.gltf(filepath=str(file),export_format="GLB",use_selection=True,export_animations=True,export_animation_mode="ACTIVE_ACTIONS",export_frame_range=True)
     removed_scale_channels=strip_redundant_scale(file)
     (out/(label+"-bake-trace.json")).write_text(json.dumps({"id":label,"fps":30,"source_feet":source_feet,"baked_feet":target_feet},allow_nan=False)+"\n")
-    results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"approval":False})
+    results.append({"removed_redundant_scale_channels":removed_scale_channels,"id":label,"source_clip":clip,"source_sha256":row["sha256"],"sha256":sha(file),"frames":count+1,"fps":30,"mapping":{name:src.names[i] for name,i in links.items()},"moving_bones":sorted(moved),"pelvis_vertical_range_m":[min(samples),max(samples)],"leg_ratio":ratio,"retarget_method":"segment_direction_v2" if moving else "rest_rotation_v1","approval":False})
     print("V2_RETARGET_CLIP",label,"mapped",len(links),"moving",len(moved),flush=True)
 (out/"retarget_report.json").write_text(json.dumps({"schema":1,"status":"candidate","approval":False,"foot_contact_approved":False,"rig":"se_humanoid_v1","target_sha256":target_report["sha256"],"clips":results},indent=2)+"\n")

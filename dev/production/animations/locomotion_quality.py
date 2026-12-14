@@ -14,6 +14,23 @@ LIMITS = {
     "crouch_walk": (0.35, 0.15, 1.5),
 }
 FEET = ("ball_l", "ball_r")
+# Native peak-to-peak toe lift measured by PR #212, job 151196243289.
+# This is a comparison baseline, not a relaxed approval threshold.
+BASELINE_LIFT = {
+    "walk_forward": (0.2843859047, 0.3773369864),
+    "run_forward": (0.9611626640, 1.4006185941),
+    "crouch_walk": (0.9603497498, 0.6646975465),
+}
+def compare_baseline(result):
+    baseline=BASELINE_LIFT.get(result["id"])
+    if baseline is None: return None
+    current=[result["metrics"]["native"][f]["lift_m"] for f in FEET]
+    change=[new-old for new,old in zip(current,baseline)]
+    return {"baseline_job":151196243289,"previous_lift_m":list(baseline),
+            "current_lift_m":current,"change_m":change,
+            "both_improved":all(v<0 for v in change),
+            "any_regressed":any(v>0.02 for v in change)}
+
 def median(rows):
     return statistics.median(rows)
 def dist(a,b):
@@ -81,6 +98,8 @@ def main(folder):
         native=json.loads((folder/(id+"-native-trace.json")).read_text())
         assert bake["id"]==native["id"]==id and bake["fps"]==native["fps"]==FPS
         result=analyze(id,bake["source_feet"],bake["baked_feet"],native["feet"])
+        result["retarget_method"]=row.get("retarget_method","rest_rotation_v1")
+        result["comparison_to_pr212"]=compare_baseline(result)
         results.append(result)
         print("V2_LOCOMOTION_QUALITY",json.dumps(result,allow_nan=False,separators=(",",":")))
     assert set(r["id"] for r in results)==set(LIMITS) and len(results)==5
