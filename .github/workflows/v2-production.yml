@@ -106,6 +106,8 @@ jobs:
           grep -F "V2_BLEND_CONTACT_TEST failures=0" .work/fixture/blend-contact-test.log
           timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/world_contact_correction_test.gd 2>&1 | tee .work/fixture/world-contact-test.log
           grep -F "V2_WORLD_CONTACT_TEST failures=0" .work/fixture/world-contact-test.log
+          timeout 60s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://tests/contact_profile_library_test.gd 2>&1 | tee .work/fixture/contact-library-test.log
+          grep -F "V2_CONTACT_LIBRARY_TEST failures=0" .work/fixture/contact-library-test.log
           if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/fixture/*.log; then exit 1; fi
       - name: Review native architecture with real PBR source maps
         shell: bash
