@@ -48,20 +48,23 @@ def intake(archive,out):
             if item.is_dir() or path.suffix.lower()!=".glb":
                 continue
             data=z.read(item)
-            evidence=inspect(data)
+            evidence=inspect(data,inventory_static=True)
             clips=[{"name":c["name"],"direction_hint":classify(c["name"]),"duration_s":c["duration_s"],"moving_nodes":c["moving_nodes"]} for c in evidence["clips"]]
-            rows.append({"member":item.filename,"sha256":hashlib.sha256(data).hexdigest(),"skin_joints":evidence["skin_joints"],"clips":clips})
+            rows.append({"member":item.filename,"sha256":hashlib.sha256(data).hexdigest(),"skin_joints":evidence["skin_joints"],"clips":clips,"rejected_clips":evidence["rejected_clips"]})
     if not rows or not any(r["clips"] for r in rows):
         raise ValueError("No GLB motion tracks")
     directions=sorted({c["direction_hint"] for r in rows for c in r["clips"] if c["direction_hint"]})
-    report={"schema":1,"status":"quarantine","approval":False,"license":"CC0-1.0","source":SOURCE,"mirror":URL,"archive_sha256":DIGEST,"models":rows,"direction_hints":directions,"missing_cardinal_directions":sorted(set(("forward","back","left","right"))-set(directions))}
+    rejected_count=sum(len(row["rejected_clips"]) for row in rows)
+    report={"schema":1,"rejected_clip_count":rejected_count,"status":"quarantine","approval":False,"license":"CC0-1.0","source":SOURCE,"mirror":URL,"archive_sha256":DIGEST,"models":rows,"direction_hints":directions,"missing_cardinal_directions":sorted(set(("forward","back","left","right"))-set(directions))}
     (out/"directional_source_report.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
     for row in rows:
         print("V2_DIRECTIONAL_MODEL",row["member"],"clips",len(row["clips"]))
+        for rejected in row["rejected_clips"]:
+            print("V2_DIRECTIONAL_REJECTED",row["member"],rejected["name"],rejected["reason"])
         for clip in row["clips"]:
             if clip["direction_hint"]:
                 print("V2_DIRECTIONAL_HINT",clip["name"],clip["direction_hint"])
-    print("V2_DIRECTIONAL_INTAKE PASS",json.dumps({"directions":directions,"missing":report["missing_cardinal_directions"],"approved":0}))
+    print("V2_DIRECTIONAL_INTAKE PASS",json.dumps({"directions":directions,"missing":report["missing_cardinal_directions"],"rejected":rejected_count,"approved":0}))
 
 if __name__=="__main__":
     archive,out=map(Path,sys.argv[1:])
