@@ -394,6 +394,7 @@ jobs:
           set -euo pipefail
           blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
           godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          python dev/production/mocap/test_crouch_selection.py
           python dev/production/mocap/intake.py .work/crouch-source --crouch | tee .work/crouch-intake.log
           grep -F 'V2_MOCAP_INTAKE PASS recordings=3 approved=0' .work/crouch-intake.log
           "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/mocap/crouch_cycles.py -- "$PWD/.work/crouch-source" "$PWD/.work/crouch-cycles" 2>&1 | tee .work/crouch-cycles.log
