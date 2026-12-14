@@ -13,6 +13,7 @@ on:
       - 'editor/review/native_motion_render.gd'
       - 'editor/review/backward_contact_review.gd'
       - 'editor/review/crouch_blend_review.gd'
+      - 'editor/review/moderate_idle_transition_review.gd'
       - 'dev/production/equipment/**'
       - 'editor/review/character_assembly.gd'
       - 'editor/review/assembled_character_render.gd'
@@ -57,6 +58,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: .work/mocap-cache
+          key: se-100style-2afae61-all-six-v1
       - name: Acquire and audit pinned CC0 source data
         run: python dev/production/characters/source_audit.py .work/human-source
       - uses: actions/cache@v4
@@ -478,13 +483,57 @@ jobs:
           assert len(report["directions"])==8 and {r["direction"] for r in report["directions"]}==labels
           passing={r["direction"] for r in report["directions"] if r["status"]=="calibration_candidate"}
           assert len(report["profiles"])==report["passing"]==len(passing)
-          assert labels-{"forward_negative_x"} <= passing, "Previously qualified crouch directions regressed"
+          assert labels==passing, "Previously qualified crouch directions regressed"
           assert {r["direction"] for r in report["profiles"]}==passing
           print("## Moderate crouch blend review")
           for row in report["directions"]:
               assert row["approval"] is False and {r["actor"] for r in row["replay"]}=={0,1}
               print(f'- {row["direction"]}: {row["status"]}; {row["baseline"]["median_world_slip_mps"]:.4f} to {row["corrected"]["median_world_slip_mps"]:.4f} m/s; replays: {[r["status"] for r in row["replay"]]}')
           print("Candidate review only, no runtime promotion.")
+          PY
+
+      - name: Review matching moderate crouch idle and movement transitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender="$PWD/.work/blender-4.5.3-linux-x64/blender"
+          godot="$PWD/.work/godot/Godot_v4.8-stable_linux.x86_64"
+          "$blender" --background --factory-startup --python-exit-code 1 --python dev/production/animations/retarget_candidates.py -- "$PWD/.work/motion-review" "$PWD/.work/appearance-navy" "$PWD/.work/moderate-idle-retarget" --moderate-idle-review 2>&1 | tee .work/moderate-idle-bake.log
+          grep -F 'V2_MODERATE_IDLE_ADAPTATION ' .work/moderate-idle-bake.log >> "$GITHUB_STEP_SUMMARY"
+          NODE_PATH="$PWD/.work/validator/node_modules" node dev/production/validate-glb.cjs .work/moderate-idle-retarget/crouch_idle_moderate.glb .work/moderate-idle-retarget/crouch_idle_moderate-validation.json
+          export SE_RETARGET_REVIEW="$PWD/.work/moderate-idle-retarget"
+          export SE_CHARACTER_REVIEW="$PWD/.work/appearance-navy"
+          export SE_MOTION_FAMILY=CC0_moderate_idle_review
+          timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$GITHUB_WORKSPACE" --audio-driver Dummy --rendering-method gl_compatibility --script res://editor/review/native_motion_render.gd 2>&1 | tee .work/moderate-idle-native.log
+          grep -F 'V2_NATIVE_MOTION_REVIEW failures=0 clips=1 approved=0' .work/moderate-idle-native.log
+          python dev/production/mocap/moderate_idle_quality.py .work/moderate-idle-retarget .work/retarget-review | tee .work/moderate-idle-quality.log
+          grep -F 'V2_MODERATE_IDLE_REVIEW PASS status=' .work/moderate-idle-quality.log
+          export SE_CROUCH_BLEND_DIR="$PWD/.work/crouch-retarget"
+          export SE_CROUCH_BLEND_WORK="$PWD/.work"
+          timeout 180s "$godot" --headless --path "$GITHUB_WORKSPACE" --script res://editor/review/moderate_idle_transition_review.gd 2>&1 | tee .work/moderate-transitions.log
+          if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' .work/moderate-idle-native.log .work/moderate-transitions.log; then exit 1; fi
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          d=Path(".work/moderate-idle-retarget")
+          idle=json.loads((d/"moderate_idle_quality.json").read_text())
+          assert idle["approval"] is False
+          print("## Moderate crouch idle and transitions")
+          print(f'- Idle: {idle["status"]}; pelvis {idle["native_pelvis"]["median_m"]:.3f} m; reasons: {idle["reasons"]}')
+          if idle["status"]=="blocked":
+              assert "V2_MODERATE_TRANSITION_SKIPPED idle blocked approved=0" in Path(".work/moderate-transitions.log").read_text()
+              print("Transition review blocked by idle qualification.")
+          else:
+              report=json.loads((d/"moderate_transition_report.json").read_text())
+              assert report["approval"] is False and report["idle_sha256"]==idle["sha256"]
+              rows=report["results"]
+              assert len(rows)==16 and len({(r["actor"],r["direction"]) for r in rows})==16
+              assert {r["actor"] for r in rows}=={0,1}
+              assert sum(r["status"]=="calibration_candidate" for r in rows)==report["passing"]
+              for row in rows:
+                  print(f'- Actor {row["actor"]} {row["direction"]}: {row["status"]}; peak step {row["peak_step_m"]:.4f} m; reasons {row["reasons"]}')
+              assert "V2_MODERATE_TRANSITION_REVIEW PASS reviewed=16" in Path(".work/moderate-transitions.log").read_text()
+          print("Candidate review only; no gameplay promotion.")
           PY
 
       - name: Compare independent backward source cycles and diagonal contact
