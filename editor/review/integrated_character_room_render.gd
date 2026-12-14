@@ -1,6 +1,7 @@
 extends SceneTree
 ## Integrated candidate-only scale, clearance and native rendering review.
 const Assembly = preload("res://editor/review/character_assembly.gd")
+const EquippedMotion = preload("res://editor/review/equipped_room_motion.gd")
 const Map = preload("res://game/maps/map_document.gd")
 const Env = preload("res://game/environment/environment_document.gd")
 const Rig = preload("res://game/environment/environment_rig.gd")
@@ -109,7 +110,10 @@ func _run() -> void:
 	var assemblies: Array[Dictionary] = []
 	for i in range(2):
 		var spawn: Dictionary = map["spawns"][i]
-		var assembled := Assembly.build(character_dir,kit_dir,Assembly.PALETTES[i])
+		var variant_dir := character_dir
+		if i==1 and not OS.get_environment("SE_CHARCOAL_REVIEW").is_empty():
+			variant_dir=OS.get_environment("SE_CHARCOAL_REVIEW")
+		var assembled := Assembly.build(variant_dir,kit_dir,Assembly.PALETTES[i])
 		if not assembled["ok"]:
 			night.free()
 			_fail(assembled["error"])
@@ -246,5 +250,21 @@ func _run() -> void:
 			_fail("Blank or unsaved native review frame")
 			return
 		print("V2_INTEGRATED_FRAME ",frame["name"]," ",image.get_width(),"x",image.get_height()," colors=",colors.size()," sha256=",FileAccess.get_sha256(path))
+	var motion_dir := OS.get_environment("SE_ROOM_MOTION_REVIEW")
+	if not motion_dir.is_empty():
+		night.free()
+		var motion_day := Rig.build(map,profile,"day")
+		if motion_day==null:
+			_fail("Motion review lighting unavailable")
+			return
+		root.add_child(motion_day)
+		camera.size=10.0
+		camera.position=Vector3(8,18,4)
+		camera.look_at(Vector3(8,0,4),Vector3(0,0,-1))
+		await physics_frame
+		var motion_issue := await EquippedMotion.run(self,assemblies,map,motion_dir,character_dir,output)
+		if not motion_issue.is_empty():
+			_fail(motion_issue)
+			return
 	print("V2_INTEGRATED_ROOM PASS characters=2 furniture=",furniture.get_child_count()," changed_samples=",changed," props=",map["props"].size())
 	quit(0)
