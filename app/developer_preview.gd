@@ -7,6 +7,7 @@ const Motion=preload("res://editor/review/equipped_room_motion.gd")
 const PoseTransition=preload("res://game/presentation/pose_transition.gd")
 const BlendReview=preload("res://game/presentation/blend_contact_review.gd")
 const WorldContact=preload("res://game/presentation/world_contact_correction.gd")
+const ContactLibrary=preload("res://game/presentation/contact_profile_library.gd")
 const Map=preload("res://game/maps/map_document.gd")
 const Env=preload("res://game/environment/environment_document.gd")
 const Rig=preload("res://game/environment/environment_rig.gd")
@@ -70,10 +71,19 @@ var smoke_seen: Dictionary={}
 var smoke_diagonal_seen: Dictionary={}
 var gait_axes: Dictionary={}
 var gait_speeds: Dictionary={}
+var contact_library=ContactLibrary.new()
+var live_profiles:=false
+var live_smoke:=false
+var smoke_intermediate:=0
+var smoke_live_frames:=0
+var smoke_live_peak_step:=0.0
+var smoke_peak_context: Dictionary={}
+var smoke_previous_feet: Dictionary={}
 
 func _ready() -> void:
 	_build_ui()
-	smoke="--preview-smoke" in OS.get_cmdline_user_args()
+	live_smoke="--profile-live-smoke" in OS.get_cmdline_user_args()
+	smoke=live_smoke or "--preview-smoke" in OS.get_cmdline_user_args()
 	await get_tree().process_frame
 	var directory:=_unpack()
 	if directory.is_empty():
@@ -82,6 +92,19 @@ func _ready() -> void:
 	var problem:=_build_room(directory)
 	if not problem.is_empty():
 		_fail(problem)
+		return
+	var profile_path:="res://contact_profiles.json"
+	if FileAccess.file_exists(profile_path):
+		var identities: Dictionary={}
+		for id in CARDINAL:
+			identities[id]={"source_id":clips[id]["source_id"],"sha256":clips[id]["sha256"]}
+		if not contact_library.load_report(Assembly._read(profile_path),identities):
+			_fail("Invalid source-bound contact profile library.")
+			return
+		live_profiles=true
+		print("V2_LIVE_PROFILE_READY directions=8")
+	elif live_smoke or not smoke:
+		_fail("Missing verified contact profile library.")
 		return
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -96,6 +119,7 @@ func _ready() -> void:
 		entry["follower"]=Follower.new(p,clearance.segment_clear)
 		entry["action_runner"]=Actions.new()
 		entry["pose_transition"]=PoseTransition.new()
+		entry["contact_runtime"]=ContactLibrary.Runtime.new()
 		entry["follower"].facing_rad=float(entry["facing"])
 		_pose(entry,"idle",0.0,0.0)
 	ready_to_play=true
@@ -1061,17 +1085,56 @@ func _physics_process(delta: float) -> void:
 		if not f.fixed_facing and f.look_target==null and tangent.length_squared()>0.00000001:
 			heading=atan2(tangent.x,tangent.y)
 		var mix:=_mix(tangent,heading)
-		if mix.is_empty() or not f.set_speed_mps(float(mix["speed"])):
+		var stride_scale:=1.0
+		if live_profiles and tangent.length_squared()>0.00000001:
+			var planned: Dictionary=contact_library.sample(tangent.rotated(heading),0.0)
+			if planned.is_empty():
+				_fail("Invalid planned contact direction.")
+				return
+			stride_scale=float(planned["stride"])
+		if mix.is_empty() or not f.set_speed_mps(float(mix["speed"])*stride_scale):
 			_fail("Invalid directional speed.")
 			return
 		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
 		if travelled>0:
-			mix=_mix(f.position_m-before,f.facing_rad)
 			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
-			if mix.is_empty() or not _pose_movement(entry,mix,delta,travelled):
+			# During turns use the actually displayed yaw, not the target
+			# heading. A route corner never teleports the skeletal pose.
+			var visual_heading: float=actor.rotation.y if live_profiles else f.facing_rad
+			var actual_direction: Vector2=f.position_m-before
+			if actual_direction.length_squared()<0.00000001:
+				actual_direction=tangent
+			mix=_mix(actual_direction,visual_heading)
+			if live_profiles and not entry["pose_transition"].prepare_direction(entry["skeleton"],actual_direction.rotated(visual_heading)):
+				_fail("Invalid displayed movement direction.")
+				return
+			if mix.is_empty() or not _pose_movement(entry,mix,delta,travelled/stride_scale):
 				_fail("Invalid directional pose mix.")
 				return
+			if live_profiles:
+				var state=entry["pose_transition"]
+				var contact: Dictionary=contact_library.sample(actual_direction.rotated(visual_heading),state.phase)
+				var envelope:=smoothstep(0.0,1.0,float(state.elapsed)/PoseTransition.DURATION)
+				entry["contact_runtime"].apply(entry["skeleton"],actor,contact,delta,envelope)
+				if live_smoke and smoke_directional and entry==actors[1]:
+					smoke_live_frames+=1
+					if float(contact.get("blend",0.0))>0.01 and float(contact.get("blend",0.0))<0.99:
+						smoke_intermediate+=1
+					var feet:=BlendReview.sample(entry["skeleton"],actor)
+					if feet.is_empty():
+						_fail("Invalid live corrected skeleton.")
+						return
+					for key in feet:
+						var position: Vector3=actor.to_global(feet[key])
+						if smoke_previous_feet.has(key):
+							var foot_step: float=position.distance_to(smoke_previous_feet[key])
+							if foot_step>smoke_live_peak_step:
+								smoke_live_peak_step=foot_step
+								smoke_peak_context={"frame":smoke_live_frames,"foot":key,"weights":mix["weights"],"phase":state.phase,"yaw":visual_heading,"facing":f.facing_rad,"travelled":travelled,"transition_elapsed":state.elapsed,"direction_transitions":state.direction_transition_count}
+							if foot_step>0.18:
+								print("V2_LIVE_FOOT_STEP_EXCESS ",JSON.stringify({"step_m":foot_step,"context":smoke_peak_context}))
+						smoke_previous_feet[key]=position
 			if smoke and smoke_directional and entry==actors[1]:
 				var weights: Dictionary=mix["weights"]
 				if weights.size()==1:
@@ -1081,6 +1144,7 @@ func _physics_process(delta: float) -> void:
 					pair.sort()
 					smoke_diagonal_seen[str(pair)]=true
 		elif not tactical_hold and (running or f.status in ["idle","completed","blocked"]):
+			entry["contact_runtime"].reset()
 			_pose(entry,"idle",delta,delta)
 			if running and (f.fixed_facing or f.look_target!=null):
 				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
@@ -1102,7 +1166,13 @@ func _physics_process(delta: float) -> void:
 			return
 		print("V2_DIRECTIONAL_PREVIEW_SMOKE PASS ",smoke_seen)
 		print("V2_DIAGONAL_BLEND_SMOKE PASS ",smoke_diagonal_seen)
-		if not _review_blended_contact():
+		if live_smoke:
+			var runtime=actors[1]["contact_runtime"]
+			if not live_profiles or actors[1]["pose_transition"].direction_transition_count<4 or smoke_intermediate<5 or smoke_live_frames<30 or runtime.applied_frames<30 or smoke_live_peak_step>0.18 or runtime.rejected_frames>maxi(2,roundi(smoke_live_frames*0.05)):
+				_fail("Live profile smoke failed: "+str({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_step_m":smoke_live_peak_step,"peak_context":smoke_peak_context}))
+				return
+			print("V2_LIVE_PROFILE_SMOKE PASS ",JSON.stringify({"frames":smoke_live_frames,"intermediate":smoke_intermediate,"applied":runtime.applied_frames,"rejected":runtime.rejected_frames,"peak_world_step_m":smoke_live_peak_step,"peak_context":smoke_peak_context,"direction_transitions":actors[1]["pose_transition"].direction_transition_count,"approval":false}))
+		elif not _review_blended_contact():
 			_fail("Native blended contact review failed to produce valid evidence.")
 			return
 		print("V2_ANDROID_PREVIEW_SMOKE PASS")
@@ -1129,7 +1199,10 @@ func _physics_process(delta: float) -> void:
 			print("V2_WAYPOINT_ACTION_SMOKE PASS")
 			var plan=actors[1]["plan"]
 			actors[1]["follower"].set_fixed_facing(0.0)
-			for offset in [Vector2(0,-0.45),Vector2(0.45,-0.45),Vector2(0.45,0),Vector2.ZERO,Vector2(0.3,-0.3),Vector2(0.6,0),Vector2(0.3,0.3),Vector2.ZERO]:
+			var offsets: Array[Vector2]=[Vector2(0,-0.45),Vector2(0.45,-0.45),Vector2(0.45,0),Vector2.ZERO,Vector2(0.3,-0.3),Vector2(0.6,0),Vector2(0.3,0.3),Vector2.ZERO]
+			if live_smoke:
+				offsets.append_array([Vector2(0.35,-0.15),Vector2(0.5,0.2),Vector2(0.1,0.35),Vector2.ZERO])
+			for offset in offsets:
 				if plan.append(goal+offset)<0:
 					_fail("Directional fixture route blocked.")
 					return

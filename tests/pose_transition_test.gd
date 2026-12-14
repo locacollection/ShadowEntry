@@ -90,5 +90,21 @@ func _run() -> void:
 	check(state.advance_directional(single,target,0.1,0.06),"Continue into cardinal")
 	check(absf(state.phase-0.2)<0.001 and state.transition_count==transitions,"Axis crossing retains phase")
 	check(absf(player_b.current_animation_position-0.7)<0.001,"Measured offset used for sampling")
+	# A hard corner must preserve the gait clock and the displayed pose.
+	check(state.prepare_direction(target,Vector2.DOWN),"Initialize displayed direction")
+	var before_corner:=target.get_bone_pose_position(0)
+	var before_phase:=state.phase
+	check(state.prepare_direction(target,Vector2.UP),"Prepare reversal")
+	check(state.phase==before_phase and state.elapsed==0.0 and state.direction_transition_count==1,"Reversal preserves gait phase and starts blend")
+	second_state["weight"]=1.0
+	var reverse: Array[Dictionary]=[second_state]
+	check(state.advance_directional(reverse,target,0.0,0.0),"Sample reversal at transition start")
+	check(target.get_bone_pose_position(0).is_equal_approx(before_corner),"No immediate pose jump")
+	check(state.advance_directional(reverse,target,0.09,0.04),"Advance reversal")
+	check(absf(target.get_bone_pose_position(0).y-0.4)<0.001 and absf(state.phase-before_phase-0.05)<0.001,"Smooth reversal with continuous phase")
+	check(state.prepare_direction(target,Vector2(0.1,-1)) and state.direction_transition_count==1,"Small heading change does not restart transition")
+	check(state.advance_directional(reverse,target,0.09,0.04),"Complete reversal")
+	check(absf(target.get_bone_pose_position(0).y-0.6)<0.001,"Reversal reaches destination pose")
+	check(not state.prepare_direction(target,Vector2.ZERO),"Reject zero direction")
 	print("V2_POSE_TRANSITION failures=",failures)
 	quit(0 if failures==0 else 1)

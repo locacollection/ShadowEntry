@@ -7,6 +7,7 @@ stage="$work/android-preview-project"
 dist="$work/android-preview-dist"
 godot="$work/godot/Godot_v4.8-stable_linux.x86_64"
 mkdir -p "$stage/app" "$stage/scenes" "$stage/editor/review" "$dist"
+rm -f "$stage/contact_profiles.json" "$dist/contact_profiles.json"
 cp project.godot "$stage/"
 cp -r game "$stage/"
 cp app/developer_preview.gd "$stage/app/"
@@ -69,6 +70,16 @@ print("V2_CONTACT_PROFILE_CONTRACT PASS")
 PY
 test "$(grep -c '^V2_WORLD_CONTACT_CORRECTION {' "$dist/smoke.log")" -eq 8
 if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/check.log" "$dist/smoke.log"; then exit 1; fi
+
+# The first run generates and verifies the constant-direction profiles.
+# Stage that exact file and test normal live playback in a second process.
+cp "$dist/contact_profiles.json" "$stage/contact_profiles.json"
+timeout 180s xvfb-run -a -s "-screen 0 1280x800x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility -- --profile-live-smoke 2>&1 | tee "$dist/live-profile.log"
+grep -F 'V2_LIVE_PROFILE_READY directions=8' "$dist/live-profile.log"
+grep -F 'V2_LIVE_PROFILE_SMOKE PASS' "$dist/live-profile.log"
+grep -F 'V2_TACTICAL_POSE_HOLD_SMOKE PASS actors=2' "$dist/live-profile.log"
+grep -F 'V2_ANDROID_PREVIEW_SMOKE PASS' "$dist/live-profile.log"
+if grep -E 'SCRIPT ERROR|ERROR:|Parse Error:' "$dist/live-profile.log"; then exit 1; fi
 
 # Automated review is the default; only explicit --apk requests export.
 if [[ "${1:-}" != "--apk" ]]; then
