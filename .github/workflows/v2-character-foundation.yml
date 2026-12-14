@@ -22,6 +22,9 @@ on:
       - 'dev/production/bedroom/**'
       - 'game/planning/**'
       - 'game/actors/**'
+      - 'game/presentation/**'
+      - 'tests/*contact*test.gd'
+      - 'tests/pose_transition_test.gd'
       - 'game/maps/**'
       - 'game/environment/**'
       - 'dev/production/tests/test_garment_mapping.py'
@@ -421,6 +424,19 @@ jobs:
           else
             bash dev/production/build_developer_preview.sh
           fi
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          prefix="V2_WORLD_CONTACT_CORRECTION "
+          rows=[json.loads(line[len(prefix):]) for line in Path(".work/android-preview-dist/smoke.log").read_text().splitlines() if line.startswith(prefix)]
+          assert len(rows)==8 and len({row["direction"] for row in rows})==8
+          print("## Native world-contact review (candidate only)")
+          print("| Direction | Baseline slip m/s | Corrected slip m/s | Status | Stride multiplier |")
+          print("|---|---:|---:|---|---:|")
+          for row in rows:
+              print(f'| {row["direction"]} | {row["baseline_slip_mps"]:.4f} | {row["median_world_slip_mps"]:.4f} | {row["status"]} | {row["correction"].get("stride_scale",1):.3f} |')
+          print(f'Passing: {sum(row["status"]=="calibration_candidate" for row in rows)}/8. Production approval: none.')
+          PY
           echo "Native interactive review only; candidate assets, no production or phone approval." >> "$GITHUB_STEP_SUMMARY"
       - name: Deliver explicitly requested developer preview APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk
