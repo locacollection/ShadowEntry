@@ -58,9 +58,15 @@ def analyze(id,source,bake,native):
         if c["lift_m"]>limit: reasons.append(f+":excessive_lift")
         if c["peak_step_m"]>0.18: reasons.append(f+":abrupt_motion")
         if c["minimum_y_m"]<-.04: reasons.append(f+":ground_penetration")
+        if c["minimum_y_m"]>0.06: reasons.append(f+":floating_above_ground")
         if c["seam_m"]>0.12: reasons.append(f+":loop_discontinuity")
         if abs(a["lift_m"]-b["lift_m"])>0.15: reasons.append(f+":source_bake_lift_divergence")
         if abs(b["lift_m"]-c["lift_m"])>0.08: reasons.append(f+":bake_native_lift_divergence")
+    # Detect common vertical drift even if the cycle's relative lift is normal.
+    if id in BASELINE_LIFT:
+        floor_error=max(abs(min(source[f][i][1] for f in FEET)-min(native[f][i][1] for f in FEET)) for i in range(frames))
+        if floor_error>0.06: reasons.append("source_native_ground_height_divergence")
+    else: floor_error=None
     # A planted foot should move opposite body translation in an in-place cycle.
     # Use signed vectors, not mean absolute foot speed.
     contact={}
@@ -86,7 +92,7 @@ def analyze(id,source,bake,native):
     return {"id":id,"status":"blocked" if reasons else "calibration_candidate",
             "reasons":reasons,"metrics":rows,"contact":contact,
             "estimated_speed_mps":speed,"direction_xz":direction,"median_residual_mps":residual,
-            "runtime_speed_mps":None,"approval":False,"foot_contact_approved":False}
+            "source_native_low_toe_error_m":floor_error,"runtime_speed_mps":None,"approval":False,"foot_contact_approved":False}
 def main(folder):
     folder=Path(folder)
     report=json.loads((folder/"retarget_report.json").read_text())
@@ -100,6 +106,8 @@ def main(folder):
         result=analyze(id,bake["source_feet"],bake["baked_feet"],native["feet"])
         result["retarget_method"]=row.get("retarget_method","rest_rotation_v1")
         result["comparison_to_pr212"]=compare_baseline(result)
+        result["time_stretch"]=row.get("time_stretch",1.0)
+        result["ground_offset_range_m"]=row.get("ground_offset_range_m")
         results.append(result)
         print("V2_LOCOMOTION_QUALITY",json.dumps(result,allow_nan=False,separators=(",",":")))
     assert set(r["id"] for r in results)==set(LIMITS) and len(results)==5

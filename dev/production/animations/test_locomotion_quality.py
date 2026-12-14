@@ -28,3 +28,13 @@ class QualityTests(unittest.TestCase):
         t=trace([(0,0,0)]*10)
         n=trace([(0,float("nan"),0)]*10)
         with self.assertRaises(ValueError): analyze("idle",t,t,n)
+
+    def test_floating_cycle_blocked_despite_normal_relative_lift(self):
+        t=trace([(0,0,-i/30) for i in range(4)]+[(0,.2,-.1),(0,0,0)])
+        floating={name:[(x,y+.42,z) for x,y,z in pts] for name,pts in t.items()}
+        r=analyze("walk_forward",t,floating,floating)
+        self.assertEqual(r["status"],"blocked")
+        self.assertIn("ball_l:floating_above_ground",r["reasons"])
+        self.assertIn("source_native_ground_height_divergence",r["reasons"])
+        self.assertAlmostEqual(r["source_native_low_toe_error_m"],.42)
+        self.assertFalse(r["approval"])
