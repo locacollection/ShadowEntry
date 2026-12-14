@@ -26,6 +26,8 @@ var mission_picker: OptionButton
 var mission_attempt_label: Label
 var pending_mission_id: String=""
 var catalog_smoke:=false
+var check_in_smoke:=false
+var civilian_picker: OptionButton
 var mission: MissionState
 var mission_label: Label
 var mission_goal_label: Label
@@ -441,7 +443,15 @@ func _build_civilians(directory: String) -> bool:
 		civilian_models[id]={"model":model,"skeleton":skeleton,"indices":indices,"visibility":visibility,"pose":pose}
 		if not _civilian_sample(id,"idle",0.0,0.0):
 			return false
+	for id in mission_entities.ids():
+		civilian_picker.add_item(id.replace("_"," ").capitalize())
+		civilian_picker.set_item_metadata(civilian_picker.item_count-1,id)
 	return true
+
+func _check_in_entity(id: String,owner: int) -> String:
+	if mission_entities==null or owner<0 or owner>=actors.size():
+		return "invalid"
+	return mission_entities.check_in(id,_visibility_observers()[owner],visibility_field)
 
 func _civilian_sample(id: String,clip_id: String,dt: float,phase_dt: float) -> bool:
 	var clip: Dictionary=clips[clip_id]
@@ -882,7 +892,7 @@ func _build_ui() -> void:
 			camera_button=button
 	var edit_row:=HBoxContainer.new()
 	panel.add_child(edit_row)
-	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"],["Crouch / Stand","stance"],["Cancel door route","cancel_door"]]:
+	for item in [["Edit route","edit"],["Insert node","insert"],["Delete node","delete"],["Crouch / Stand","stance"],["Cancel action route","cancel_door"]]:
 		var button:=Button.new()
 		button.text=item[0]
 		button.custom_minimum_size=Vector2(130,56)
@@ -953,6 +963,16 @@ func _build_ui() -> void:
 		var command: String=item[1]
 		button.pressed.connect(func(): commands.append(command))
 		door_row.add_child(button)
+	var civilian_row:=HBoxContainer.new()
+	action_panel.add_child(civilian_row)
+	civilian_picker=OptionButton.new()
+	civilian_picker.custom_minimum_size=Vector2(160,48)
+	civilian_row.add_child(civilian_picker)
+	var check_button:=Button.new()
+	check_button.text="Check in civilian"
+	check_button.custom_minimum_size=Vector2(150,48)
+	check_button.pressed.connect(func(): commands.append("action_check_in"))
+	civilian_row.add_child(check_button)
 	action_panel.hide()
 	var hint:=Label.new()
 	hint.text="DEV PREVIEW | provisional assets | not a finished mission"
@@ -1225,8 +1245,8 @@ func _command(command: String) -> void:
 	var f=entry["follower"]
 	var plan=entry["plan"]
 	if command=="cancel_door":
-		if running or f.status!="awaiting_action" or not entry["action_runner"].pending_door():
-			status.text="Pause a pending door action before cancelling its route."
+		if running or f.status!="awaiting_action" or not (entry["action_runner"].pending_door() or entry["action_runner"].pending_check_in()):
+			status.text="Pause a pending door or check-in action before cancelling its route."
 			return
 		door_runtime.abort_owner(selected)
 		_reset_edit()
@@ -1234,7 +1254,7 @@ func _command(command: String) -> void:
 		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear,entry["door_route"].validate)
 		entry["follower"].copy_facing(f)
 		entry["action_runner"]=Actions.new()
-		status.text="Door route cancelled. Leaf remains at its current angle."
+		status.text="Action route cancelled. Door remains at its current angle."
 		return
 	if command=="stance":
 		if f.status=="awaiting_action":
@@ -1272,6 +1292,15 @@ func _command(command: String) -> void:
 					else:
 						_append_action({"type":"door","door_id":id,"target":"open" if kind=="door_open" else "closed"})
 					break
+		elif kind=="check_in":
+			if mission_entities==null or civilian_picker.selected<0:
+				status.text="No civilian identity selected."
+				return
+			var id:=String(civilian_picker.get_item_metadata(civilian_picker.selected))
+			if mission_entities.state(id)==null:
+				status.text="Unknown civilian."
+				return
+			_append_action({"type":"check_in","entity_id":id})
 		elif kind in ["release","go"]:
 			_append_action({"type":kind})
 		elif kind in ["earlier","later","remove"]:
@@ -1666,7 +1695,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		var crouched: bool=stance.current=="crouch"
 		var moderate: bool=crouched and moderate_enabled
-		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse,stance,door_runtime,actors.find(entry))
+		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse,stance,door_runtime,actors.find(entry),_check_in_entity.bind(actors.find(entry)))
 		var before: Vector2=f.position_m
 		var tangent: Vector2=f.next_displacement()
 		var heading: float=f.facing_rad
@@ -2182,13 +2211,42 @@ func _verify_mission_restart() -> void:
 func _catalog_smoke_tick() -> void:
 	if running:
 		return
+	if check_in_smoke:
+		var entity:=mission_entities.state("civilian_a")
+		var other:=mission_entities.state("civilian_b")
+		if not entity.checked_in or other.checked_in or actors[1]["follower"].status!="completed" or entity.status!="checked_in":
+			_fail("Civilian check-in waypoint did not complete: "+str(entity.snapshot()))
+			return
+		print("V2_CIVILIAN_CHECK_IN_PREVIEW PASS ",JSON.stringify({"entity":"civilian_a","checked_in":true,"other_unchanged":true,"history_count":mission_session.history().size()}))
+		print("V2_ANDROID_PREVIEW_SMOKE PASS")
+		get_tree().quit(0)
+		return
 	var history:=mission_session.history()
 	if mission.status!="succeeded" or mission.completed!=2 or history.size()!=2 or history[0]["mission_id"]!="room_inspection" or history[1]["mission_id"]!="hall_review" or history[1]["attempt"]!=3 or history[1]["status"]!="succeeded" or mission_session.best_seconds("hall_review")<=0.0 or mission_session.record(mission):
 		_fail("Second mission or attempt history failed: "+str(history))
 		return
 	print("V2_MISSION_SELECTION_PREVIEW PASS ",JSON.stringify({"attempts":mission_session.attempt_id,"history":history,"selected":mission_session.selected_id}))
-	print("V2_ANDROID_PREVIEW_SMOKE PASS")
-	get_tree().quit(0)
+	# Separate developer interaction fixture; do not alter either result.
+	mission_enabled=false
+	_command("clear")
+	var entry: Dictionary=actors[1]
+	var plan=entry["plan"]
+	var node: int=plan.append(Vector2(9.65,4.8))
+	if node<0:
+		_fail("Check-in waypoint blocked.")
+		return
+	_command("edit")
+	selected_node=node
+	civilian_picker.select(0)
+	_command("action_check_in")
+	if _node_actions(plan,node).size()!=1:
+		_fail("Cannot author civilian check-in.")
+		return
+	entry["follower"].set_fixed_facing(0.0)
+	check_in_smoke=true
+	_command("toggle")
+	if not running:
+		_fail("Check-in route did not start.")
 
 func _stance_smoke_tick() -> void:
 	if smoke_stance_stage>=5:
