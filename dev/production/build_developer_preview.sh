@@ -12,7 +12,7 @@ cp project.godot "$stage/"
 cp -r game "$stage/"
 cp app/developer_preview.gd "$stage/app/"
 cp scenes/developer_preview.tscn "$stage/scenes/"
-for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json lighting_entities.json bedroom_placements.json; do
+for file in character_assembly.gd bedroom_candidates.gd candidate_materials.gd equipped_room_motion.gd lighting_layout.json lighting_profile.json lighting_doors.json lighting_entities.json lighting_mission.json bedroom_placements.json; do
   cp "editor/review/$file" "$stage/editor/review/"
 done
 python dev/production/pack_developer_preview.py "$work" "$stage/preview_payload.zip"
@@ -104,6 +104,22 @@ grep -F 'V2_DOOR_PLAN_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_VISIBILITY_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_CIVILIAN_PREVIEW PASS' "$dist/moderate-live.log"
 grep -F 'V2_MISSION_ENTITIES_PREVIEW PASS' "$dist/moderate-live.log"
+grep -F 'V2_MISSION_OBJECTIVES_PREVIEW PASS' "$dist/moderate-live.log"
+grep -F 'V2_MISSION_RESTART_PREVIEW PASS' "$dist/moderate-live.log"
+python - "$dist/moderate-live.log" <<'PY'
+import json,sys
+from pathlib import Path
+lines=Path(sys.argv[1]).read_text().splitlines()
+prefix="V2_MISSION_OBJECTIVES_PREVIEW PASS "
+rows=[json.loads(line[len(prefix):]) for line in lines if line.startswith(prefix)]
+assert len(rows)==1
+r=rows[0]
+assert r["status"]=="succeeded" and r["completed"]==r["total"]==4
+assert 0<r["elapsed_s"]<120 and r["goal"]=={}
+assert lines.count("V2_MISSION_RESTART_PREVIEW PASS")==1
+print("V2_MISSION_LIFECYCLE_CONTRACT PASS")
+PY
+
 python - "$dist/moderate-live.log" <<'PY'
 import json,sys
 from pathlib import Path

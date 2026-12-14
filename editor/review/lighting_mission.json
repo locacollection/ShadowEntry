@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id": "room_inspection",
+  "map_id": "lighting_review",
+  "time_limit_s": 120,
+  "objectives": [
+    {
+      "id": "hall_check",
+      "label": "Charcoal: reach hall checkpoint",
+      "type": "reach",
+      "actor_id": "spawn_b",
+      "room_id": "hall",
+      "point_m": [
+        7.25,
+        3.7
+      ],
+      "radius_m": 0.25
+    },
+    {
+      "id": "open_door",
+      "label": "Open the connecting door",
+      "type": "door_state",
+      "door_id": "door_a",
+      "state": "open"
+    },
+    {
+      "id": "bedroom_check",
+      "label": "Charcoal: reach bedroom checkpoint",
+      "type": "reach",
+      "actor_id": "spawn_b",
+      "room_id": "bedroom",
+      "point_m": [
+        5.4,
+        3.7
+      ],
+      "radius_m": 0.25
+    },
+    {
+      "id": "close_door",
+      "label": "Close the connecting door",
+      "type": "door_state",
+      "door_id": "door_a",
+      "state": "closed"
+    }
+  ]
+}
