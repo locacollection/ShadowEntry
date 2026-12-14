@@ -38,11 +38,13 @@ def validate_entry(entries,path):
         raise ValueError("File size metadata disagrees: "+path)
     return digest,size
 
-def main(out):
+CROUCH_CLIPS={"Crouched_FW":"forward","Crouched_BW":"backward","Crouched_SW":"sidestep"}
+
+def main(out,clips=CLIPS):
     out.mkdir(parents=True,exist_ok=False)
     models=out/"models";models.mkdir()
     rows=[]
-    for clip,direction in CLIPS.items():
+    for clip,direction in clips.items():
         folder=f"engine/{clip}"
         path=f"{folder}/{clip}.glb"
         tree=json.loads(download(f"{BASE}/api/datasets/{REPO}/tree/{REV}/{folder}",512*1024))
@@ -64,9 +66,14 @@ def main(out):
         (models/(clip+".glb")).write_bytes(data)
         rows.append({"id":clip,"direction_label":direction,"path":path,"url":url,"sha256":digest,"bytes":size,**evidence})
         print("V2_MOCAP_SOURCE",json.dumps({"id":clip,"sha256":digest,"bytes":size,"duration_s":evidence["clips"][0]["duration_s"],"joints":evidence["skin_joints"],"moving_nodes":evidence["clips"][0]["moving_nodes"]}),flush=True)
-    report={"schema":1,"approval":False,"status":"quarantine","dataset":REPO,"revision":REV,"license":LICENSE,"credit":CREDIT,"original_source":"https://www.ianxmason.com/100style/","source_license":"https://creativecommons.org/licenses/by/4.0/","conversion":"CodePawl glTF conversion with CC0 Quaternius mannequin; engine variant; motion only","models":rows}
+    report={"schema":1,"approval":False,"status":"quarantine","dataset":REPO,"revision":REV,"license":LICENSE,"credit":CREDIT,"original_source":"https://www.ianxmason.com/100style/","source_license":"https://creativecommons.org/licenses/by/4.0/","conversion":"CodePawl glTF conversion with CC0 Quaternius mannequin; engine variant; motion only","models":rows,"style":"crouched" if clips==CROUCH_CLIPS else "neutral"}
     (out/"mocap_report.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
     print("V2_MOCAP_INTAKE PASS recordings=3 approved=0")
 
 if __name__=="__main__":
-    main(Path(sys.argv[1]))
+    if len(sys.argv)==2:
+        main(Path(sys.argv[1]))
+    elif len(sys.argv)==3 and sys.argv[2]=="--crouch":
+        main(Path(sys.argv[1]),CROUCH_CLIPS)
+    else:
+        raise SystemExit("usage: intake.py OUT [--crouch]")
