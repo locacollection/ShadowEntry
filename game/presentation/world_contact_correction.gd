@@ -50,6 +50,82 @@ static func fit(rows: Array[Dictionary],name: String,body_step: Vector2,smooth: 
 	output.append(output[0])
 	return output
 
+## Local projection prevents a single noisy seam sample from shrinking the
+## correction across an entire cycle. All original displacement limits apply.
+static func _project_offsets(values: PackedVector2Array) -> PackedVector2Array:
+	var n:=values.size()
+	for sweep in range(8):
+		for i in range(n):
+			values[i]=values[i].limit_length(MAX_OFFSET)
+		for j in range(n):
+			var i:=j if sweep%2==0 else n-1-j
+			var next: int=(i+1)%n
+			var delta:=values[next]-values[i]
+			var length:=delta.length()
+			if length>MAX_STEP:
+				var correction:=delta*(0.5*(length-MAX_STEP)/length)
+				values[i]+=correction
+				values[next]-=correction
+	return values
+
+static func fit_constrained(rows: Array[Dictionary],name: String,body_step: Vector2,robust: bool) -> PackedVector2Array:
+	var n:=rows.size()-1
+	var output:=PackedVector2Array()
+	if n<20 or not body_step.is_finite():
+		return output
+	var minimum:=INF
+	for row in rows:
+		var p: Vector3=row[name]
+		minimum=minf(minimum,p.y)
+	var contacts:=PackedByteArray()
+	var desired:=PackedVector2Array()
+	contacts.resize(n)
+	desired.resize(n)
+	output.resize(n)
+	for i in range(n):
+		var a: Vector3=rows[i][name]
+		var b: Vector3=rows[i+1][name]
+		contacts[i]=1 if maxf(a.y,b.y)<=minimum+0.035 and absf(b.y-a.y)*FPS<=0.35 else 0
+		desired[i]=-(Vector2(b.x-a.x,b.z-a.z)+body_step)
+	# Projected gradient on cyclic translation differences. Robust loss
+	# caps the influence of isolated discontinuities but does not alter the
+	# contact samples or the actual measurement used to accept a candidate.
+	for iteration in range(180):
+		var gradient:=PackedVector2Array()
+		gradient.resize(n)
+		for i in range(n):
+			var next: int=(i+1)%n
+			var delta:=output[next]-output[i]
+			var g:=delta*0.10
+			if contacts[i]==1:
+				var residual:=delta-desired[i]
+				if robust:
+					residual=residual.limit_length(0.003)
+				g+=residual
+			gradient[i]-=g
+			gradient[next]+=g
+		for i in range(n):
+			output[i]-=(gradient[i]+output[i]*0.012)*0.20
+		output=_project_offsets(output)
+	# Remove global translation bias. Final common rescale is a strict
+	# numerical guarantee after local projection, not the main constraint.
+	var average:=Vector2.ZERO
+	for p in output:
+		average+=p
+	average/=float(n)
+	var peak:=0.0
+	var max_step:=0.0
+	for i in range(n):
+		output[i]-=average
+		peak=maxf(peak,output[i].length())
+	for i in range(n):
+		max_step=maxf(max_step,output[i].distance_to(output[(i+1)%n]))
+	var factor:=minf(1.0,minf(MAX_OFFSET/maxf(peak,0.000001),MAX_STEP/maxf(max_step,0.000001)))
+	for i in range(n):
+		output[i]*=factor
+	output.append(output[0])
+	return output
+
 static func floor_lift(rows: Array[Dictionary]) -> float:
 	var minimum:=INF
 	for row in rows:
@@ -156,7 +232,7 @@ const Review=preload("res://game/presentation/blend_contact_review.gd")
 ## fail because of reach, orientation, or a newly introduced quality reason.
 static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: Array[Dictionary],body_step: Vector2,baseline: Dictionary) -> Dictionary:
 	var best: Dictionary=baseline.duplicate(true)
-	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0}
+	var metadata: Dictionary={"applied":false,"trials":0,"rejected_ik":0,"rejected_quality":0,"lift_m":0.0,"max_offset_m":0.0,"max_pose_error_m":0.0,"stride_scale":1.0,"method":"unchanged","constrained_trials":0}
 	if rows.size()!=poses.size() or baseline.is_empty():
 		return {}
 	if baseline["status"]=="calibration_candidate":
@@ -174,8 +250,39 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 			return {}
 		for factor in [1.0,0.65,0.35]:
 			trials.append({"left":left,"right":right,"factor":factor,"lift":lift})
+	# Rank additional trials using predicted translations only to save IK work.
+	# Actual pose and original classifier remain the acceptance authority.
+	var advanced: Array[Dictionary]=[]
+	for scale in [1.0,0.925,0.85,1.075,1.15]:
+		var trial_step: Vector2=body_step*float(scale)
+		for robust in [false,true]:
+			var left:=fit_constrained(rows,"ball_l",trial_step,robust)
+			var right:=fit_constrained(rows,"ball_r",trial_step,robust)
+			if left.size()!=rows.size() or right.size()!=rows.size():
+				return {}
+			var predicted: Array[Dictionary]=[]
+			for i in range(rows.size()):
+				var sample: Dictionary={}
+				for name in Review.FEET:
+					var offset: Vector2=left[i] if name.ends_with("_l") else right[i]
+					var point: Vector3=rows[i][name]
+					sample[name]=point+Vector3(offset.x,lift,offset.y)
+				predicted.append(sample)
+			var score:=Review.measure(predicted,trial_step)
+			if score.is_empty():
+				return {}
+			advanced.append({"left":left,"right":right,"factor":1.0,"lift":lift,"stride_scale":scale,"method":"robust_projected" if robust else "projected","rank":float(score["median_world_slip_mps"])+0.05*float(score["reasons"].size())+0.02*absf(float(scale)-1.0)})
+	advanced.sort_custom(func(a,b): return float(a["rank"])<float(b["rank"]))
+	trials.append_array(advanced)
 	for trial in trials:
+		var is_advanced: bool=trial.has("stride_scale")
+		if is_advanced and best["status"]=="calibration_candidate":
+			break
 		metadata["trials"]+=1
+		if is_advanced:
+			metadata["constrained_trials"]+=1
+		var stride_scale:=float(trial.get("stride_scale",1.0))
+		var trial_step:=body_step*stride_scale
 		var measured: Array[Dictionary]=[]
 		var valid:=true
 		var max_offset:=0.0
@@ -208,7 +315,7 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 		if not valid:
 			metadata["rejected_ik"]+=1
 			continue
-		var result:=Review.measure(measured,body_step)
+		var result:=Review.measure(measured,trial_step)
 		if result.is_empty():
 			return {}
 		var new_reason:=false
@@ -216,7 +323,11 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 			if reason not in baseline["reasons"]:
 				new_reason=true
 		var improved: bool=result["reasons"].size()<best["reasons"].size() or (result["reasons"].size()==best["reasons"].size() and float(result["median_world_slip_mps"])<float(best["median_world_slip_mps"])-0.00001)
-		if new_reason or not improved:
+		# A higher calibrated speed cannot "pass" merely because its
+		# allowed relative error is higher. Keep the original absolute gate.
+		var original_gate:=maxf(0.15,body_step.length()*FPS*0.35)
+		var speed_only_pass: bool=result["status"]=="calibration_candidate" and float(result["median_world_slip_mps"])>original_gate
+		if new_reason or not improved or (is_advanced and speed_only_pass):
 			metadata["rejected_quality"]+=1
 			continue
 		best=result
@@ -224,5 +335,7 @@ static func evaluate(s: Skeleton3D,actor: Node3D,rows: Array[Dictionary],poses: 
 		metadata["lift_m"]=trial_lift
 		metadata["max_offset_m"]=max_offset
 		metadata["max_pose_error_m"]=max_error
+		metadata["stride_scale"]=stride_scale
+		metadata["method"]=trial.get("method","periodic_least_squares")
 	restore(s,poses[-1])
 	return {"result":best,"correction":metadata}

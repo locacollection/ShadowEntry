@@ -42,6 +42,30 @@ func _run() -> void:
 	check(peak>0.001 and peak<=Correction.MAX_OFFSET+0.000001,"Bounded nonzero offset")
 	check(max_step<=Correction.MAX_STEP+0.000001,"Bounded offset velocity")
 	check(absf(Correction.floor_lift(rows)-0.025)<0.0001,"Ground lift from measured toe height")
+	# Both constrained solvers must retain the same periodic bounds, even
+	# when a single large velocity error would shrink a global-scale fit.
+	var original:=Review.measure(rows,Vector2(0.005,0))
+	for robust in [false,true]:
+		var left:=Correction.fit_constrained(rows,"ball_l",Vector2(0.005,0),robust)
+		var right:=Correction.fit_constrained(rows,"ball_r",Vector2(0.005,0),robust)
+		check(left.size()==rows.size() and right.size()==rows.size(),"Constrained cycle length")
+		for seq in [left,right]:
+			check(seq[0].is_equal_approx(seq[-1]),"Constrained periodic seam")
+			for i in range(seq.size()):
+				check(seq[i].length()<=Correction.MAX_OFFSET+0.000001,"Constrained offset limit")
+				if i>0:
+					check(seq[i].distance_to(seq[i-1])<=Correction.MAX_STEP+0.000001,"Constrained velocity limit")
+		var corrected: Array[Dictionary]=[]
+		for i in range(rows.size()):
+			var row: Dictionary={}
+			for name in Review.FEET:
+				var delta: Vector2=left[i] if name.ends_with("_l") else right[i]
+				var point: Vector3=rows[i][name]
+				row[name]=point+Vector3(delta.x,0,delta.y)
+			corrected.append(row)
+		var measured:=Review.measure(corrected,Vector2(0.005,0))
+		check(float(measured["median_world_slip_mps"])<float(original["median_world_slip_mps"]),"Constrained solver reduces measured synthetic slip")
+	
 	var actor:=Node3D.new()
 	root.add_child(actor)
 	var s:=Skeleton3D.new()
