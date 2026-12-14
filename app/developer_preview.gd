@@ -16,7 +16,8 @@ const Follower=preload("res://game/actors/route_follower.gd")
 const Actions=preload("res://game/planning/waypoint_actions.gd")
 const CameraGestures=preload("res://game/presentation/map_camera_gestures.gd")
 const PAYLOAD="res://preview_payload.zip"
-const CLIPS=["idle","walk_forward"]
+const CLIPS=["idle","walk_forward","walk_forward_mocap","walk_back","walk_left","walk_right"]
+const CARDINAL=["walk_forward_mocap","walk_back","walk_left","walk_right"]
 var actors: Array[Dictionary]=[]
 var clips: Dictionary={}
 var camera: Camera3D
@@ -61,6 +62,8 @@ var smoke_paused:=false
 var smoke_resumed:=false
 var smoke_pause_ticks:=0
 var smoke_hold:=Vector2.ZERO
+var smoke_directional:=false
+var smoke_seen: Dictionary={}
 
 func _ready() -> void:
 	_build_ui()
@@ -180,12 +183,21 @@ func _build_room(directory: String) -> String:
 	var base:=Assembly._read(directory.path_join("appearance-navy/clothed_report.json"))
 	if report.get("approval")!=false or quality.get("approval")!=false or report.get("target_sha256")!=base.get("sha256"):
 		return "Motion source identity failed."
+	var directional_dir:=directory.path_join("directional-retarget")
+	var directional_report:=Assembly._read(directional_dir.path_join("retarget_report.json"))
+	var directional_quality:=Assembly._read(directional_dir.path_join("directional_quality_report.json"))
+	if directional_report.get("approval")!=false or directional_quality.get("approval")!=false or directional_report.get("source_family")!="100STYLE" or directional_report.get("target_sha256")!=base.get("sha256"):
+		return "Directional source identity failed."
 	for id in CLIPS:
-		var rows: Array=report["clips"].filter(func(row): return row.get("id")==id)
-		var scores: Array=quality["clips"].filter(func(row): return row.get("id")==id)
-		if rows.size()!=1 or scores.size()!=1 or scores[0].get("status")!="calibration_candidate":
+		var is_directional: bool=id in CARDINAL
+		var motion_folder:=directional_dir if is_directional else motion_dir
+		var selected_report:=directional_report if is_directional else report
+		var selected_quality:=directional_quality if is_directional else quality
+		var rows: Array=selected_report["clips"].filter(func(row): return row.get("id")==id)
+		var scores: Array=selected_quality["clips"].filter(func(row): return row.get("id")==id)
+		if rows.size()!=1 or scores.size()!=1 or scores[0].get("status")!="calibration_candidate" or not scores[0].get("reasons",[]).is_empty():
 			return "Motion is blocked: "+id
-		var source:=Assembly._verified_model(motion_dir.path_join(id+".glb"),String(rows[0]["sha256"]),motion_dir.path_join(id+"-validation.json"))
+		var source:=Assembly._verified_model(motion_folder.path_join(id+".glb"),String(rows[0]["sha256"]),motion_folder.path_join(id+"-validation.json"))
 		if source==null:
 			return "Motion import failed."
 		add_child(source)
@@ -227,6 +239,26 @@ func _build_room(directory: String) -> String:
 	route_geometry.clear_surfaces()
 	route_mesh.mesh=route_geometry
 	return ""
+
+# Resolve using the rig's actual anatomical axes, not screen-left/right.
+# A 3D yaw maps +Z toward +X; the corresponding XZ Vector2 rotation is negative.
+func _gait(displacement: Vector2,facing: float) -> String:
+	if displacement.length_squared()<0.00000001:
+		return "walk_forward_mocap"
+	var local:=displacement.normalized().rotated(facing)
+	var best: String="walk_forward_mocap"
+	var alignment: float=-2.0
+	for id in CARDINAL:
+		var expected: Array=clips[id]["score"]["expected_direction_xz"]
+		var dot:=local.dot(Vector2(float(expected[0]),float(expected[1])))
+		if dot>alignment:
+			alignment=dot
+			best=id
+	return best
+
+func _gait_speed(id: String) -> float:
+	var score: Dictionary=clips[id]["score"]
+	return float(score["estimated_speed_mps"])*float(score.get("direction_dot",1.0))
 
 func _pose(entry: Dictionary,id: String,dt: float,phase_dt: float) -> void:
 	var state: Dictionary=clips[id]
@@ -605,7 +637,7 @@ func _command(command: String) -> void:
 		for actor_entry in actors:
 			var follower=actor_entry["follower"]
 			if follower.status=="idle":
-				follower.load_route(actor_entry["plan"],float(clips["walk_forward"]["score"]["estimated_speed_mps"]))
+				follower.load_route(actor_entry["plan"],_gait_speed("walk_forward_mocap"))
 			if follower.resume() or follower.status=="awaiting_action":
 				any=true
 		running=any
@@ -839,27 +871,24 @@ func _physics_process(delta: float) -> void:
 		var actor: Node3D=entry["actor"]
 		var action_pending: bool=entry["action_runner"].tick(f,delta,running,go_pulse)
 		var before: Vector2=f.position_m
+		var tangent: Vector2=f.next_displacement()
+		var heading: float=f.facing_rad
+		if not f.fixed_facing and f.look_target==null and tangent.length_squared()>0.00000001:
+			heading=atan2(tangent.x,tangent.y)
+		var gait:=_gait(tangent,heading)
+		f.set_speed_mps(_gait_speed(gait))
 		var travelled: float=f.tick(delta) if running and not action_pending else 0.0
 		actor.position=Vector3(f.position_m.x,0,f.position_m.y)
 		if travelled>0:
-			var direction: Array=clips["walk_forward"]["score"]["direction_xz"]
-			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad-atan2(float(direction[0]),float(direction[1])),delta*8.0)
-			var required:=PoseTransition.direction_id(f.position_m-before,f.facing_rad)
-			# This preview has only a qualified forward candidate. Do not promote
-			# an unsupported direction by silently calling it a matched gait.
-			if required!="walk_forward":
-				if entry.get("unmatched_direction","")!=required:
-					print("V2_MOTION_UNMATCHED_DIRECTION ",required)
-				entry["unmatched_direction"]=required
-			else:
-				entry["unmatched_direction"]=""
-			var speed:=float(clips["walk_forward"]["score"]["estimated_speed_mps"])
-			_pose(entry,"walk_forward",delta,travelled/speed)
+			gait=_gait(f.position_m-before,f.facing_rad)
+			actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
+			_pose(entry,gait,delta,travelled/_gait_speed(gait))
+			if smoke and smoke_directional and entry==actors[1]:
+				smoke_seen[gait]=true
 		elif running or f.status in ["idle","completed","blocked"]:
 			_pose(entry,"idle",delta,delta)
 			if running and (f.fixed_facing or f.look_target!=null):
-				var direction: Array=clips["walk_forward"]["score"]["direction_xz"]
-				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad-atan2(float(direction[0]),float(direction[1])),delta*8.0)
+				actor.rotation.y=rotate_toward(actor.rotation.y,f.facing_rad,delta*8.0)
 		if not f.paused or f.status=="awaiting_action":
 			active=true
 		if running and action_pending:
@@ -871,6 +900,15 @@ func _physics_process(delta: float) -> void:
 		running=false
 		status.text="Route finished or blocked | clear to plan again."
 	_draw_routes()
+	if smoke and smoke_directional and not running:
+		var f=actors[1]["follower"]
+		if smoke_seen.size()!=4 or not f.fixed_facing or absf(f.facing_rad)>0.01 or f.position_m.distance_to(actors[1]["start"]+Vector2(0.8,0))>0.002:
+			_fail("Directional movement smoke failed: "+str(smoke_seen))
+			return
+		print("V2_DIRECTIONAL_PREVIEW_SMOKE PASS ",smoke_seen)
+		print("V2_ANDROID_PREVIEW_SMOKE PASS")
+		get_tree().quit(0)
+		return
 	if smoke and smoke_resumed and not running:
 		var goal: Vector2=actors[1]["start"]+Vector2(0.8,0)
 		if actors[1]["follower"].position_m.distance_to(goal)>0.002 or not smoke_go_sent or smoke_action_ticks<30:
@@ -890,5 +928,13 @@ func _physics_process(delta: float) -> void:
 			print("V2_POSE_TRANSITION_SMOKE PASS")
 			print("V2_PIE_SWEEP_SMOKE PASS")
 			print("V2_WAYPOINT_ACTION_SMOKE PASS")
-			print("V2_ANDROID_PREVIEW_SMOKE PASS")
-			get_tree().quit(0)
+			var plan=actors[1]["plan"]
+			actors[1]["follower"].set_fixed_facing(0.0)
+			for offset in [Vector2(0,-0.45),Vector2(0.45,-0.45),Vector2(0.45,0),Vector2.ZERO]:
+				if plan.append(goal+offset)<0:
+					_fail("Directional fixture route blocked.")
+					return
+			smoke_directional=true
+			_command("toggle")
+			if not running:
+				_fail("Directional fixture did not start.")
