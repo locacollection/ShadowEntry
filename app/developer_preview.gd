@@ -2,6 +2,7 @@ extends Node3D
 ## Explicitly isolated developer preview. The production mission catalog is unchanged.
 const Assembly=preload("res://editor/review/character_assembly.gd")
 const Candidates=preload("res://editor/review/bedroom_candidates.gd")
+const InteriorCandidates=preload("res://game/presentation/interior_candidates.gd")
 const Materials=preload("res://editor/review/candidate_materials.gd")
 const Motion=preload("res://editor/review/equipped_room_motion.gd")
 const PoseTransition=preload("res://game/presentation/pose_transition.gd")
@@ -527,6 +528,11 @@ func _build_room(directory: String) -> String:
 		return String(result["error"])
 	map=result["map"]
 	add_child(result["root"])
+	var interior:=InteriorCandidates.build(map,directory.path_join("interior-review"))
+	if not interior["ok"]:
+		return "Living room candidate placement or validation failed."
+	map=interior["map"]
+	add_child(interior["root"])
 	var env:=Env.load_profile("res://editor/review/interior_presentation_profile.json",map)
 	var floor_mat:=Materials.load_candidate(directory.path_join("bedroom-sources/wood_floor"),"wood_floor",1.7)
 	var wall_mat:=Materials.load_candidate(directory.path_join("bedroom-sources/plaster_grey_04"),"plaster_grey_04",2.0)
