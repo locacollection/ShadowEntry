@@ -417,7 +417,10 @@ func _review_blended_contact() -> bool:
 	var identities: Dictionary={}
 	for id in CARDINAL:
 		identities[id]={"source_id":clips[id]["source_id"],"sha256":clips[id]["sha256"]}
-	var profile_file:=FileAccess.open("user://contact_profiles.json",FileAccess.WRITE)
+	var profile_path:=OS.get_environment("SE_CONTACT_PROFILE_OUT")
+	if profile_path.is_empty():
+		profile_path="user://contact_profiles.json"
+	var profile_file:=FileAccess.open(profile_path,FileAccess.WRITE)
 	if profile_file==null:
 		return false
 	profile_file.store_string(JSON.stringify({"schema":1,"approval":false,"source_clips":identities,"profiles":profiles}))
