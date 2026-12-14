@@ -11,6 +11,9 @@ const ContactLibrary=preload("res://game/presentation/contact_profile_library.gd
 const FloorGuard=preload("res://game/presentation/transition_floor_guard.gd")
 const Equipment=preload("res://game/presentation/equipment_presentation.gd")
 const Doors=preload("res://game/maps/door_runtime.gd")
+const DoorRoute=preload("res://game/planning/door_route_validator.gd")
+var extend_mode:=false
+var extend_button: Button
 var door_runtime: Doors
 var door_label: Label
 var door_smoke_origin_other:=Vector2.ZERO
@@ -183,8 +186,9 @@ func _ready() -> void:
 			_fail("Spawn clearance failed.")
 			return
 		entry["clearance"]=clearance
-		entry["plan"]=Plan.new(p,clearance.segment_clear)
-		entry["follower"]=Follower.new(p,clearance.segment_clear)
+		entry["door_route"]=DoorRoute.new(clearance,door_runtime,float(entry["radius"]))
+		entry["plan"]=Plan.new(p,clearance.segment_clear,entry["door_route"].validate)
+		entry["follower"]=Follower.new(p,clearance.segment_clear,entry["door_route"].validate)
 		entry["action_runner"]=Actions.new()
 		entry["stance"]=Stance.new()
 		entry["pose_transition"]=PoseTransition.new()
@@ -764,6 +768,11 @@ func _build_ui() -> void:
 			"insert": insert_button=button
 			"delete": delete_button=button
 			"stance": stance_button=button
+	extend_button=Button.new()
+	extend_button.text="Extend route"
+	extend_button.custom_minimum_size=Vector2(130,56)
+	extend_button.pressed.connect(func(): commands.append("extend"))
+	edit_row.add_child(extend_button)
 	insert_button.hide()
 	delete_button.hide()
 	go_button=Button.new()
@@ -861,6 +870,7 @@ func _reset_pointer() -> void:
 func _reset_edit() -> void:
 	_reset_pointer()
 	edit_mode=false
+	extend_mode=false
 	insert_mode=false
 	selected_node=-1
 	action_pick=""
@@ -980,6 +990,14 @@ func _handle_event(event: Dictionary) -> void:
 			status.text="Waypoint moved." if plan.move_node(selected_node,p+drag_offset) else "Blocked edit | Previous position preserved."
 		return
 	if kind=="down" and pointer==-1:
+		if extend_mode:
+			var nodes: Array=actors[selected]["plan"].snapshot()
+			if not nodes.is_empty() and p.distance_to(nodes[-1]["point"])<0.40:
+				pointer=id
+				dragging=true
+			else:
+				status.text="Start extension at the last waypoint."
+			return
 		for i in range(actors.size()):
 			var f=actors[i]["follower"]
 			if f.position_m.distance_to(p)<0.55:
@@ -1029,8 +1047,8 @@ func _command(command: String) -> void:
 			return
 		door_runtime.abort_owner(selected)
 		_reset_edit()
-		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear)
-		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear)
+		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear,entry["door_route"].validate)
+		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear,entry["door_route"].validate)
 		entry["follower"].copy_facing(f)
 		entry["action_runner"]=Actions.new()
 		status.text="Door route cancelled. Leaf remains at its current angle."
@@ -1086,8 +1104,21 @@ func _command(command: String) -> void:
 					var item:=list[index]
 					list[index]=list[next]
 					list[next]=item
-				plan.set_actions(selected_node,list)
+				if not plan.set_actions(selected_node,list):
+					status.text="Edit rejected | Later route depends on this door action."
 				action_signature=""
+		return
+	if command=="extend" and not running:
+		var was_extending:=extend_mode
+		_reset_edit()
+		if was_extending:
+			status.text="Route extension finished."
+			return
+		if f.status!="idle" or plan.snapshot().is_empty():
+			status.text="Edit or draw a route before extending."
+			return
+		extend_mode=true
+		status.text="Extend route | Drag from the last waypoint."
 		return
 	if command=="edit" and not running:
 		_reset_pointer()
@@ -1101,7 +1132,7 @@ func _command(command: String) -> void:
 			if not plan.rebase_remaining(f.position_m,f.remaining_nodes()):
 				status.text="Cannot rebase remaining route."
 				return
-			var replacement=Follower.new(f.position_m,entry["clearance"].segment_clear)
+			var replacement=Follower.new(f.position_m,entry["clearance"].segment_clear,entry["door_route"].validate)
 			replacement.copy_facing(f)
 			entry["follower"]=replacement
 		if plan.snapshot().is_empty():
@@ -1136,8 +1167,8 @@ func _command(command: String) -> void:
 				status.text="Route has actions | Explicit removal required."
 				return
 		_reset_edit()
-		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear)
-		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear)
+		entry["plan"]=Plan.new(f.position_m,entry["clearance"].segment_clear,entry["door_route"].validate)
+		entry["follower"]=Follower.new(f.position_m,entry["clearance"].segment_clear,entry["door_route"].validate)
 		entry["follower"].copy_facing(f)
 		return
 	if command!="toggle":
@@ -1214,6 +1245,8 @@ func _draw_routes() -> void:
 	camera_button.text="Lock camera" if camera_mode else "Camera"
 	edit_button.disabled=running
 	edit_button.text="Done editing" if edit_mode else "Edit route"
+	extend_button.disabled=running or actors[selected]["follower"].status!="idle" or actors[selected]["plan"].snapshot().is_empty()
+	extend_button.text="Done extending" if extend_mode else "Extend route"
 	insert_button.visible=edit_mode and not running
 	insert_button.text="Cancel insert" if insert_mode else "Insert node"
 	delete_button.visible=edit_mode and not running and selected_node>=0
