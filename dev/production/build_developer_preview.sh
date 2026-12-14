@@ -102,6 +102,20 @@ grep -F 'V2_STANCE_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_MODERATE_WAYPOINT_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_DOOR_PLAN_SMOKE PASS' "$dist/moderate-live.log"
 grep -F 'V2_VISIBILITY_PREVIEW PASS' "$dist/moderate-live.log"
+grep -F 'V2_CIVILIAN_PREVIEW PASS' "$dist/moderate-live.log"
+python - "$dist/moderate-live.log" <<'PY'
+import json,sys
+from pathlib import Path
+prefix="V2_CIVILIAN_PREVIEW PASS "
+rows=[json.loads(line[len(prefix):]) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith(prefix)]
+assert len(rows)==1
+r=rows[0]
+assert r["approval"] is False and r["pause_exact"] is True
+assert r["travel_m"]>=.5 and r["arrivals"]>=1 and r["pose_transitions"]>=2
+assert r["reveals"]>=1 and r["hides"]>=1
+print("V2_CIVILIAN_PREVIEW_CONTRACT PASS")
+PY
+
 python - "$dist/moderate-live.log" <<'PY'
 import json,sys
 from pathlib import Path
